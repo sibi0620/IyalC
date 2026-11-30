@@ -92,6 +92,11 @@ public:
         if (auto* sz = dynamic_cast<const SizeOfExpr*>(e)) {
             return std::make_unique<SizeOfExpr>(sz->loc, cloneType(sz->targetType.get()));
         }
+        if (auto* mc = dynamic_cast<const MacroCallExpr*>(e)) {
+            std::vector<std::unique_ptr<Expr>> args;
+            for (const auto& a : mc->args) args.push_back(cloneExpr(a.get()));
+            return std::make_unique<MacroCallExpr>(mc->loc, mc->name, std::move(args));
+        }
         if (auto* lam = dynamic_cast<const LambdaExpr*>(e)) {
             auto c = std::make_unique<LambdaExpr>();
             c->loc = lam->loc;

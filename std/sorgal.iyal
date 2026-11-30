@@ -1,35 +1,36 @@
-// Iyal Standard Library: Pure Iyal String Library (std/sorgal.iyal)
-// Implemented 100% in Iyal without external C string functions.
+// Iyal Standard Library: Pure Iyal Modern String Library (std/sorgal.iyal)
+// `sorgal` is a modern length-tracked string `{ ptr data, ualavu alavu }`.
+// Use `c_sorgal!(s)` to obtain a null-terminated `*ezhuthu` C-string,
+// and `sorgal!(c_ptr)` to wrap a `*ezhuthu` C-string as a modern `sorgal`.
 
-// Returns the length of a null-terminated string ("sorgal_alavu")
+// O(1) length of a modern `sorgal` ("sorgal_alavu")
 seyal sorgal_alavu(s : sorgal) : ualavu {
-    edu maari i : ualavu = 0;
-    @(s[i] != '\0') varai {
-        i = i + 1;
-    }
-    thiruppu i;
+    thiruppu s.alavu;
 }
 
-// Compares two null-terminated strings for equality ("sorgal_samam")
+// Compares two modern `sorgal` values for equality ("sorgal_samam")
 seyal sorgal_samam(a : sorgal, b : sorgal) : boolium {
+    @(a.alavu != b.alavu) enil {
+        thiruppu illai;
+    }
     edu maari i : ualavu = 0;
-    @(a[i] != '\0' && b[i] != '\0') varai {
+    @(i < a.alavu) varai {
         @(a[i] != b[i]) enil {
             thiruppu illai;
         }
-        i = i + 1;
+        i += 1;
     }
-    thiruppu a[i] == b[i];
+    thiruppu aam;
 }
 
-// Finds the first index of character ch in string s, or -1 if not found ("sorgal_kandu")
+// Finds the first index of character ch in `s`, or -1 if not found ("sorgal_kandu")
 seyal sorgal_kandu(s : sorgal, ch : ezhuthu) : en {
-    edu maari i : en = 0;
-    @(s[i] != '\0') varai {
+    edu maari i : ualavu = 0;
+    @(i < s.alavu) varai {
         @(s[i] == ch) enil {
-            thiruppu i;
+            thiruppu i aaga en;
         }
-        i = i + 1;
+        i += 1;
     }
     thiruppu -1;
 }

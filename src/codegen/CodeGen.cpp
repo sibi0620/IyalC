@@ -89,6 +89,21 @@ llvm::AllocaInst* CodeGen::createEntryAlloca(llvm::Function* fn, llvm::Type* ty,
     return tmp.CreateAlloca(ty, nullptr, name);
 }
 
+llvm::StructType* CodeGen::getSorgalType() {
+    if (!sorgalStructType_) {
+        sorgalStructType_ = llvm::StructType::create(
+            *ctx_, {llvm::PointerType::get(*ctx_, 0), llvm::Type::getInt64Ty(*ctx_)}, "iyal.sorgal");
+    }
+    return sorgalStructType_;
+}
+
+llvm::Value* CodeGen::packSorgal(llvm::Value* ptrVal, llvm::Value* lenVal) {
+    llvm::Value* agg = llvm::UndefValue::get(getSorgalType());
+    agg = builder_->CreateInsertValue(agg, ptrVal, 0);
+    agg = builder_->CreateInsertValue(agg, lenVal, 1);
+    return agg;
+}
+
 llvm::Type* CodeGen::toLLVMType(const TypePtr& type) {
     if (!type) return llvm::Type::getVoidTy(*ctx_);
     switch (type->kind) {
@@ -136,6 +151,7 @@ llvm::Type* CodeGen::toLLVMType(const TypePtr& type) {
         case TypeKind::INMAI:
             return llvm::Type::getVoidTy(*ctx_);
         case TypeKind::SORGAL:
+            return getSorgalType();
         case TypeKind::POINTER:
         case TypeKind::FUNCTION:
         case TypeKind::NULL_TYPE:
@@ -208,7 +224,7 @@ llvm::Type* CodeGen::typeNodeToLLVM(const TypeNode* node) {
             case TokenKind::KW_BOOLIUM:
                 return llvm::Type::getInt1Ty(*ctx_);
             case TokenKind::KW_SORGAL:
-                return llvm::PointerType::get(*ctx_, 0);
+                return getSorgalType();
             case TokenKind::KW_INMAI:
                 return llvm::Type::getVoidTy(*ctx_);
             default:
@@ -242,11 +258,18 @@ void CodeGen::declareFunction(const FuncDecl* fn, const std::string& mangledName
 }
 
 void CodeGen::declareExtern(const ExternDecl* ext) {
+    externFuncs_.insert(ext->name);
+    auto toExternTy = [&](const TypeNode* n) -> llvm::Type* {
+        if (auto* p = dynamic_cast<const PrimitiveTypeNode*>(n)) {
+            if (p->kind == TokenKind::KW_SORGAL) return llvm::PointerType::get(*ctx_, 0);
+        }
+        return typeNodeToLLVM(n);
+    };
     std::vector<llvm::Type*> paramTys;
     for (const auto& p : ext->params) {
-        paramTys.push_back(typeNodeToLLVM(p.type.get()));
+        paramTys.push_back(toExternTy(p.type.get()));
     }
-    llvm::Type* retTy = ext->returnType ? typeNodeToLLVM(ext->returnType.get()) : llvm::Type::getVoidTy(*ctx_);
+    llvm::Type* retTy = ext->returnType ? toExternTy(ext->returnType.get()) : llvm::Type::getVoidTy(*ctx_);
     auto* fnType = llvm::FunctionType::get(retTy, paramTys, ext->isVariadic);
     llvm::Function::Create(fnType, llvm::Function::ExternalLinkage, ext->name, module_.get());
 }
@@ -675,7 +698,9 @@ void CodeGen::genForeach(const ForeachStmt* stmt) {
 
     llvm::Function* fn = builder_->GetInsertBlock()->getParent();
     if (collTy->kind == TypeKind::SORGAL) {
-        llvm::Value* strPtr = genExpr(stmt->collection.get());
+        llvm::Value* sorgalVal = genExpr(stmt->collection.get());
+        llvm::Value* strPtr = builder_->CreateExtractValue(sorgalVal, 0, "str.ptr");
+        llvm::Value* strLen = builder_->CreateExtractValue(sorgalVal, 1, "str.len");
         pushScope();
         llvm::AllocaInst* idxAlloca = createEntryAlloca(fn, llvm::Type::getInt64Ty(*ctx_), "foreach.idx");
         builder_->CreateStore(llvm::ConstantInt::get(llvm::Type::getInt64Ty(*ctx_), 0), idxAlloca);
@@ -692,12 +717,11 @@ void CodeGen::genForeach(const ForeachStmt* stmt) {
         builder_->CreateBr(condBB);
         builder_->SetInsertPoint(condBB);
         llvm::Value* curIdx = builder_->CreateLoad(llvm::Type::getInt64Ty(*ctx_), idxAlloca);
-        llvm::Value* chPtr = builder_->CreateGEP(chLLVM, strPtr, curIdx);
-        llvm::Value* chVal = builder_->CreateLoad(chLLVM, chPtr);
-        builder_->CreateCondBr(
-            builder_->CreateICmpNE(chVal, llvm::ConstantInt::get(chLLVM, 0)), bodyBB, afterBB);
+        builder_->CreateCondBr(builder_->CreateICmpULT(curIdx, strLen), bodyBB, afterBB);
 
         builder_->SetInsertPoint(bodyBB);
+        llvm::Value* chPtr = builder_->CreateGEP(chLLVM, strPtr, curIdx);
+        llvm::Value* chVal = builder_->CreateLoad(chLLVM, chPtr);
         builder_->CreateStore(chVal, varAlloca);
         loopStack_.push_back({stepBB, afterBB});
         genBlock(stmt->body.get(), false);
@@ -884,7 +908,8 @@ llvm::Value* CodeGen::genLValuePtr(const Expr* expr, TypePtr* outType) {
         TypePtr arrTy = sema_.getExprType(idx->array.get());
         llvm::Value* indexVal = genExpr(idx->index.get());
         if (arrTy->kind == TypeKind::SORGAL) {
-            llvm::Value* ptrVal = genExpr(idx->array.get());
+            llvm::Value* sorgalVal = genExpr(idx->array.get());
+            llvm::Value* ptrVal = builder_->CreateExtractValue(sorgalVal, 0, "str.ptr");
             if (outType) *outType = types::ezhuthu();
             return builder_->CreateGEP(llvm::Type::getInt8Ty(*ctx_), ptrVal, indexVal);
         }
@@ -924,7 +949,9 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
         return llvm::ConstantInt::get(llvm::Type::getInt8Ty(*ctx_), static_cast<uint8_t>(c->value));
     }
     if (auto* s = dynamic_cast<const StringLitExpr*>(expr)) {
-        return builder_->CreateGlobalString(s->value, "str");
+        llvm::Value* ptrVal = builder_->CreateGlobalString(s->value, "str");
+        llvm::Value* lenVal = llvm::ConstantInt::get(llvm::Type::getInt64Ty(*ctx_), s->value.size());
+        return packSorgal(ptrVal, lenVal);
     }
     if (auto* b = dynamic_cast<const BoolLitExpr*>(expr)) {
         return llvm::ConstantInt::get(llvm::Type::getInt1Ty(*ctx_), b->value ? 1 : 0);
@@ -1048,6 +1075,9 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
     }
     if (auto* mem = dynamic_cast<const MemberExpr*>(expr)) {
         TypePtr objTy = sema_.getExprType(mem->object.get());
+        if (objTy->kind == TypeKind::SORGAL && mem->member == "alavu") {
+            return builder_->CreateExtractValue(genExpr(mem->object.get()), 1, "str.len");
+        }
         if (objTy->kind == TypeKind::ENUM) {
             int64_t tag = objTy->enumVariants.at(mem->member);
             if (!objTy->isTaggedUnion()) {
@@ -1102,8 +1132,15 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
             }
             llvm::Function* calleeFn = module_->getFunction(targetName);
             if (calleeFn) {
+                bool isExt = externFuncs_.count(targetName) > 0;
                 std::vector<llvm::Value*> args;
-                for (const auto& a : call->args) args.push_back(genExpr(a.get()));
+                for (const auto& a : call->args) {
+                    llvm::Value* av = genExpr(a.get());
+                    if (isExt && sema_.getExprType(a.get())->kind == TypeKind::SORGAL) {
+                        av = builder_->CreateExtractValue(av, 0, "cstr");
+                    }
+                    args.push_back(av);
+                }
                 return builder_->CreateCall(calleeFn, args);
             }
             // Indirect call through function-pointer variable
@@ -1134,6 +1171,33 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
     if (auto* sz = dynamic_cast<const SizeOfExpr*>(expr)) {
         uint64_t bytes = module_->getDataLayout().getTypeAllocSize(typeNodeToLLVM(sz->targetType.get()));
         return llvm::ConstantInt::get(llvm::Type::getInt64Ty(*ctx_), bytes);
+    }
+    if (auto* mc = dynamic_cast<const MacroCallExpr*>(expr)) {
+        if (mc->name == "c_sorgal" && !mc->args.empty()) {
+            if (auto* sl = dynamic_cast<const StringLitExpr*>(mc->args[0].get())) {
+                return builder_->CreateGlobalString(sl->value, "cstr");
+            }
+            llvm::Value* v = genExpr(mc->args[0].get());
+            if (sema_.getExprType(mc->args[0].get())->kind == TypeKind::SORGAL) {
+                return builder_->CreateExtractValue(v, 0, "cstr");
+            }
+            return v;
+        }
+        if (mc->name == "sorgal" && !mc->args.empty()) {
+            llvm::Value* v = genExpr(mc->args[0].get());
+            if (sema_.getExprType(mc->args[0].get())->kind == TypeKind::SORGAL) {
+                return v;
+            }
+            llvm::Function* strlenFn = module_->getFunction("strlen");
+            if (!strlenFn) {
+                auto* fnTy = llvm::FunctionType::get(
+                    llvm::Type::getInt64Ty(*ctx_), {llvm::PointerType::get(*ctx_, 0)}, false);
+                strlenFn = llvm::Function::Create(
+                    fnTy, llvm::Function::ExternalLinkage, "strlen", module_.get());
+            }
+            llvm::Value* len = builder_->CreateCall(strlenFn, {v}, "len");
+            return packSorgal(v, len);
+        }
     }
     if (auto* lam = dynamic_cast<const LambdaExpr*>(expr)) {
         llvm::BasicBlock* savedBB = builder_->GetInsertBlock();
@@ -1252,6 +1316,33 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
     if (auto* sz = dynamic_cast<const SizeOfExpr*>(expr)) {
         uint64_t bytes = module_->getDataLayout().getTypeAllocSize(typeNodeToLLVM(sz->targetType.get()));
         return llvm::ConstantInt::get(llvm::Type::getInt64Ty(*ctx_), bytes);
+    }
+    if (auto* mc = dynamic_cast<const MacroCallExpr*>(expr)) {
+        if (mc->name == "c_sorgal" && !mc->args.empty()) {
+            if (auto* sl = dynamic_cast<const StringLitExpr*>(mc->args[0].get())) {
+                return builder_->CreateGlobalString(sl->value, "cstr");
+            }
+            llvm::Value* v = genExpr(mc->args[0].get());
+            if (sema_.getExprType(mc->args[0].get())->kind == TypeKind::SORGAL) {
+                return builder_->CreateExtractValue(v, 0, "cstr");
+            }
+            return v;
+        }
+        if (mc->name == "sorgal" && !mc->args.empty()) {
+            llvm::Value* v = genExpr(mc->args[0].get());
+            if (sema_.getExprType(mc->args[0].get())->kind == TypeKind::SORGAL) {
+                return v;
+            }
+            llvm::Function* strlenFn = module_->getFunction("strlen");
+            if (!strlenFn) {
+                auto* fnTy = llvm::FunctionType::get(
+                    llvm::Type::getInt64Ty(*ctx_), {llvm::PointerType::get(*ctx_, 0)}, false);
+                strlenFn = llvm::Function::Create(
+                    fnTy, llvm::Function::ExternalLinkage, "strlen", module_.get());
+            }
+            llvm::Value* len = builder_->CreateCall(strlenFn, {v}, "len");
+            return packSorgal(v, len);
+        }
     }
     if (auto* lam = dynamic_cast<const LambdaExpr*>(expr)) {
         llvm::BasicBlock* savedBB = builder_->GetInsertBlock();

@@ -926,8 +926,14 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
             expr = std::make_unique<CallExpr>(loc, std::move(expr), std::move(args));
         } else if (match(TokenKind::DOT)) {
             SourceLocation loc = previous().loc;
-            const Token& mem = expect(TokenKind::IDENT, "Expected member name after '.'");
-            expr = std::make_unique<MemberExpr>(loc, std::move(expr), mem.lexeme);
+            std::string memName;
+            if (check(TokenKind::IDENT) || check(TokenKind::KW_ALAVU)) {
+                memName = advance().lexeme;
+            } else {
+                reportError(peek().loc, "Expected member name after '.' (found '" + peek().lexeme + "')");
+                throw ParsePanic();
+            }
+            expr = std::make_unique<MemberExpr>(loc, std::move(expr), std::move(memName));
         } else if (match(TokenKind::LBRACKET)) {
             SourceLocation loc = previous().loc;
             auto idx = parseExpr();
@@ -966,8 +972,34 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
     if (match(TokenKind::KW_SUYA)) {
         return std::make_unique<ThisExpr>(tok.loc);
     }
+    if (check(TokenKind::KW_SORGAL) && peek(1).kind == TokenKind::BANG && peek(2).kind == TokenKind::LPAREN) {
+        std::string name = advance().lexeme;
+        advance(); // '!'
+        advance(); // '('
+        std::vector<std::unique_ptr<Expr>> args;
+        if (!check(TokenKind::RPAREN)) {
+            do {
+                args.push_back(parseExpr());
+            } while (match(TokenKind::COMMA));
+        }
+        expect(TokenKind::RPAREN, "Expected ')' after macro arguments");
+        return std::make_unique<MacroCallExpr>(tok.loc, std::move(name), std::move(args));
+    }
     if (check(TokenKind::IDENT)) {
         std::string name = advance().lexeme;
+        // Macro invocation: name!(args...)
+        if (check(TokenKind::BANG) && peek(1).kind == TokenKind::LPAREN) {
+            advance(); // '!'
+            advance(); // '('
+            std::vector<std::unique_ptr<Expr>> args;
+            if (!check(TokenKind::RPAREN)) {
+                do {
+                    args.push_back(parseExpr());
+                } while (match(TokenKind::COMMA));
+            }
+            expect(TokenKind::RPAREN, "Expected ')' after macro arguments");
+            return std::make_unique<MacroCallExpr>(tok.loc, std::move(name), std::move(args));
+        }
         std::vector<std::unique_ptr<TypeNode>> typeArgs;
         if (check(TokenKind::LT)) {
             typeArgs = tryParseTypeArgList();

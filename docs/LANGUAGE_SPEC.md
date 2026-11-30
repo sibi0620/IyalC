@@ -1,4 +1,4 @@
-# Iyal Programming Language Specification (v0.4)
+# Iyal Programming Language Specification (v0.5)
 
 Iyal (**இயல்** — "nature / chapter / treatise") is a statically typed, compiled systems and application language with a **Tanglish** (Tamil-transliterated + English) vocabulary, compiled to native executables via **LLVM IR** (`llvm::IRBuilder`, targeting LLVM 17+).
 
@@ -224,7 +224,7 @@ FieldInit      := IDENT ":" Expr ;
 | `thasam`, `thasam64` | 64-bit IEEE-754 float | `double` |
 | `thasam32` | 32-bit IEEE-754 float | `float` |
 | `ezhuthu` | 8-bit char | `i8` |
-| `sorgal` | C-string pointer | `ptr` (opaque pointer, LLVM 17+) |
+| `sorgal` | Modern length-tracked string (`s.alavu`) | `%iyal.sorgal = type { ptr, i64 }` |
 | `boolium` | 1-bit boolean | `i1` |
 | `inmai` | unit / void | `void` |
 

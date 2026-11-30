@@ -170,6 +170,13 @@ struct SizeOfExpr : Expr {
         : targetType(std::move(t)) { loc = std::move(l); }
 };
 
+struct MacroCallExpr : Expr {
+    std::string name;
+    std::vector<std::unique_ptr<Expr>> args;
+    MacroCallExpr(SourceLocation l, std::string n, std::vector<std::unique_ptr<Expr>> a)
+        : name(std::move(n)), args(std::move(a)) { loc = std::move(l); }
+};
+
 struct BlockStmt;
 struct Param;
 

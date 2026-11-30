@@ -911,6 +911,12 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
             } else {
                 error(mem->loc, "'" + baseTy->name + "' has no member '" + mem->member + "'");
             }
+        } else if (baseTy->kind == TypeKind::SORGAL) {
+            if (mem->member == "alavu") {
+                result = types::ualavu();
+            } else {
+                error(mem->loc, "'sorgal' has no member '" + mem->member + "' (available: 'alavu')");
+            }
         } else if (baseTy->kind == TypeKind::MODULE) {
             auto mIt = baseTy->methods.find(mem->member);
             if (mIt != baseTy->methods.end()) {
@@ -1054,6 +1060,36 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
     } else if (auto* sz = dynamic_cast<const SizeOfExpr*>(expr)) {
         resolveTypeNode(sz->targetType.get());
         result = types::ualavu();
+    } else if (auto* mc = dynamic_cast<const MacroCallExpr*>(expr)) {
+        if (mc->name == "c_sorgal") {
+            if (mc->args.size() != 1) {
+                error(mc->loc, "'c_sorgal!' expects 1 argument (a 'sorgal' or '*ezhuthu')");
+            } else {
+                TypePtr argTy = checkExpr(mc->args[0].get());
+                if (argTy->kind != TypeKind::SORGAL &&
+                    !(argTy->kind == TypeKind::POINTER && argTy->elementType &&
+                      argTy->elementType->kind == TypeKind::EZHUTHU) &&
+                    argTy->kind != TypeKind::ERROR_TYPE) {
+                    error(mc->args[0]->loc, "'c_sorgal!' expects 'sorgal', got '" + argTy->toString() + "'");
+                }
+            }
+            result = types::pointer(types::ezhuthu());
+        } else if (mc->name == "sorgal") {
+            if (mc->args.size() != 1) {
+                error(mc->loc, "'sorgal!' expects 1 argument (a '*ezhuthu' C-string)");
+            } else {
+                TypePtr argTy = checkExpr(mc->args[0].get());
+                if (argTy->kind != TypeKind::SORGAL &&
+                    !(argTy->kind == TypeKind::POINTER && argTy->elementType &&
+                      argTy->elementType->kind == TypeKind::EZHUTHU) &&
+                    argTy->kind != TypeKind::ERROR_TYPE) {
+                    error(mc->args[0]->loc, "'sorgal!' expects '*ezhuthu', got '" + argTy->toString() + "'");
+                }
+            }
+            result = types::sorgal();
+        } else {
+            error(mc->loc, "Unknown macro '" + mc->name + "!'");
+        }
     } else if (auto* lam = dynamic_cast<const LambdaExpr*>(expr)) {
         auto ft = std::make_shared<Type>();
         ft->kind = TypeKind::FUNCTION;

@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(IyalC VERSION 0.4.0 LANGUAGES C CXX)
+project(IyalC VERSION 0.5.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -130,6 +130,15 @@ if(IYAL_ENABLE_LLVM)
     add_test(
         NAME V04_GenericsStackHashTable
         COMMAND test_v04_generics_collections
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+
+    # v0.5.0 Features (Modern sorgal {ptr, len} + c_sorgal! / sorgal! macros)
+    add_executable(test_v05_modern_sorgal tests/test_v05_modern_sorgal.cpp)
+    target_link_libraries(test_v05_modern_sorgal PRIVATE iyal_codegen)
+    add_test(
+        NAME V05_ModernSorgalAndMacro
+        COMMAND test_v05_modern_sorgal
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
 endif()

@@ -14,11 +14,11 @@ seyal eq_en(a : en, b : en) : boolium {
     thiruppu a == b;
 }
 
-// FNV-1a 64-bit hash for sorgal in pure Iyal
+// FNV-1a 64-bit hash for modern sorgal in pure Iyal
 seyal hash_sorgal(s : sorgal) : ualavu {
     edu maari h : ualavu = 14695981039346656037;
     edu maari i : ualavu = 0;
-    @(s[i] != '\0') varai {
+    @(i < s.alavu) varai {
         h = h ^ (s[i] aaga ualavu);
         h = h * 1099511628211;
         i += 1;

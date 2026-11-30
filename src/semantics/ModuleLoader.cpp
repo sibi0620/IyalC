@@ -102,6 +102,10 @@ bool ModuleLoader::loadModuleRecursive(const std::string& filePath,
     // Validate requested items exist in this module
     if (requester && !requester->items.empty()) {
         std::unordered_set<std::string> exported;
+        if (requester->libName == "sorgal") {
+            exported.insert("c_sorgal");
+            exported.insert("sorgal");
+        }
         for (const auto& d : modProg->declarations) {
             std::string n = getDeclName(d.get());
             if (!n.empty()) exported.insert(n);

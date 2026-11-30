@@ -10,6 +10,7 @@
 #include <memory>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 namespace iyal {
@@ -61,10 +62,15 @@ private:
     std::unordered_map<std::string, VarSlot> globalValues_;
     std::unordered_map<std::string, llvm::StructType*> structTypes_;
     std::unordered_map<std::string, TypePtr> iyalTypes_;
+    std::unordered_set<std::string> externFuncs_;
+    llvm::StructType* sorgalStructType_ = nullptr;
     std::vector<LoopTarget> loopStack_;
     std::vector<std::string> errors_;
     TypePtr currentClass_;
     size_t lambdaCounter_ = 0;
+
+    llvm::StructType* getSorgalType();
+    llvm::Value* packSorgal(llvm::Value* ptrVal, llvm::Value* lenVal);
 
     void pushScope();
     void popScope(bool emitDefers = true);
