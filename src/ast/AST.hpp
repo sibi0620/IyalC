@@ -1,0 +1,312 @@
+#pragma once
+
+#include "lexer/Token.hpp"
+#include <cstdint>
+#include <memory>
+#include <string>
+#include <vector>
+
+namespace iyal {
+
+// ============================================================================
+// Type AST Nodes
+// ============================================================================
+
+struct TypeNode {
+    SourceLocation loc;
+    virtual ~TypeNode() = default;
+};
+
+struct PrimitiveTypeNode : TypeNode {
+    TokenKind kind; // KW_EN, KW_UEN, KW_THASAM, KW_EZHUTHU, KW_SORGAL, KW_ALAVU, KW_UALAVU, KW_BOOLIUM, KW_ONRUMILLAI
+    PrimitiveTypeNode(SourceLocation l, TokenKind k) : kind(k) { loc = std::move(l); }
+};
+
+struct NamedTypeNode : TypeNode {
+    std::string name;
+    NamedTypeNode(SourceLocation l, std::string n) : name(std::move(n)) { loc = std::move(l); }
+};
+
+struct PointerTypeNode : TypeNode {
+    std::unique_ptr<TypeNode> pointee;
+    PointerTypeNode(SourceLocation l, std::unique_ptr<TypeNode> p)
+        : pointee(std::move(p)) { loc = std::move(l); }
+};
+
+struct ArrayTypeNode : TypeNode {
+    std::unique_ptr<TypeNode> elementType;
+    uint64_t size = 0;
+    ArrayTypeNode(SourceLocation l, std::unique_ptr<TypeNode> elem, uint64_t sz)
+        : elementType(std::move(elem)), size(sz) { loc = std::move(l); }
+};
+
+// ============================================================================
+// Expression AST Nodes
+// ============================================================================
+
+struct Expr {
+    SourceLocation loc;
+    virtual ~Expr() = default;
+};
+
+struct IntLitExpr : Expr {
+    uint64_t value;
+    IntLitExpr(SourceLocation l, uint64_t v) : value(v) { loc = std::move(l); }
+};
+
+struct FloatLitExpr : Expr {
+    double value;
+    FloatLitExpr(SourceLocation l, double v) : value(v) { loc = std::move(l); }
+};
+
+struct CharLitExpr : Expr {
+    char value;
+    CharLitExpr(SourceLocation l, char v) : value(v) { loc = std::move(l); }
+};
+
+struct StringLitExpr : Expr {
+    std::string value;
+    StringLitExpr(SourceLocation l, std::string v) : value(std::move(v)) { loc = std::move(l); }
+};
+
+struct BoolLitExpr : Expr {
+    bool value;
+    BoolLitExpr(SourceLocation l, bool v) : value(v) { loc = std::move(l); }
+};
+
+struct NullLitExpr : Expr {
+    explicit NullLitExpr(SourceLocation l) { loc = std::move(l); }
+};
+
+struct ThisExpr : Expr {
+    explicit ThisExpr(SourceLocation l) { loc = std::move(l); }
+};
+
+struct IdentExpr : Expr {
+    std::string name;
+    IdentExpr(SourceLocation l, std::string n) : name(std::move(n)) { loc = std::move(l); }
+};
+
+struct UnaryExpr : Expr {
+    TokenKind op; // BANG, MINUS, AMP, STAR
+    std::unique_ptr<Expr> operand;
+    UnaryExpr(SourceLocation l, TokenKind o, std::unique_ptr<Expr> rhs)
+        : op(o), operand(std::move(rhs)) { loc = std::move(l); }
+};
+
+struct BinaryExpr : Expr {
+    TokenKind op;
+    std::unique_ptr<Expr> lhs;
+    std::unique_ptr<Expr> rhs;
+    BinaryExpr(SourceLocation l, TokenKind o, std::unique_ptr<Expr> left, std::unique_ptr<Expr> right)
+        : op(o), lhs(std::move(left)), rhs(std::move(right)) { loc = std::move(l); }
+};
+
+struct CastExpr : Expr {
+    std::unique_ptr<Expr> expr;
+    std::unique_ptr<TypeNode> targetType;
+    CastExpr(SourceLocation l, std::unique_ptr<Expr> e, std::unique_ptr<TypeNode> t)
+        : expr(std::move(e)), targetType(std::move(t)) { loc = std::move(l); }
+};
+
+struct CallExpr : Expr {
+    std::unique_ptr<Expr> callee;
+    std::vector<std::unique_ptr<Expr>> args;
+    CallExpr(SourceLocation l, std::unique_ptr<Expr> c, std::vector<std::unique_ptr<Expr>> a)
+        : callee(std::move(c)), args(std::move(a)) { loc = std::move(l); }
+};
+
+struct MemberExpr : Expr {
+    std::unique_ptr<Expr> object;
+    std::string member;
+    MemberExpr(SourceLocation l, std::unique_ptr<Expr> obj, std::string m)
+        : object(std::move(obj)), member(std::move(m)) { loc = std::move(l); }
+};
+
+struct IndexExpr : Expr {
+    std::unique_ptr<Expr> array;
+    std::unique_ptr<Expr> index;
+    IndexExpr(SourceLocation l, std::unique_ptr<Expr> arr, std::unique_ptr<Expr> idx)
+        : array(std::move(arr)), index(std::move(idx)) { loc = std::move(l); }
+};
+
+struct FieldInit {
+    SourceLocation loc;
+    std::string name;
+    std::unique_ptr<Expr> value;
+};
+
+struct StructLitExpr : Expr {
+    std::string typeName;
+    std::vector<FieldInit> fields;
+    StructLitExpr(SourceLocation l, std::string tn, std::vector<FieldInit> f)
+        : typeName(std::move(tn)), fields(std::move(f)) { loc = std::move(l); }
+};
+
+// ============================================================================
+// Statement & Declaration AST Nodes
+// ============================================================================
+
+struct Stmt {
+    SourceLocation loc;
+    virtual ~Stmt() = default;
+};
+
+struct BlockStmt : Stmt {
+    std::vector<std::unique_ptr<Stmt>> statements;
+    explicit BlockStmt(SourceLocation l) { loc = std::move(l); }
+};
+
+struct VarDeclStmt : Stmt {
+    bool isConst = false;   // maradha
+    bool isMutable = false; // maari
+    std::string name;
+    std::unique_ptr<TypeNode> typeAnnotation; // nullptr when inferred via :=
+    std::unique_ptr<Expr> initializer;
+};
+
+struct AssignStmt : Stmt {
+    std::unique_ptr<Expr> target;
+    std::unique_ptr<Expr> value;
+    AssignStmt(SourceLocation l, std::unique_ptr<Expr> t, std::unique_ptr<Expr> v)
+        : target(std::move(t)), value(std::move(v)) { loc = std::move(l); }
+};
+
+struct ExprStmt : Stmt {
+    std::unique_ptr<Expr> expr;
+    ExprStmt(SourceLocation l, std::unique_ptr<Expr> e) : expr(std::move(e)) { loc = std::move(l); }
+};
+
+struct IfBranch {
+    SourceLocation loc;
+    std::unique_ptr<Expr> condition;
+    std::unique_ptr<BlockStmt> body;
+};
+
+struct IfStmt : Stmt {
+    IfBranch ifBranch;
+    std::vector<IfBranch> elseIfBranches;
+    std::unique_ptr<BlockStmt> elseBranch; // optional
+};
+
+// Fixed rule: @(cond) varai { body } sei { postBody } @(cond) varai
+struct WhileSeiStmt : Stmt {
+    std::unique_ptr<Expr> condition;
+    std::unique_ptr<BlockStmt> body;
+    std::unique_ptr<BlockStmt> seiBody;
+    std::unique_ptr<Expr> closingCondition;
+};
+
+struct LoopStmt : Stmt {
+    std::unique_ptr<BlockStmt> body;
+};
+
+struct ForStmt : Stmt {
+    std::unique_ptr<Stmt> init; // VarDeclStmt or AssignStmt or nullptr
+    std::unique_ptr<Expr> condition;
+    std::unique_ptr<Stmt> step; // AssignStmt or ExprStmt or nullptr
+    std::unique_ptr<BlockStmt> body;
+};
+
+struct ForeachStmt : Stmt {
+    std::string varName;
+    std::unique_ptr<Expr> collection;
+    std::unique_ptr<BlockStmt> body;
+};
+
+struct MatchArm {
+    SourceLocation loc;
+    std::unique_ptr<Expr> pattern;
+    std::unique_ptr<BlockStmt> body;
+};
+
+struct MatchStmt : Stmt {
+    std::unique_ptr<Expr> scrutinee;
+    std::vector<MatchArm> arms;
+    std::unique_ptr<BlockStmt> defaultArm; // optional matravai
+};
+
+struct ReturnStmt : Stmt {
+    std::unique_ptr<Expr> value; // optional
+};
+
+struct BreakStmt : Stmt {
+    explicit BreakStmt(SourceLocation l) { loc = std::move(l); }
+};
+
+struct ContinueStmt : Stmt {
+    explicit ContinueStmt(SourceLocation l) { loc = std::move(l); }
+};
+
+// Declarations
+struct Decl : Stmt {
+    virtual ~Decl() = default;
+};
+
+struct Param {
+    SourceLocation loc;
+    std::string name;
+    std::unique_ptr<TypeNode> type;
+};
+
+struct FieldDecl {
+    SourceLocation loc;
+    std::string name;
+    std::unique_ptr<TypeNode> type;
+    bool isPublic = true;
+};
+
+struct FuncDecl : Decl {
+    std::string name; // "thodakkam" or identifier
+    std::vector<Param> params;
+    std::unique_ptr<TypeNode> returnType; // nullptr means onrumillai (void)
+    std::unique_ptr<BlockStmt> body;
+    bool isPublic = true; // used for class methods
+};
+
+struct ConstructorDecl {
+    SourceLocation loc;
+    std::vector<Param> params;
+    std::unique_ptr<BlockStmt> body;
+    bool isPublic = true;
+};
+
+struct ExternDecl : Decl {
+    std::string abi = "C";
+    std::string name;
+    std::vector<Param> params;
+    bool isVariadic = false;
+    std::unique_ptr<TypeNode> returnType; // nullptr means onrumillai (void)
+};
+
+struct StructDecl : Decl {
+    std::string name;
+    std::vector<FieldDecl> fields;
+};
+
+struct EnumDecl : Decl {
+    std::string name;
+    std::vector<std::string> variants;
+};
+
+struct ClassDecl : Decl {
+    std::string name;
+    std::vector<FieldDecl> fields;
+    std::vector<ConstructorDecl> constructors;
+    std::vector<std::unique_ptr<FuncDecl>> methods;
+};
+
+struct TypeAliasDecl : Decl {
+    std::string name;
+    std::unique_ptr<TypeNode> targetType;
+};
+
+struct ImportDecl : Decl {
+    std::string path;
+};
+
+struct Program {
+    std::vector<std::unique_ptr<Stmt>> declarations;
+};
+
+} // namespace iyal

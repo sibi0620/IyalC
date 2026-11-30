@@ -1,0 +1,43 @@
+ser "std/io.iyal";
+ser "std/sorgal.iyal";
+ser "std/pattiyal.iyal";
+
+seyal thodakkam() : en {
+    edu maari x : en = 32;
+    edu y := 2.0;
+
+    @(x == 32) enil {
+        achidu("x is 32");
+    } ^(x > 0) allathu enil {
+        achidu("x is positive");
+    } illayanil {
+        achidu("x is non-positive");
+    }
+
+    edu maari count : en = 3;
+    @(count > 0) varai {
+        achidu_en(count);
+        count = count - 1;
+    } sei {
+        achidu("varai mudinthathu (loop finished)");
+    } @(count > 0) varai
+
+    vagai Point kattamaippu {
+        px : en;
+        py : thasam;
+    }
+    edu pt := Point { px: x, py: y };
+    achidu_en(pt.px);
+
+    edu maari list := EnPattiyal(4);
+    list.serkkavum(10);
+    list.serkkavum(20);
+    edu sum := list.edukkavum(0) + list.edukkavum(1);
+    list.azhikkavum();
+
+    edu msg := "Iyal";
+    @(sorgal_samam(msg, "Iyal")) enil {
+        thiruppu sum + (sorgal_alavu(msg) aaga en);
+    }
+    thiruppu 0;
+}

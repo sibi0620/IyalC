@@ -1,0 +1,85 @@
+#pragma once
+
+#include "ast/AST.hpp"
+#include "lexer/Token.hpp"
+#include <string>
+#include <vector>
+
+namespace iyal {
+
+struct ParseError {
+    SourceLocation loc;
+    std::string message;
+    std::string hint;
+};
+
+class Parser {
+public:
+    explicit Parser(std::vector<Token> tokens);
+
+    std::unique_ptr<Program> parseProgram();
+
+    const std::vector<ParseError>& errors() const { return errors_; }
+    bool hasErrors() const { return !errors_.empty(); }
+
+private:
+    std::vector<Token> tokens_;
+    size_t pos_ = 0;
+    std::vector<ParseError> errors_;
+
+    const Token& peek(size_t ahead = 0) const;
+    const Token& previous() const;
+    bool isAtEnd() const;
+    bool check(TokenKind kind) const;
+    bool match(TokenKind kind);
+    const Token& advance();
+    const Token& expect(TokenKind kind, const std::string& msg, const std::string& hint = "");
+
+    void reportError(const SourceLocation& loc, const std::string& msg, const std::string& hint = "");
+    void synchronize();
+    void synchronizeTopLevel();
+
+    // Top-level & declarations
+    std::unique_ptr<Stmt> parseTopLevelDecl();
+    std::unique_ptr<ImportDecl> parseImportDecl();
+    std::unique_ptr<ExternDecl> parseExternDecl();
+    std::unique_ptr<FuncDecl> parseFuncDecl(bool isPublic = true);
+    std::vector<Param> parseParamList();
+    std::unique_ptr<Stmt> parseTypeDecl();
+    std::unique_ptr<StructDecl> parseStructDecl(const std::string& name, const SourceLocation& loc);
+    std::unique_ptr<EnumDecl> parseEnumDecl(const std::string& name, const SourceLocation& loc);
+    std::unique_ptr<ClassDecl> parseClassDecl(const std::string& name, const SourceLocation& loc);
+
+    // Types
+    std::unique_ptr<TypeNode> parseType();
+
+    // Statements
+    std::unique_ptr<BlockStmt> parseBlock();
+    std::unique_ptr<Stmt> parseStmt();
+    std::unique_ptr<VarDeclStmt> parseVarDecl(bool isConst);
+    std::unique_ptr<Expr> parseCondMarker();
+    std::unique_ptr<Stmt> parseCondStartStmt(); // @(cond) or ^(cond) -> enil or varai
+    std::unique_ptr<IfStmt> parseIfStmt(std::unique_ptr<Expr> firstCond, const SourceLocation& loc);
+    std::unique_ptr<WhileSeiStmt> parseWhileSeiStmt(std::unique_ptr<Expr> cond, const SourceLocation& loc);
+    std::unique_ptr<LoopStmt> parseLoopStmt();
+    std::unique_ptr<ForStmt> parseForStmt();
+    std::unique_ptr<ForeachStmt> parseForeachStmt();
+    std::unique_ptr<MatchStmt> parseMatchStmt();
+    std::unique_ptr<ReturnStmt> parseReturnStmt();
+    std::unique_ptr<Stmt> parseAssignOrExprStmt();
+
+    // Expressions
+    std::unique_ptr<Expr> parseExpr();
+    std::unique_ptr<Expr> parseCast();
+    std::unique_ptr<Expr> parseLogicalOr();
+    std::unique_ptr<Expr> parseLogicalAnd();
+    std::unique_ptr<Expr> parseEquality();
+    std::unique_ptr<Expr> parseRelational();
+    std::unique_ptr<Expr> parseAdditive();
+    std::unique_ptr<Expr> parseMultiplicative();
+    std::unique_ptr<Expr> parseUnary();
+    std::unique_ptr<Expr> parsePostfix();
+    std::unique_ptr<Expr> parsePrimary();
+};
+
+} // namespace iyal

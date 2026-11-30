@@ -1,0 +1,96 @@
+#pragma once
+
+#include "ast/AST.hpp"
+#include "semantics/SemanticAnalyzer.hpp"
+
+#include <llvm/IR/IRBuilder.h>
+#include <llvm/IR/LLVMContext.h>
+#include <llvm/IR/Module.h>
+#include <llvm/IR/Value.h>
+#include <memory>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+namespace iyal {
+
+enum class OptLevel {
+    O0 = 0,
+    O1 = 1,
+    O2 = 2,
+    O3 = 3
+};
+
+class CodeGen {
+public:
+    CodeGen(const SemanticAnalyzer& sema, const std::string& moduleName = "iyal_module");
+    ~CodeGen();
+
+    bool generate(const Program& program);
+
+    // Phase 5: Optimization pipeline
+    void optimize(OptLevel level, bool enableIyalPasses = true);
+
+    std::string emitIRString() const;
+    bool emitIRFile(const std::string& path, std::string& errOut) const;
+    bool emitObjectFile(const std::string& path, std::string& errOut) const;
+
+    llvm::Module* module() { return module_.get(); }
+    const std::vector<std::string>& errors() const { return errors_; }
+    bool hasErrors() const { return !errors_.empty(); }
+
+private:
+    struct VarSlot {
+        llvm::AllocaInst* alloca = nullptr;
+        llvm::Type* llvmType = nullptr;
+        TypePtr iyalType;
+    };
+
+    struct LoopTarget {
+        llvm::BasicBlock* continueBB = nullptr;
+        llvm::BasicBlock* breakBB = nullptr;
+    };
+
+    const SemanticAnalyzer& sema_;
+    std::unique_ptr<llvm::LLVMContext> ctx_;
+    std::unique_ptr<llvm::Module> module_;
+    std::unique_ptr<llvm::IRBuilder<>> builder_;
+
+    std::vector<std::unordered_map<std::string, VarSlot>> namedValues_;
+    std::unordered_map<std::string, llvm::StructType*> structTypes_;
+    std::unordered_map<std::string, TypePtr> iyalTypes_;
+    std::vector<LoopTarget> loopStack_;
+    std::vector<std::string> errors_;
+    TypePtr currentClass_;
+
+    void pushScope();
+    void popScope();
+    VarSlot* lookupVar(const std::string& name);
+    llvm::AllocaInst* createEntryAlloca(llvm::Function* fn, llvm::Type* ty, const std::string& name);
+
+    llvm::Type* toLLVMType(const TypePtr& type);
+    void registerTypeDecl(const Stmt* stmt);
+    void declareFunction(const FuncDecl* fn, const std::string& mangledName, const TypePtr& ownerClass = nullptr);
+    void declareExtern(const ExternDecl* ext);
+
+    void genTopLevel(const Stmt* stmt);
+    void genFunc(const FuncDecl* fn, const std::string& mangledName, const TypePtr& ownerClass = nullptr);
+    void genClass(const ClassDecl* cls);
+    void genConstructor(const ClassDecl* cls, const ConstructorDecl& ctor, size_t index);
+
+    void genBlock(const BlockStmt* block, bool createScope = true);
+    void genStmt(const Stmt* stmt);
+    void genVarDecl(const VarDeclStmt* decl);
+    void genAssign(const AssignStmt* stmt);
+    void genIf(const IfStmt* stmt);
+    void genWhileSei(const WhileSeiStmt* stmt);
+    void genLoop(const LoopStmt* stmt);
+    void genFor(const ForStmt* stmt);
+    void genForeach(const ForeachStmt* stmt);
+    void genMatch(const MatchStmt* stmt);
+
+    llvm::Value* genExpr(const Expr* expr);
+    llvm::Value* genLValuePtr(const Expr* expr, TypePtr* outType = nullptr);
+};
+
+} // namespace iyal

@@ -1,0 +1,14 @@
+// Iyal Standard Library: Strings (std/sorgal.iyal)
+
+veliyil "C" seyal strlen(s : sorgal) : ualavu;
+veliyil "C" seyal strcmp(a : sorgal, b : sorgal) : en;
+
+// String length ("sorgal_alavu")
+seyal sorgal_alavu(s : sorgal) : ualavu {
+    thiruppu strlen(s);
+}
+
+// String equality ("sorgal_samam")
+seyal sorgal_samam(a : sorgal, b : sorgal) : boolium {
+    thiruppu strcmp(a, b) == 0;
+}

@@ -1,0 +1,20 @@
+// Iyal Standard Library: I/O (std/io.iyal)
+// Veliyil (C FFI) bindings for console output
+
+veliyil "C" seyal puts(s : sorgal) : en;
+veliyil "C" seyal printf(fmt : sorgal, ...) : en;
+
+// Print a string followed by a newline ("achidu" = print)
+seyal achidu(msg : sorgal) : onrumillai {
+    puts(msg);
+}
+
+// Print an integer ("en") followed by a newline
+seyal achidu_en(val : en) : onrumillai {
+    printf("%lld\n", val);
+}
+
+// Print a float ("thasam") followed by a newline
+seyal achidu_thasam(val : thasam) : onrumillai {
+    printf("%f\n", val);
+}

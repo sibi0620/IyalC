@@ -1,0 +1,39 @@
+// Iyal Standard Library: Integer List Collection (std/pattiyal.iyal)
+// Built on Iyal's vaguppu (class) + veliyil (malloc/free)
+
+veliyil "C" seyal malloc(bytes : ualavu) : *en;
+veliyil "C" seyal free(ptr : *en) : onrumillai;
+
+vagai EnPattiyal vaguppu {
+    thani:
+        data : *en;
+        count : en;
+        cap : en;
+
+    pothu:
+        uruvakku(initial_cap : en) {
+            suya.cap = initial_cap;
+            suya.count = 0;
+            edu bytes : ualavu = (initial_cap * 8) aaga ualavu;
+            suya.data = malloc(bytes);
+        }
+
+        seyal serkkavum(val : en) : onrumillai {
+            @(suya.count < suya.cap) enil {
+                suya.data[suya.count] = val;
+                suya.count = suya.count + 1;
+            }
+        }
+
+        seyal edukkavum(idx : en) : en {
+            thiruppu suya.data[idx];
+        }
+
+        seyal alavu_kandu() : en {
+            thiruppu suya.count;
+        }
+
+        seyal azhikkavum() : onrumillai {
+            free(suya.data);
+        }
+}

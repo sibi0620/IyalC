@@ -1,0 +1,431 @@
+#include "lexer/Lexer.hpp"
+
+#include <cctype>
+#include <cstdlib>
+#include <unordered_map>
+
+namespace iyal {
+
+namespace {
+const std::unordered_map<std::string, TokenKind>& keywordMap() {
+    static const std::unordered_map<std::string, TokenKind> kMap = {
+        {"seyal", TokenKind::KW_SEYAL},
+        {"thodakkam", TokenKind::KW_THODAKKAM},
+        {"en", TokenKind::KW_EN},
+        {"uen", TokenKind::KW_UEN},
+        {"thasam", TokenKind::KW_THASAM},
+        {"ezhuthu", TokenKind::KW_EZHUTHU},
+        {"sorgal", TokenKind::KW_SORGAL},
+        {"alavu", TokenKind::KW_ALAVU},
+        {"ualavu", TokenKind::KW_UALAVU},
+        {"boolium", TokenKind::KW_BOOLIUM},
+        {"aam", TokenKind::KW_AAM},
+        {"illai", TokenKind::KW_ILLAI},
+        {"edu", TokenKind::KW_EDU},
+        {"maradha", TokenKind::KW_MARADHA},
+        {"maari", TokenKind::KW_MAARI},
+        {"pattiyal", TokenKind::KW_PATTIYAL},
+        {"kattamaippu", TokenKind::KW_KATTAMAIPPU},
+        {"sutri", TokenKind::KW_SUTRI},
+        {"ovvoru", TokenKind::KW_OVVORU},
+        {"ovvondraga", TokenKind::KW_OVVONDRAGA},
+        {"varai", TokenKind::KW_VARAI},
+        {"thodaru", TokenKind::KW_THODARU},
+        {"niruthu", TokenKind::KW_NIRUTHU},
+        {"poruthu", TokenKind::KW_PORUTHU},
+        {"nilai", TokenKind::KW_NILAI},
+        {"matravai", TokenKind::KW_MATRAVAI},
+        {"vaguppu", TokenKind::KW_VAGUPPU},
+        {"pothu", TokenKind::KW_POTHU},
+        {"thani", TokenKind::KW_THANI},
+        {"uruvakku", TokenKind::KW_URUVAKKU},
+        {"suya", TokenKind::KW_SUYA},
+        {"enil", TokenKind::KW_ENIL},
+        {"allathu", TokenKind::KW_ALLATHU},
+        {"illayanil", TokenKind::KW_ILLAYANIL},
+        {"sei", TokenKind::KW_SEI},
+        {"vagai", TokenKind::KW_VAGAI},
+        {"thiruppu", TokenKind::KW_THIRUPPU},
+        {"onrumillai", TokenKind::KW_ONRUMILLAI},
+        {"veliyil", TokenKind::KW_VELIYIL},
+        {"ul", TokenKind::KW_UL},
+        {"aaga", TokenKind::KW_AAGA},
+        {"verumai", TokenKind::KW_VERUMAI},
+        {"ser", TokenKind::KW_SER},
+    };
+    return kMap;
+}
+} // namespace
+
+const char* tokenKindToString(TokenKind kind) {
+    switch (kind) {
+        case TokenKind::END_OF_FILE: return "EOF";
+        case TokenKind::INVALID: return "INVALID";
+        case TokenKind::IDENT: return "IDENT";
+        case TokenKind::INT_LIT: return "INT_LIT";
+        case TokenKind::FLOAT_LIT: return "FLOAT_LIT";
+        case TokenKind::CHAR_LIT: return "CHAR_LIT";
+        case TokenKind::STRING_LIT: return "STRING_LIT";
+        case TokenKind::KW_SEYAL: return "seyal";
+        case TokenKind::KW_THODAKKAM: return "thodakkam";
+        case TokenKind::KW_EN: return "en";
+        case TokenKind::KW_UEN: return "uen";
+        case TokenKind::KW_THASAM: return "thasam";
+        case TokenKind::KW_EZHUTHU: return "ezhuthu";
+        case TokenKind::KW_SORGAL: return "sorgal";
+        case TokenKind::KW_ALAVU: return "alavu";
+        case TokenKind::KW_UALAVU: return "ualavu";
+        case TokenKind::KW_BOOLIUM: return "boolium";
+        case TokenKind::KW_AAM: return "aam";
+        case TokenKind::KW_ILLAI: return "illai";
+        case TokenKind::KW_EDU: return "edu";
+        case TokenKind::KW_MARADHA: return "maradha";
+        case TokenKind::KW_MAARI: return "maari";
+        case TokenKind::KW_PATTIYAL: return "pattiyal";
+        case TokenKind::KW_KATTAMAIPPU: return "kattamaippu";
+        case TokenKind::KW_SUTRI: return "sutri";
+        case TokenKind::KW_OVVORU: return "ovvoru";
+        case TokenKind::KW_OVVONDRAGA: return "ovvondraga";
+        case TokenKind::KW_VARAI: return "varai";
+        case TokenKind::KW_THODARU: return "thodaru";
+        case TokenKind::KW_NIRUTHU: return "niruthu";
+        case TokenKind::KW_PORUTHU: return "poruthu";
+        case TokenKind::KW_NILAI: return "nilai";
+        case TokenKind::KW_MATRAVAI: return "matravai";
+        case TokenKind::KW_VAGUPPU: return "vaguppu";
+        case TokenKind::KW_POTHU: return "pothu";
+        case TokenKind::KW_THANI: return "thani";
+        case TokenKind::KW_URUVAKKU: return "uruvakku";
+        case TokenKind::KW_SUYA: return "suya";
+        case TokenKind::KW_ENIL: return "enil";
+        case TokenKind::KW_ALLATHU: return "allathu";
+        case TokenKind::KW_ILLAYANIL: return "illayanil";
+        case TokenKind::KW_SEI: return "sei";
+        case TokenKind::KW_VAGAI: return "vagai";
+        case TokenKind::KW_THIRUPPU: return "thiruppu";
+        case TokenKind::KW_ONRUMILLAI: return "onrumillai";
+        case TokenKind::KW_VELIYIL: return "veliyil";
+        case TokenKind::KW_UL: return "ul";
+        case TokenKind::KW_AAGA: return "aaga";
+        case TokenKind::KW_VERUMAI: return "verumai";
+        case TokenKind::KW_SER: return "ser";
+        case TokenKind::LPAREN: return "(";
+        case TokenKind::RPAREN: return ")";
+        case TokenKind::LBRACE: return "{";
+        case TokenKind::RBRACE: return "}";
+        case TokenKind::LBRACKET: return "[";
+        case TokenKind::RBRACKET: return "]";
+        case TokenKind::COLON: return ":";
+        case TokenKind::COLON_EQ: return ":=";
+        case TokenKind::SEMICOLON: return ";";
+        case TokenKind::COMMA: return ",";
+        case TokenKind::DOT: return ".";
+        case TokenKind::ELLIPSIS: return "...";
+        case TokenKind::AT: return "@";
+        case TokenKind::CARET: return "^";
+        case TokenKind::EQ: return "=";
+        case TokenKind::EQ_EQ: return "==";
+        case TokenKind::BANG: return "!";
+        case TokenKind::BANG_EQ: return "!=";
+        case TokenKind::LT: return "<";
+        case TokenKind::LT_EQ: return "<=";
+        case TokenKind::GT: return ">";
+        case TokenKind::GT_EQ: return ">=";
+        case TokenKind::PLUS: return "+";
+        case TokenKind::MINUS: return "-";
+        case TokenKind::STAR: return "*";
+        case TokenKind::SLASH: return "/";
+        case TokenKind::PERCENT: return "%";
+        case TokenKind::AMP: return "&";
+        case TokenKind::AMP_AMP: return "&&";
+        case TokenKind::PIPE_PIPE: return "||";
+    }
+    return "UNKNOWN";
+}
+
+Lexer::Lexer(std::string source, std::string filename)
+    : source_(std::move(source)), filename_(std::move(filename)) {}
+
+char Lexer::peek(size_t ahead) const {
+    if (pos_ + ahead >= source_.size()) return '\0';
+    return source_[pos_ + ahead];
+}
+
+char Lexer::advance() {
+    char c = source_[pos_++];
+    if (c == '\n') {
+        line_++;
+        col_ = 1;
+    } else {
+        col_++;
+    }
+    return c;
+}
+
+bool Lexer::match(char expected) {
+    if (isAtEnd() || source_[pos_] != expected) return false;
+    advance();
+    return true;
+}
+
+void Lexer::addError(const SourceLocation& loc, const std::string& msg) {
+    errors_.push_back(LexError{loc, msg});
+}
+
+void Lexer::skipWhitespaceAndComments() {
+    while (!isAtEnd()) {
+        char c = peek();
+        if (c == ' ' || c == '\t' || c == '\r' || c == '\n') {
+            advance();
+        } else if (c == '/' && peek(1) == '/') {
+            while (!isAtEnd() && peek() != '\n') advance();
+        } else if (c == '/' && peek(1) == '*') {
+            uint32_t startLine = line_;
+            uint32_t startCol = col_;
+            size_t startOff = pos_;
+            advance(); // /
+            advance(); // *
+            bool closed = false;
+            while (!isAtEnd()) {
+                if (peek() == '*' && peek(1) == '/') {
+                    advance();
+                    advance();
+                    closed = true;
+                    break;
+                }
+                advance();
+            }
+            if (!closed) {
+                addError({filename_, startLine, startCol, startOff, 2},
+                         "Unterminated block comment");
+            }
+        } else {
+            break;
+        }
+    }
+}
+
+Token Lexer::makeToken(TokenKind kind, size_t startOffset, uint32_t startLine, uint32_t startCol) {
+    Token tok;
+    tok.kind = kind;
+    tok.lexeme = source_.substr(startOffset, pos_ - startOffset);
+    tok.loc = {filename_, startLine, startCol, startOffset, pos_ - startOffset};
+    return tok;
+}
+
+Token Lexer::lexIdentifierOrKeyword(size_t startOffset, uint32_t startLine, uint32_t startCol) {
+    while (!isAtEnd() && (std::isalnum(static_cast<unsigned char>(peek())) || peek() == '_')) {
+        advance();
+    }
+    Token tok = makeToken(TokenKind::IDENT, startOffset, startLine, startCol);
+    const auto& kMap = keywordMap();
+    auto it = kMap.find(tok.lexeme);
+    if (it != kMap.end()) {
+        tok.kind = it->second;
+    }
+    return tok;
+}
+
+Token Lexer::lexNumber(size_t startOffset, uint32_t startLine, uint32_t startCol) {
+    bool isFloat = false;
+    int base = 10;
+
+    if (source_[startOffset] == '0' && (peek() == 'x' || peek() == 'X')) {
+        base = 16;
+        advance();
+        while (!isAtEnd() && std::isxdigit(static_cast<unsigned char>(peek()))) {
+            advance();
+        }
+    } else if (source_[startOffset] == '0' && (peek() == 'b' || peek() == 'B')) {
+        base = 2;
+        advance();
+        while (!isAtEnd() && (peek() == '0' || peek() == '1')) {
+            advance();
+        }
+    } else {
+        while (!isAtEnd() && std::isdigit(static_cast<unsigned char>(peek()))) {
+            advance();
+        }
+        if (peek() == '.' && std::isdigit(static_cast<unsigned char>(peek(1)))) {
+            isFloat = true;
+            advance(); // '.'
+            while (!isAtEnd() && std::isdigit(static_cast<unsigned char>(peek()))) {
+                advance();
+            }
+        }
+        if (peek() == 'e' || peek() == 'E') {
+            isFloat = true;
+            advance();
+            if (peek() == '+' || peek() == '-') advance();
+            while (!isAtEnd() && std::isdigit(static_cast<unsigned char>(peek()))) {
+                advance();
+            }
+        }
+    }
+
+    Token tok = makeToken(isFloat ? TokenKind::FLOAT_LIT : TokenKind::INT_LIT,
+                          startOffset, startLine, startCol);
+    if (isFloat) {
+        tok.floatVal = std::strtod(tok.lexeme.c_str(), nullptr);
+    } else {
+        const char* start = tok.lexeme.c_str();
+        if (base == 2) {
+            start += 2; // skip 0b
+        }
+        tok.intVal = std::strtoull(start, nullptr, base);
+    }
+    return tok;
+}
+
+char Lexer::parseEscape(uint32_t startLine, uint32_t startCol) {
+    if (isAtEnd()) return '\0';
+    char esc = advance();
+    switch (esc) {
+        case 'n': return '\n';
+        case 't': return '\t';
+        case 'r': return '\r';
+        case '\\': return '\\';
+        case '\'': return '\'';
+        case '"': return '"';
+        case '0': return '\0';
+        default:
+            addError({filename_, startLine, startCol, pos_ - 1, 1},
+                     std::string("Unknown escape sequence '\\") + esc + "'");
+            return esc;
+    }
+}
+
+Token Lexer::lexString(size_t startOffset, uint32_t startLine, uint32_t startCol) {
+    std::string val;
+    while (!isAtEnd() && peek() != '"' && peek() != '\n') {
+        if (peek() == '\\') {
+            advance();
+            val.push_back(parseEscape(line_, col_));
+        } else {
+            val.push_back(advance());
+        }
+    }
+    if (isAtEnd() || peek() == '\n') {
+        addError({filename_, startLine, startCol, startOffset, pos_ - startOffset},
+                 "Unterminated string literal");
+        return makeToken(TokenKind::INVALID, startOffset, startLine, startCol);
+    }
+    advance(); // closing '"'
+    Token tok = makeToken(TokenKind::STRING_LIT, startOffset, startLine, startCol);
+    tok.strVal = std::move(val);
+    return tok;
+}
+
+Token Lexer::lexChar(size_t startOffset, uint32_t startLine, uint32_t startCol) {
+    if (isAtEnd() || peek() == '\n') {
+        addError({filename_, startLine, startCol, startOffset, 1}, "Unterminated character literal");
+        return makeToken(TokenKind::INVALID, startOffset, startLine, startCol);
+    }
+    char ch = '\0';
+    if (peek() == '\\') {
+        advance();
+        ch = parseEscape(line_, col_);
+    } else {
+        ch = advance();
+    }
+    if (isAtEnd() || peek() != '\'') {
+        addError({filename_, startLine, startCol, startOffset, pos_ - startOffset},
+                 "Unterminated character literal");
+        while (!isAtEnd() && peek() != '\'' && peek() != '\n') advance();
+        if (peek() == '\'') advance();
+        return makeToken(TokenKind::INVALID, startOffset, startLine, startCol);
+    }
+    advance(); // closing '\''
+    Token tok = makeToken(TokenKind::CHAR_LIT, startOffset, startLine, startCol);
+    tok.charVal = ch;
+    return tok;
+}
+
+Token Lexer::nextToken() {
+    skipWhitespaceAndComments();
+    if (isAtEnd()) {
+        return Token{TokenKind::END_OF_FILE, "", {filename_, line_, col_, pos_, 0}};
+    }
+
+    size_t startOff = pos_;
+    uint32_t startLine = line_;
+    uint32_t startCol = col_;
+    char c = advance();
+
+    if (std::isalpha(static_cast<unsigned char>(c)) || c == '_') {
+        return lexIdentifierOrKeyword(startOff, startLine, startCol);
+    }
+    if (std::isdigit(static_cast<unsigned char>(c))) {
+        return lexNumber(startOff, startLine, startCol);
+    }
+    if (c == '"') {
+        return lexString(startOff, startLine, startCol);
+    }
+    if (c == '\'') {
+        return lexChar(startOff, startLine, startCol);
+    }
+
+    switch (c) {
+        case '(': return makeToken(TokenKind::LPAREN, startOff, startLine, startCol);
+        case ')': return makeToken(TokenKind::RPAREN, startOff, startLine, startCol);
+        case '{': return makeToken(TokenKind::LBRACE, startOff, startLine, startCol);
+        case '}': return makeToken(TokenKind::RBRACE, startOff, startLine, startCol);
+        case '[': return makeToken(TokenKind::LBRACKET, startOff, startLine, startCol);
+        case ']': return makeToken(TokenKind::RBRACKET, startOff, startLine, startCol);
+        case ';': return makeToken(TokenKind::SEMICOLON, startOff, startLine, startCol);
+        case ',': return makeToken(TokenKind::COMMA, startOff, startLine, startCol);
+        case '.':
+            if (peek() == '.' && peek(1) == '.') {
+                advance();
+                advance();
+                return makeToken(TokenKind::ELLIPSIS, startOff, startLine, startCol);
+            }
+            return makeToken(TokenKind::DOT, startOff, startLine, startCol);
+        case '@': return makeToken(TokenKind::AT, startOff, startLine, startCol);
+        case '^': return makeToken(TokenKind::CARET, startOff, startLine, startCol);
+        case '+': return makeToken(TokenKind::PLUS, startOff, startLine, startCol);
+        case '-': return makeToken(TokenKind::MINUS, startOff, startLine, startCol);
+        case '*': return makeToken(TokenKind::STAR, startOff, startLine, startCol);
+        case '/': return makeToken(TokenKind::SLASH, startOff, startLine, startCol);
+        case '%': return makeToken(TokenKind::PERCENT, startOff, startLine, startCol);
+        case ':':
+            if (match('=')) return makeToken(TokenKind::COLON_EQ, startOff, startLine, startCol);
+            return makeToken(TokenKind::COLON, startOff, startLine, startCol);
+        case '=':
+            if (match('=')) return makeToken(TokenKind::EQ_EQ, startOff, startLine, startCol);
+            return makeToken(TokenKind::EQ, startOff, startLine, startCol);
+        case '!':
+            if (match('=')) return makeToken(TokenKind::BANG_EQ, startOff, startLine, startCol);
+            return makeToken(TokenKind::BANG, startOff, startLine, startCol);
+        case '<':
+            if (match('=')) return makeToken(TokenKind::LT_EQ, startOff, startLine, startCol);
+            return makeToken(TokenKind::LT, startOff, startLine, startCol);
+        case '>':
+            if (match('=')) return makeToken(TokenKind::GT_EQ, startOff, startLine, startCol);
+            return makeToken(TokenKind::GT, startOff, startLine, startCol);
+        case '&':
+            if (match('&')) return makeToken(TokenKind::AMP_AMP, startOff, startLine, startCol);
+            return makeToken(TokenKind::AMP, startOff, startLine, startCol);
+        case '|':
+            if (match('|')) return makeToken(TokenKind::PIPE_PIPE, startOff, startLine, startCol);
+            addError({filename_, startLine, startCol, startOff, 1},
+                     "Unexpected character '|'; did you mean '||'?");
+            return makeToken(TokenKind::INVALID, startOff, startLine, startCol);
+        default:
+            addError({filename_, startLine, startCol, startOff, 1},
+                     std::string("Unexpected character '") + c + "'");
+            return makeToken(TokenKind::INVALID, startOff, startLine, startCol);
+    }
+}
+
+std::vector<Token> Lexer::tokenizeAll() {
+    std::vector<Token> tokens;
+    while (true) {
+        Token tok = nextToken();
+        tokens.push_back(tok);
+        if (tok.kind == TokenKind::END_OF_FILE) break;
+    }
+    return tokens;
+}
+
+} // namespace iyal

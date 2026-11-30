@@ -1,0 +1,122 @@
+cmake_minimum_required(VERSION 3.20)
+project(IyalC VERSION 0.1.0 LANGUAGES C CXX)
+
+set(CMAKE_CXX_STANDARD 17)
+set(CMAKE_CXX_STANDARD_REQUIRED ON)
+set(CMAKE_CXX_EXTENSIONS OFF)
+
+# Portable warning flags
+if(MSVC)
+    add_compile_options(/W4 /permissive-)
+else()
+    add_compile_options(-Wall -Wextra -Wpedantic)
+endif()
+
+# Option to build without LLVM for frontend-only testing if needed
+option(IYAL_ENABLE_LLVM "Enable LLVM backend (Phase 4+)" ON)
+
+if(IYAL_ENABLE_LLVM)
+    find_package(LLVM CONFIG)
+    if(LLVM_FOUND)
+        message(STATUS "Found LLVM ${LLVM_PACKAGE_VERSION} at ${LLVM_DIR}")
+        message(STATUS "LLVM_INCLUDE_DIRS=${LLVM_INCLUDE_DIRS}, DYLIB=${LLVM_LINK_LLVM_DYLIB}")
+        add_compile_definitions(IYAL_HAS_LLVM=1)
+    else()
+        message(WARNING "LLVM not found via find_package(LLVM). Building frontend-only.")
+        set(IYAL_ENABLE_LLVM OFF)
+    endif()
+endif()
+
+# Include root
+include_directories(${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+# Phase 2: Lexer + Parser
+add_library(iyal_lexer STATIC
+    src/lexer/Lexer.cpp
+)
+
+add_library(iyal_parser STATIC
+    src/parser/Parser.cpp
+)
+target_link_libraries(iyal_parser PUBLIC iyal_lexer)
+
+add_executable(test_phase2 tests/test_phase2.cpp)
+target_link_libraries(test_phase2 PRIVATE iyal_parser)
+add_test(NAME Phase2_LexerParser COMMAND test_phase2)
+
+# Phase 3: Semantic Analysis
+add_library(iyal_semantics STATIC
+    src/semantics/SemanticAnalyzer.cpp
+)
+target_link_libraries(iyal_semantics PUBLIC iyal_parser)
+
+add_executable(test_phase3 tests/test_phase3.cpp)
+target_link_libraries(test_phase3 PRIVATE iyal_semantics)
+add_test(NAME Phase3_Semantics COMMAND test_phase3)
+
+# Phase 4: LLVM IR Code Generation
+if(IYAL_ENABLE_LLVM)
+    add_library(iyal_codegen STATIC
+        src/codegen/CodeGen.cpp
+    )
+    if(LLVM_INCLUDE_DIRS)
+        target_include_directories(iyal_codegen PUBLIC ${LLVM_INCLUDE_DIRS})
+    elseif(LLVM_INCLUDE_DIR)
+        target_include_directories(iyal_codegen PUBLIC ${LLVM_INCLUDE_DIR})
+    else()
+        target_include_directories(iyal_codegen PUBLIC "${LLVM_INSTALL_PREFIX}/include")
+    endif()
+    separate_arguments(LLVM_DEFINITIONS_LIST NATIVE_COMMAND ${LLVM_DEFINITIONS})
+    target_compile_definitions(iyal_codegen PUBLIC ${LLVM_DEFINITIONS_LIST})
+    if(TARGET LLVM OR LLVM_LINK_LLVM_DYLIB)
+        target_link_libraries(iyal_codegen PUBLIC iyal_semantics LLVM)
+    else()
+        llvm_map_components_to_libnames(IYAL_LLVM_CORE_LIBS
+            core support irreader target passes native
+        )
+        target_link_libraries(iyal_codegen PUBLIC iyal_semantics ${IYAL_LLVM_CORE_LIBS})
+    endif()
+
+    add_executable(test_phase4 tests/test_phase4.cpp)
+    target_link_libraries(test_phase4 PRIVATE iyal_codegen)
+    add_test(NAME Phase4_CodeGen COMMAND test_phase4)
+
+    # Phase 5: Optimization
+    add_executable(test_phase5 tests/test_phase5.cpp)
+    target_link_libraries(test_phase5 PRIVATE iyal_codegen)
+    add_test(NAME Phase5_Optimization COMMAND test_phase5)
+
+    # Phase 6: OOP Support
+    add_executable(test_phase6 tests/test_phase6.cpp)
+    target_link_libraries(test_phase6 PRIVATE iyal_codegen)
+    add_test(NAME Phase6_OOP COMMAND test_phase6)
+endif()
+
+# Phase 7: Diagnostics
+add_library(iyal_diagnostics STATIC
+    src/diagnostics/DiagnosticEngine.cpp
+)
+target_link_libraries(iyal_diagnostics PUBLIC iyal_lexer)
+
+add_executable(test_phase7 tests/test_phase7.cpp)
+target_link_libraries(test_phase7 PRIVATE iyal_diagnostics iyal_semantics)
+add_test(NAME Phase7_Diagnostics COMMAND test_phase7)
+
+# Phase 8: Driver & FFI
+if(IYAL_ENABLE_LLVM)
+    add_executable(iyalc src/driver/main.cpp)
+    target_link_libraries(iyalc PRIVATE iyal_codegen iyal_diagnostics)
+
+    add_executable(test_phase8 tests/test_phase8.cpp)
+    target_link_libraries(test_phase8 PRIVATE iyal_codegen)
+    add_test(NAME Phase8_FFI_NativeExec COMMAND test_phase8)
+
+    # Phase 9: End-to-End Standard Library + Driver Test
+    add_test(
+        NAME Phase9_StdLib_EndToEnd
+        COMMAND $<TARGET_FILE:iyalc> ${CMAKE_CURRENT_SOURCE_DIR}/examples/target_program.iyal -O2 -o ${CMAKE_CURRENT_BINARY_DIR}/target_program${CMAKE_EXECUTABLE_SUFFIX}
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+endif()
+
+enable_testing()
