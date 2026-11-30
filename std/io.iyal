@@ -5,16 +5,16 @@ veliyil "C" seyal puts(s : sorgal) : en;
 veliyil "C" seyal printf(fmt : sorgal, ...) : en;
 
 // Print a string followed by a newline ("achidu" = print)
-seyal achidu(msg : sorgal) : onrumillai {
+seyal achidu(msg : sorgal) : inmai {
     puts(msg);
 }
 
 // Print an integer ("en") followed by a newline
-seyal achidu_en(val : en) : onrumillai {
+seyal achidu_en(val : en) : inmai {
     printf("%lld\n", val);
 }
 
 // Print a float ("thasam") followed by a newline
-seyal achidu_thasam(val : thasam) : onrumillai {
+seyal achidu_thasam(val : thasam) : inmai {
     printf("%f\n", val);
 }

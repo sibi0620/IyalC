@@ -2,7 +2,7 @@
 // Built on Iyal's vaguppu (class) + veliyil (malloc/free)
 
 veliyil "C" seyal malloc(bytes : ualavu) : *en;
-veliyil "C" seyal free(ptr : *en) : onrumillai;
+veliyil "C" seyal free(ptr : *en) : inmai;
 
 vagai EnPattiyal vaguppu {
     thani:
@@ -18,7 +18,7 @@ vagai EnPattiyal vaguppu {
             suya.data = malloc(bytes);
         }
 
-        seyal serkkavum(val : en) : onrumillai {
+        seyal serkkavum(val : en) : inmai {
             @(suya.count < suya.cap) enil {
                 suya.data[suya.count] = val;
                 suya.count = suya.count + 1;
@@ -33,7 +33,7 @@ vagai EnPattiyal vaguppu {
             thiruppu suya.count;
         }
 
-        seyal azhikkavum() : onrumillai {
+        seyal azhikkavum() : inmai {
             free(suya.data);
         }
 }

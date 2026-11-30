@@ -27,9 +27,19 @@ enum class TokenKind {
     // Keywords (Exact Tanglish Mappings)
     KW_SEYAL,       // fn
     KW_THODAKKAM,   // main
-    KW_EN,          // int
-    KW_UEN,         // uint
-    KW_THASAM,      // float
+    KW_EN,          // int (64-bit signed)
+    KW_EN8,         // int8
+    KW_EN16,        // int16
+    KW_EN32,        // int32
+    KW_EN64,        // int64
+    KW_UEN,         // uint (64-bit unsigned)
+    KW_UEN8,        // uint8
+    KW_UEN16,       // uint16
+    KW_UEN32,       // uint32
+    KW_UEN64,       // uint64
+    KW_THASAM,      // float (64-bit)
+    KW_THASAM32,    // float32
+    KW_THASAM64,    // float64
     KW_EZHUTHU,     // char
     KW_SORGAL,      // string
     KW_ALAVU,       // size
@@ -64,7 +74,7 @@ enum class TokenKind {
 
     // Open-mapping keywords
     KW_THIRUPPU,    // return
-    KW_ONRUMILLAI,  // void
+    KW_INMAI,       // void
     KW_VELIYIL,     // extern
     KW_UL,          // in
     KW_AAGA,        // as (cast)

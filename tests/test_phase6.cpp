@@ -15,7 +15,7 @@ IYAL_TEST(oop_class_lowering_to_struct_and_methods) {
                 uruvakku(initial : en) {
                     suya.balance = initial;
                 }
-                seyal deposit(amount : en) : onrumillai {
+                seyal deposit(amount : en) : inmai {
                     suya.balance = suya.balance + amount;
                 }
                 seyal getBalance() : en {

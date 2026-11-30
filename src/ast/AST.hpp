@@ -18,7 +18,7 @@ struct TypeNode {
 };
 
 struct PrimitiveTypeNode : TypeNode {
-    TokenKind kind; // KW_EN, KW_UEN, KW_THASAM, KW_EZHUTHU, KW_SORGAL, KW_ALAVU, KW_UALAVU, KW_BOOLIUM, KW_ONRUMILLAI
+    TokenKind kind; // KW_EN*, KW_UEN*, KW_THASAM*, KW_EZHUTHU, KW_SORGAL, KW_ALAVU, KW_UALAVU, KW_BOOLIUM, KW_INMAI
     PrimitiveTypeNode(SourceLocation l, TokenKind k) : kind(k) { loc = std::move(l); }
 };
 
@@ -259,7 +259,7 @@ struct FieldDecl {
 struct FuncDecl : Decl {
     std::string name; // "thodakkam" or identifier
     std::vector<Param> params;
-    std::unique_ptr<TypeNode> returnType; // nullptr means onrumillai (void)
+    std::unique_ptr<TypeNode> returnType; // nullptr means inmai (void)
     std::unique_ptr<BlockStmt> body;
     bool isPublic = true; // used for class methods
 };
@@ -276,7 +276,7 @@ struct ExternDecl : Decl {
     std::string name;
     std::vector<Param> params;
     bool isVariadic = false;
-    std::unique_ptr<TypeNode> returnType; // nullptr means onrumillai (void)
+    std::unique_ptr<TypeNode> returnType; // nullptr means inmai (void)
 };
 
 struct StructDecl : Decl {

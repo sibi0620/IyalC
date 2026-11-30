@@ -49,18 +49,28 @@ TypePtr SemanticAnalyzer::lookupType(const std::string& name) const {
 }
 
 TypePtr SemanticAnalyzer::resolveTypeNode(const TypeNode* node) {
-    if (!node) return types::onrumillai();
+    if (!node) return types::inmai();
     if (auto* prim = dynamic_cast<const PrimitiveTypeNode*>(node)) {
         switch (prim->kind) {
             case TokenKind::KW_EN: return types::en();
+            case TokenKind::KW_EN8: return types::en8();
+            case TokenKind::KW_EN16: return types::en16();
+            case TokenKind::KW_EN32: return types::en32();
+            case TokenKind::KW_EN64: return types::en64();
             case TokenKind::KW_UEN: return types::uen();
+            case TokenKind::KW_UEN8: return types::uen8();
+            case TokenKind::KW_UEN16: return types::uen16();
+            case TokenKind::KW_UEN32: return types::uen32();
+            case TokenKind::KW_UEN64: return types::uen64();
             case TokenKind::KW_THASAM: return types::thasam();
+            case TokenKind::KW_THASAM32: return types::thasam32();
+            case TokenKind::KW_THASAM64: return types::thasam64();
             case TokenKind::KW_EZHUTHU: return types::ezhuthu();
             case TokenKind::KW_SORGAL: return types::sorgal();
             case TokenKind::KW_ALAVU: return types::alavu();
             case TokenKind::KW_UALAVU: return types::ualavu();
             case TokenKind::KW_BOOLIUM: return types::boolium();
-            case TokenKind::KW_ONRUMILLAI: return types::onrumillai();
+            case TokenKind::KW_INMAI: return types::inmai();
             default: return types::error();
         }
     }
@@ -246,7 +256,7 @@ void SemanticAnalyzer::checkClassDecl(const ClassDecl* cls) {
 
     for (const auto& ctor : cls->constructors) {
         TypePtr prevRet = currentReturnType_;
-        currentReturnType_ = types::onrumillai();
+        currentReturnType_ = types::inmai();
         pushScope();
         declareSymbol({"suya", types::pointer(clsType), false, false, false, ctor.loc});
         for (const auto& p : ctor.params) {
@@ -301,8 +311,11 @@ void SemanticAnalyzer::checkStmt(const Stmt* stmt) {
     } else if (auto* ms = dynamic_cast<const MatchStmt*>(stmt)) {
         checkMatch(ms);
     } else if (auto* rs = dynamic_cast<const ReturnStmt*>(stmt)) {
-        TypePtr retTy = rs->value ? checkExpr(rs->value.get()) : types::onrumillai();
-        if (currentReturnType_ && !isAssignable(currentReturnType_, retTy)) {
+        TypePtr retTy = rs->value ? checkExpr(rs->value.get()) : types::inmai();
+        bool litOk = rs->value &&
+                     ((dynamic_cast<const IntLitExpr*>(rs->value.get()) && currentReturnType_ && currentReturnType_->isInteger()) ||
+                      (dynamic_cast<const FloatLitExpr*>(rs->value.get()) && currentReturnType_ && currentReturnType_->isFloat()));
+        if (currentReturnType_ && !litOk && !isAssignable(currentReturnType_, retTy)) {
             error(rs->loc,
                   "Return type mismatch: expected '" + currentReturnType_->toString() +
                       "', got '" + retTy->toString() + "'");
@@ -330,10 +343,16 @@ void SemanticAnalyzer::checkVarDecl(const VarDeclStmt* decl) {
     TypePtr initTy = checkExpr(decl->initializer.get());
     TypePtr varTy = decl->typeAnnotation ? resolveTypeNode(decl->typeAnnotation.get()) : initTy;
 
-    if (decl->typeAnnotation && !isAssignable(varTy, initTy)) {
+    bool litOk = (dynamic_cast<const IntLitExpr*>(decl->initializer.get()) && varTy->isInteger()) ||
+                 (dynamic_cast<const FloatLitExpr*>(decl->initializer.get()) && varTy->isFloat());
+    if (decl->typeAnnotation && !litOk && !isAssignable(varTy, initTy)) {
         error(decl->loc,
               "Cannot initialize '" + decl->name + "' of type '" + varTy->toString() +
                   "' with value of type '" + initTy->toString() + "'");
+    }
+
+    if (litOk && decl->typeAnnotation) {
+        exprTypes_[decl->initializer.get()] = varTy;
     }
 
     varTypes_[decl] = varTy;
@@ -350,10 +369,15 @@ void SemanticAnalyzer::checkAssign(const AssignStmt* stmt) {
     if (!isLValueMutable(stmt->target.get(), reason)) {
         error(stmt->loc, reason, "Declare the variable with 'edu maari' to allow mutation");
     }
-    if (!isAssignable(targetTy, valTy)) {
+    bool litOk = (dynamic_cast<const IntLitExpr*>(stmt->value.get()) && targetTy->isInteger()) ||
+                 (dynamic_cast<const FloatLitExpr*>(stmt->value.get()) && targetTy->isFloat());
+    if (!litOk && !isAssignable(targetTy, valTy)) {
         error(stmt->loc,
               "Cannot assign value of type '" + valTy->toString() + "' to '" +
                   targetTy->toString() + "'");
+    }
+    if (litOk) {
+        exprTypes_[stmt->value.get()] = targetTy;
     }
 }
 
@@ -668,6 +692,15 @@ bool SemanticAnalyzer::isAssignable(const TypePtr& target, const TypePtr& value)
     if (!target || !value) return false;
     if (target->kind == TypeKind::ERROR_TYPE || value->kind == TypeKind::ERROR_TYPE) return true;
     if (target->equals(*value)) return true;
+    // Allow en <-> en64, uen <-> uen64, thasam <-> thasam64
+    if (target->isInteger() && value->isInteger() &&
+        target->isUnsigned() == value->isUnsigned() &&
+        target->bitWidth() == value->bitWidth()) {
+        return true;
+    }
+    if (target->isFloat() && value->isFloat() && target->bitWidth() == value->bitWidth()) {
+        return true;
+    }
     if (value->kind == TypeKind::NULL_TYPE &&
         (target->kind == TypeKind::POINTER || target->kind == TypeKind::SORGAL)) {
         return true;

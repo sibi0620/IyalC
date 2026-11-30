@@ -7,7 +7,7 @@ External C/C++ functions are declared using `veliyil`:
 veliyil "C" seyal printf(fmt : sorgal, ...) : en;
 veliyil "C" seyal puts(s : sorgal) : en;
 veliyil "C" seyal malloc(bytes : ualavu) : *ezhuthu;
-veliyil "C" seyal free(ptr : *ezhuthu) : onrumillai;
+veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
 ```
 
 The ABI string `"C"` is optional and defaults to `"C"` (the platform C calling convention: System V AMD64 on Linux/macOS, Win64 x64 on Windows).
@@ -25,7 +25,7 @@ The ABI string `"C"` is optional and defaults to `"C"` (the platform C calling c
 | `sorgal` | `const char*` | `ptr` | Null-terminated UTF-8 string |
 | `boolium` | `bool` | `i1` | Zero-extended to `i8` at ABI boundary |
 | `*T` | `T*` | `ptr` | Opaque pointer |
-| `onrumillai` | `void` | `void` | Unit / void return |
+| `inmai` | `void` | `void` | Unit / void return |
 
 ## 3. Calling Convention & Name Mangling
 - **Free functions & `veliyil "C"`:** Unmangled C linkage (`ExternalLinkage`).

@@ -65,19 +65,32 @@ llvm::AllocaInst* CodeGen::createEntryAlloca(llvm::Function* fn, llvm::Type* ty,
 llvm::Type* CodeGen::toLLVMType(const TypePtr& type) {
     if (!type) return llvm::Type::getVoidTy(*ctx_);
     switch (type->kind) {
+        case TypeKind::EN8:
+        case TypeKind::UEN8:
+        case TypeKind::EZHUTHU:
+            return llvm::Type::getInt8Ty(*ctx_);
+        case TypeKind::EN16:
+        case TypeKind::UEN16:
+            return llvm::Type::getInt16Ty(*ctx_);
+        case TypeKind::EN32:
+        case TypeKind::UEN32:
+            return llvm::Type::getInt32Ty(*ctx_);
         case TypeKind::EN:
+        case TypeKind::EN64:
         case TypeKind::UEN:
+        case TypeKind::UEN64:
         case TypeKind::ALAVU:
         case TypeKind::UALAVU:
         case TypeKind::ENUM:
             return llvm::Type::getInt64Ty(*ctx_);
+        case TypeKind::THASAM32:
+            return llvm::Type::getFloatTy(*ctx_);
         case TypeKind::THASAM:
+        case TypeKind::THASAM64:
             return llvm::Type::getDoubleTy(*ctx_);
-        case TypeKind::EZHUTHU:
-            return llvm::Type::getInt8Ty(*ctx_);
         case TypeKind::BOOLIUM:
             return llvm::Type::getInt1Ty(*ctx_);
-        case TypeKind::ONRUMILLAI:
+        case TypeKind::INMAI:
             return llvm::Type::getVoidTy(*ctx_);
         case TypeKind::SORGAL:
         case TypeKind::POINTER:
@@ -122,55 +135,64 @@ void CodeGen::registerTypeDecl(const Stmt* stmt) {
     }
 }
 
+llvm::Type* CodeGen::typeNodeToLLVM(const TypeNode* node) {
+    if (!node) return llvm::Type::getVoidTy(*ctx_);
+    if (auto* prim = dynamic_cast<const PrimitiveTypeNode*>(node)) {
+        switch (prim->kind) {
+            case TokenKind::KW_EN:
+            case TokenKind::KW_EN64:
+            case TokenKind::KW_UEN:
+            case TokenKind::KW_UEN64:
+            case TokenKind::KW_ALAVU:
+            case TokenKind::KW_UALAVU:
+                return llvm::Type::getInt64Ty(*ctx_);
+            case TokenKind::KW_EN8:
+            case TokenKind::KW_UEN8:
+            case TokenKind::KW_EZHUTHU:
+                return llvm::Type::getInt8Ty(*ctx_);
+            case TokenKind::KW_EN16:
+            case TokenKind::KW_UEN16:
+                return llvm::Type::getInt16Ty(*ctx_);
+            case TokenKind::KW_EN32:
+            case TokenKind::KW_UEN32:
+                return llvm::Type::getInt32Ty(*ctx_);
+            case TokenKind::KW_THASAM32:
+                return llvm::Type::getFloatTy(*ctx_);
+            case TokenKind::KW_THASAM:
+            case TokenKind::KW_THASAM64:
+                return llvm::Type::getDoubleTy(*ctx_);
+            case TokenKind::KW_BOOLIUM:
+                return llvm::Type::getInt1Ty(*ctx_);
+            case TokenKind::KW_SORGAL:
+                return llvm::PointerType::get(*ctx_, 0);
+            case TokenKind::KW_INMAI:
+                return llvm::Type::getVoidTy(*ctx_);
+            default:
+                return llvm::Type::getInt64Ty(*ctx_);
+        }
+    }
+    if (auto* named = dynamic_cast<const NamedTypeNode*>(node)) {
+        return toLLVMType(sema_.lookupType(named->name));
+    }
+    if (dynamic_cast<const PointerTypeNode*>(node)) {
+        return llvm::PointerType::get(*ctx_, 0);
+    }
+    if (auto* arr = dynamic_cast<const ArrayTypeNode*>(node)) {
+        return llvm::ArrayType::get(typeNodeToLLVM(arr->elementType.get()), arr->size);
+    }
+    return llvm::Type::getInt64Ty(*ctx_);
+}
+
 void CodeGen::declareFunction(const FuncDecl* fn, const std::string& mangledName, const TypePtr& ownerClass) {
     std::vector<llvm::Type*> paramTys;
     if (ownerClass) {
         paramTys.push_back(llvm::PointerType::get(*ctx_, 0)); // suya: *ClassName
     }
     for (const auto& p : fn->params) {
-        // Resolve via semantic analyzer or TypeNode
-        TypePtr pt = nullptr;
-        if (auto* prim = dynamic_cast<const PrimitiveTypeNode*>(p.type.get())) {
-            switch (prim->kind) {
-                case TokenKind::KW_EN: pt = types::en(); break;
-                case TokenKind::KW_UEN: pt = types::uen(); break;
-                case TokenKind::KW_THASAM: pt = types::thasam(); break;
-                case TokenKind::KW_EZHUTHU: pt = types::ezhuthu(); break;
-                case TokenKind::KW_SORGAL: pt = types::sorgal(); break;
-                case TokenKind::KW_ALAVU: pt = types::alavu(); break;
-                case TokenKind::KW_UALAVU: pt = types::ualavu(); break;
-                case TokenKind::KW_BOOLIUM: pt = types::boolium(); break;
-                default: pt = types::en(); break;
-            }
-        } else if (auto* named = dynamic_cast<const NamedTypeNode*>(p.type.get())) {
-            pt = sema_.lookupType(named->name);
-        } else if (dynamic_cast<const PointerTypeNode*>(p.type.get())) {
-            pt = types::pointer(types::en());
-        }
-        paramTys.push_back(toLLVMType(pt ? pt : types::en()));
+        paramTys.push_back(typeNodeToLLVM(p.type.get()));
     }
 
-    llvm::Type* retTy = llvm::Type::getVoidTy(*ctx_);
-    if (fn->returnType) {
-        if (auto* prim = dynamic_cast<const PrimitiveTypeNode*>(fn->returnType.get())) {
-            switch (prim->kind) {
-                case TokenKind::KW_EN: retTy = llvm::Type::getInt64Ty(*ctx_); break;
-                case TokenKind::KW_UEN: retTy = llvm::Type::getInt64Ty(*ctx_); break;
-                case TokenKind::KW_THASAM: retTy = llvm::Type::getDoubleTy(*ctx_); break;
-                case TokenKind::KW_EZHUTHU: retTy = llvm::Type::getInt8Ty(*ctx_); break;
-                case TokenKind::KW_SORGAL: retTy = llvm::PointerType::get(*ctx_, 0); break;
-                case TokenKind::KW_ALAVU: retTy = llvm::Type::getInt64Ty(*ctx_); break;
-                case TokenKind::KW_UALAVU: retTy = llvm::Type::getInt64Ty(*ctx_); break;
-                case TokenKind::KW_BOOLIUM: retTy = llvm::Type::getInt1Ty(*ctx_); break;
-                default: retTy = llvm::Type::getVoidTy(*ctx_); break;
-            }
-        } else if (auto* named = dynamic_cast<const NamedTypeNode*>(fn->returnType.get())) {
-            retTy = toLLVMType(sema_.lookupType(named->name));
-        } else if (dynamic_cast<const PointerTypeNode*>(fn->returnType.get())) {
-            retTy = llvm::PointerType::get(*ctx_, 0);
-        }
-    }
-
+    llvm::Type* retTy = fn->returnType ? typeNodeToLLVM(fn->returnType.get()) : llvm::Type::getVoidTy(*ctx_);
     auto* fnType = llvm::FunctionType::get(retTy, paramTys, false);
     llvm::Function::Create(fnType, llvm::Function::ExternalLinkage, mangledName, module_.get());
 }
@@ -178,52 +200,9 @@ void CodeGen::declareFunction(const FuncDecl* fn, const std::string& mangledName
 void CodeGen::declareExtern(const ExternDecl* ext) {
     std::vector<llvm::Type*> paramTys;
     for (const auto& p : ext->params) {
-        if (auto* prim = dynamic_cast<const PrimitiveTypeNode*>(p.type.get())) {
-            switch (prim->kind) {
-                case TokenKind::KW_EN:
-                case TokenKind::KW_UEN:
-                case TokenKind::KW_ALAVU:
-                case TokenKind::KW_UALAVU:
-                    paramTys.push_back(llvm::Type::getInt64Ty(*ctx_)); break;
-                case TokenKind::KW_THASAM:
-                    paramTys.push_back(llvm::Type::getDoubleTy(*ctx_)); break;
-                case TokenKind::KW_EZHUTHU:
-                    paramTys.push_back(llvm::Type::getInt8Ty(*ctx_)); break;
-                case TokenKind::KW_BOOLIUM:
-                    paramTys.push_back(llvm::Type::getInt1Ty(*ctx_)); break;
-                case TokenKind::KW_SORGAL:
-                    paramTys.push_back(llvm::PointerType::get(*ctx_, 0)); break;
-                default:
-                    paramTys.push_back(llvm::Type::getInt64Ty(*ctx_)); break;
-            }
-        } else {
-            paramTys.push_back(llvm::PointerType::get(*ctx_, 0));
-        }
+        paramTys.push_back(typeNodeToLLVM(p.type.get()));
     }
-    llvm::Type* retTy = llvm::Type::getVoidTy(*ctx_);
-    if (ext->returnType) {
-        if (auto* prim = dynamic_cast<const PrimitiveTypeNode*>(ext->returnType.get())) {
-            switch (prim->kind) {
-                case TokenKind::KW_EN:
-                case TokenKind::KW_UEN:
-                case TokenKind::KW_ALAVU:
-                case TokenKind::KW_UALAVU:
-                    retTy = llvm::Type::getInt64Ty(*ctx_); break;
-                case TokenKind::KW_THASAM:
-                    retTy = llvm::Type::getDoubleTy(*ctx_); break;
-                case TokenKind::KW_EZHUTHU:
-                    retTy = llvm::Type::getInt8Ty(*ctx_); break;
-                case TokenKind::KW_BOOLIUM:
-                    retTy = llvm::Type::getInt1Ty(*ctx_); break;
-                case TokenKind::KW_SORGAL:
-                    retTy = llvm::PointerType::get(*ctx_, 0); break;
-                default:
-                    retTy = llvm::Type::getVoidTy(*ctx_); break;
-            }
-        } else {
-            retTy = llvm::PointerType::get(*ctx_, 0);
-        }
-    }
+    llvm::Type* retTy = ext->returnType ? typeNodeToLLVM(ext->returnType.get()) : llvm::Type::getVoidTy(*ctx_);
     auto* fnType = llvm::FunctionType::get(retTy, paramTys, ext->isVariadic);
     llvm::Function::Create(fnType, llvm::Function::ExternalLinkage, ext->name, module_.get());
 }
@@ -702,10 +681,12 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
     TypePtr ty = sema_.getExprType(expr);
 
     if (auto* i = dynamic_cast<const IntLitExpr*>(expr)) {
-        return llvm::ConstantInt::get(llvm::Type::getInt64Ty(*ctx_), i->value);
+        llvm::Type* intTy = (ty && ty->isInteger()) ? toLLVMType(ty) : llvm::Type::getInt64Ty(*ctx_);
+        return llvm::ConstantInt::get(intTy, i->value);
     }
     if (auto* f = dynamic_cast<const FloatLitExpr*>(expr)) {
-        return llvm::ConstantFP::get(llvm::Type::getDoubleTy(*ctx_), f->value);
+        llvm::Type* fpTy = (ty && ty->isFloat()) ? toLLVMType(ty) : llvm::Type::getDoubleTy(*ctx_);
+        return llvm::ConstantFP::get(fpTy, f->value);
     }
     if (auto* c = dynamic_cast<const CharLitExpr*>(expr)) {
         return llvm::ConstantInt::get(llvm::Type::getInt8Ty(*ctx_), static_cast<uint8_t>(c->value));
@@ -739,14 +720,14 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
         llvm::Value* v = genExpr(un->operand.get());
         if (un->op == TokenKind::BANG) return builder_->CreateNot(v);
         if (un->op == TokenKind::MINUS) {
-            return ty->kind == TypeKind::THASAM ? builder_->CreateFNeg(v) : builder_->CreateNeg(v);
+            return ty->isFloat() ? builder_->CreateFNeg(v) : builder_->CreateNeg(v);
         }
     }
     if (auto* bin = dynamic_cast<const BinaryExpr*>(expr)) {
         llvm::Value* l = genExpr(bin->lhs.get());
         llvm::Value* r = genExpr(bin->rhs.get());
         TypePtr lTy = sema_.getExprType(bin->lhs.get());
-        bool isFloat = lTy->kind == TypeKind::THASAM;
+        bool isFloat = lTy->isFloat();
         bool isUnsigned = lTy->isUnsigned();
         switch (bin->op) {
             case TokenKind::PLUS: return isFloat ? builder_->CreateFAdd(l, r) : builder_->CreateAdd(l, r);
@@ -781,11 +762,14 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
         llvm::Value* v = genExpr(cast->expr.get());
         TypePtr srcTy = sema_.getExprType(cast->expr.get());
         llvm::Type* dstLLVM = toLLVMType(ty);
-        if (srcTy->isInteger() && ty->kind == TypeKind::THASAM) {
+        if (srcTy->isInteger() && ty->isFloat()) {
             return srcTy->isUnsigned() ? builder_->CreateUIToFP(v, dstLLVM) : builder_->CreateSIToFP(v, dstLLVM);
         }
-        if (srcTy->kind == TypeKind::THASAM && ty->isInteger()) {
+        if (srcTy->isFloat() && ty->isInteger()) {
             return ty->isUnsigned() ? builder_->CreateFPToUI(v, dstLLVM) : builder_->CreateFPToSI(v, dstLLVM);
+        }
+        if (srcTy->isFloat() && ty->isFloat()) {
+            return builder_->CreateFPCast(v, dstLLVM);
         }
         if (srcTy->isInteger() && ty->isInteger()) {
             return builder_->CreateIntCast(v, dstLLVM, !srcTy->isUnsigned());

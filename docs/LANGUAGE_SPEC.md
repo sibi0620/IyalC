@@ -1,4 +1,4 @@
-# Iyal Programming Language Specification (v0.1)
+# Iyal Programming Language Specification (v0.2)
 
 Iyal (**இயல்** — "nature / chapter / treatise") is a statically typed, compiled systems and application language with a **Tanglish** (Tamil-transliterated + English) vocabulary, compiled to native executables via **LLVM IR** (`llvm::IRBuilder`, targeting LLVM 17+).
 
@@ -66,7 +66,7 @@ Iyal (**இயல்** — "nature / chapter / treatise") is a statically typed,
 | Concept | Iyal Keyword | Tamil Origin & Rationale |
 |---|---|---|
 | `return` | `thiruppu` | *Thiruppu* ("turn back / return") — clear action verb for returning a value from `seyal`. |
-| `void` | `onrumillai` | *Onrum illai* ("nothing") — explicit unit/void return type when a function returns no value. |
+| `void` | `inmai` | *Inmai* ("non-existence / void") — explicit unit/void return type when a function returns no value. |
 | `extern` | `veliyil` | *Veliyil* ("outside / external") — declares C/C++ FFI symbols defined outside Iyal. |
 | `in` | `ul` | *Ul* ("inside") — used in `ovvondraga x ul items { ... }`. |
 | `as` | `aaga` | *Aaga* ("as / become") — explicit type cast expression `expr aaga TargetType`. |
@@ -134,8 +134,11 @@ ClassMember    := FieldDecl | ConstructorDecl | FuncDecl ;
 ConstructorDecl:= "uruvakku" "(" [ ParamList ] ")" Block ;
 
 Type           := PrimitiveType | ArrayType | PointerType | IDENT ;
-PrimitiveType  := "en" | "uen" | "thasam" | "ezhuthu" | "sorgal"
-                | "alavu" | "ualavu" | "boolium" | "onrumillai" ;
+PrimitiveType  := "en" | "en8" | "en16" | "en32" | "en64"
+                | "uen" | "uen8" | "uen16" | "uen32" | "uen64"
+                | "thasam" | "thasam32" | "thasam64"
+                | "ezhuthu" | "sorgal"
+                | "alavu" | "ualavu" | "boolium" | "inmai" ;
 ArrayType      := "[" Type ";" INT_LIT "]" ;
 PointerType    := "*" Type ;
 
@@ -209,15 +212,18 @@ FieldInit      := IDENT ":" Expr ;
 ### 4.1 Primitive Types & LLVM Mapping
 | Iyal Type | Size / Signedness | LLVM IR Type |
 |---|---|---|
-| `en` | 64-bit signed | `i64` |
-| `uen` | 64-bit unsigned | `i64` |
+| `en`, `en64` | 64-bit signed | `i64` |
+| `en8`, `en16`, `en32` | 8/16/32-bit signed | `i8`, `i16`, `i32` |
+| `uen`, `uen64` | 64-bit unsigned | `i64` |
+| `uen8`, `uen16`, `uen32` | 8/16/32-bit unsigned | `i8`, `i16`, `i32` |
 | `alavu` | target pointer-sized signed | `i64` (on 64-bit) |
 | `ualavu` | target pointer-sized unsigned | `i64` (on 64-bit) |
-| `thasam` | 64-bit IEEE-754 float | `double` |
+| `thasam`, `thasam64` | 64-bit IEEE-754 float | `double` |
+| `thasam32` | 32-bit IEEE-754 float | `float` |
 | `ezhuthu` | 8-bit char | `i8` |
 | `sorgal` | C-string pointer | `ptr` (opaque pointer, LLVM 17+) |
 | `boolium` | 1-bit boolean | `i1` |
-| `onrumillai` | unit / void | `void` |
+| `inmai` | unit / void | `void` |
 
 ### 4.2 Composite & OOP Types
 - **Structs (`kattamaippu`):** Nominal record types lowered to `llvm::StructType`. Fields are laid out in declaration order.

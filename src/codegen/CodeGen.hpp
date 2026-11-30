@@ -69,6 +69,7 @@ private:
     llvm::AllocaInst* createEntryAlloca(llvm::Function* fn, llvm::Type* ty, const std::string& name);
 
     llvm::Type* toLLVMType(const TypePtr& type);
+    llvm::Type* typeNodeToLLVM(const TypeNode* node);
     void registerTypeDecl(const Stmt* stmt);
     void declareFunction(const FuncDecl* fn, const std::string& mangledName, const TypePtr& ownerClass = nullptr);
     void declareExtern(const ExternDecl* ext);

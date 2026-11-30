@@ -11,14 +11,24 @@ struct ParsePanic : public std::runtime_error {
 bool isPrimitiveTypeToken(TokenKind k) {
     switch (k) {
         case TokenKind::KW_EN:
+        case TokenKind::KW_EN8:
+        case TokenKind::KW_EN16:
+        case TokenKind::KW_EN32:
+        case TokenKind::KW_EN64:
         case TokenKind::KW_UEN:
+        case TokenKind::KW_UEN8:
+        case TokenKind::KW_UEN16:
+        case TokenKind::KW_UEN32:
+        case TokenKind::KW_UEN64:
         case TokenKind::KW_THASAM:
+        case TokenKind::KW_THASAM32:
+        case TokenKind::KW_THASAM64:
         case TokenKind::KW_EZHUTHU:
         case TokenKind::KW_SORGAL:
         case TokenKind::KW_ALAVU:
         case TokenKind::KW_UALAVU:
         case TokenKind::KW_BOOLIUM:
-        case TokenKind::KW_ONRUMILLAI:
+        case TokenKind::KW_INMAI:
             return true;
         default:
             return false;

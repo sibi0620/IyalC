@@ -103,6 +103,36 @@ IYAL_TEST(codegen_emit_object_file) {
     std::filesystem::remove(objPath);
 }
 
+IYAL_TEST(codegen_sized_int_float_and_inmai) {
+    std::string ir = compileToIR(R"(
+        seyal helper(a : en8, b : en16, c : en32, d : en64,
+                     u1 : uen8, u2 : uen16, u3 : uen32, u4 : uen64,
+                     f1 : thasam32, f2 : thasam64) : inmai {
+            edu x : en32 = 123;
+            edu y : thasam32 = 1.5;
+            edu z : en8 = x aaga en8;
+            thiruppu;
+        }
+        seyal thodakkam() : en {
+            edu a : en8 = 1;
+            edu b : en16 = 2;
+            edu c : en32 = 3;
+            edu d : en64 = 4;
+            edu u1 : uen8 = 5;
+            edu u2 : uen16 = 6;
+            edu u3 : uen32 = 7;
+            edu u4 : uen64 = 8;
+            edu f1 : thasam32 = 1.25;
+            edu f2 : thasam64 = 2.5;
+            helper(a, b, c, d, u1, u2, u3, u4, f1, f2);
+            thiruppu 0;
+        }
+    )");
+    IYAL_ASSERT(ir.find("define void @helper(i8 %a, i16 %b, i32 %c, i64 %d, i8 %u1, i16 %u2, i32 %u3, i64 %u4, float %f1, double %f2)") != std::string::npos);
+    IYAL_ASSERT(ir.find("alloca i32") != std::string::npos);
+    IYAL_ASSERT(ir.find("alloca float") != std::string::npos);
+}
+
 int main() {
     return iyal_test::runAll();
 }

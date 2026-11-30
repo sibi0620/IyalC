@@ -12,8 +12,18 @@ const std::unordered_map<std::string, TokenKind>& keywordMap() {
         {"seyal", TokenKind::KW_SEYAL},
         {"thodakkam", TokenKind::KW_THODAKKAM},
         {"en", TokenKind::KW_EN},
+        {"en8", TokenKind::KW_EN8},
+        {"en16", TokenKind::KW_EN16},
+        {"en32", TokenKind::KW_EN32},
+        {"en64", TokenKind::KW_EN64},
         {"uen", TokenKind::KW_UEN},
+        {"uen8", TokenKind::KW_UEN8},
+        {"uen16", TokenKind::KW_UEN16},
+        {"uen32", TokenKind::KW_UEN32},
+        {"uen64", TokenKind::KW_UEN64},
         {"thasam", TokenKind::KW_THASAM},
+        {"thasam32", TokenKind::KW_THASAM32},
+        {"thasam64", TokenKind::KW_THASAM64},
         {"ezhuthu", TokenKind::KW_EZHUTHU},
         {"sorgal", TokenKind::KW_SORGAL},
         {"alavu", TokenKind::KW_ALAVU},
@@ -46,7 +56,7 @@ const std::unordered_map<std::string, TokenKind>& keywordMap() {
         {"sei", TokenKind::KW_SEI},
         {"vagai", TokenKind::KW_VAGAI},
         {"thiruppu", TokenKind::KW_THIRUPPU},
-        {"onrumillai", TokenKind::KW_ONRUMILLAI},
+        {"inmai", TokenKind::KW_INMAI},
         {"veliyil", TokenKind::KW_VELIYIL},
         {"ul", TokenKind::KW_UL},
         {"aaga", TokenKind::KW_AAGA},
@@ -69,8 +79,18 @@ const char* tokenKindToString(TokenKind kind) {
         case TokenKind::KW_SEYAL: return "seyal";
         case TokenKind::KW_THODAKKAM: return "thodakkam";
         case TokenKind::KW_EN: return "en";
+        case TokenKind::KW_EN8: return "en8";
+        case TokenKind::KW_EN16: return "en16";
+        case TokenKind::KW_EN32: return "en32";
+        case TokenKind::KW_EN64: return "en64";
         case TokenKind::KW_UEN: return "uen";
+        case TokenKind::KW_UEN8: return "uen8";
+        case TokenKind::KW_UEN16: return "uen16";
+        case TokenKind::KW_UEN32: return "uen32";
+        case TokenKind::KW_UEN64: return "uen64";
         case TokenKind::KW_THASAM: return "thasam";
+        case TokenKind::KW_THASAM32: return "thasam32";
+        case TokenKind::KW_THASAM64: return "thasam64";
         case TokenKind::KW_EZHUTHU: return "ezhuthu";
         case TokenKind::KW_SORGAL: return "sorgal";
         case TokenKind::KW_ALAVU: return "alavu";
@@ -103,7 +123,7 @@ const char* tokenKindToString(TokenKind kind) {
         case TokenKind::KW_SEI: return "sei";
         case TokenKind::KW_VAGAI: return "vagai";
         case TokenKind::KW_THIRUPPU: return "thiruppu";
-        case TokenKind::KW_ONRUMILLAI: return "onrumillai";
+        case TokenKind::KW_INMAI: return "inmai";
         case TokenKind::KW_VELIYIL: return "veliyil";
         case TokenKind::KW_UL: return "ul";
         case TokenKind::KW_AAGA: return "aaga";
