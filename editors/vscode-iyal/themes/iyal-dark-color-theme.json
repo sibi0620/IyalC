@@ -1,0 +1,67 @@
+{
+  "name": "Iyal Dark",
+  "type": "dark",
+  "colors": {
+    "editor.background": "#12151C",
+    "editor.foreground": "#E2E8F0",
+    "editorLineNumber.foreground": "#4B5563",
+    "editorLineNumber.activeForeground": "#F59E0B",
+    "editorCursor.foreground": "#F59E0B",
+    "editor.selectionBackground": "#26334D",
+    "editor.lineHighlightBackground": "#1A1F2B"
+  },
+  "tokenColors": [
+    {
+      "scope": ["comment", "comment.line", "comment.block"],
+      "settings": { "foreground": "#64748B", "fontStyle": "italic" }
+    },
+    {
+      "scope": ["keyword.control.iyal"],
+      "settings": { "foreground": "#F472B6", "fontStyle": "bold" }
+    },
+    {
+      "scope": ["keyword.declaration.iyal", "storage.modifier.iyal"],
+      "settings": { "foreground": "#C084FC" }
+    },
+    {
+      "scope": ["keyword.other.import.iyal"],
+      "settings": { "foreground": "#38BDF8" }
+    },
+    {
+      "scope": ["punctuation.definition.condition.iyal"],
+      "settings": { "foreground": "#F59E0B", "fontStyle": "bold" }
+    },
+    {
+      "scope": ["storage.type.primitive.iyal"],
+      "settings": { "foreground": "#2DD4BF" }
+    },
+    {
+      "scope": ["entity.name.namespace.iyal"],
+      "settings": { "foreground": "#38BDF8", "fontStyle": "bold" }
+    },
+    {
+      "scope": ["entity.name.function.iyal", "entity.name.function.main.iyal"],
+      "settings": { "foreground": "#60A5FA" }
+    },
+    {
+      "scope": ["variable.language.this.iyal"],
+      "settings": { "foreground": "#FB7185", "fontStyle": "italic" }
+    },
+    {
+      "scope": ["string.quoted.double.iyal", "string.quoted.single.iyal"],
+      "settings": { "foreground": "#A3E635" }
+    },
+    {
+      "scope": ["constant.character.escape.iyal"],
+      "settings": { "foreground": "#FBBF24" }
+    },
+    {
+      "scope": ["constant.numeric", "constant.language.iyal"],
+      "settings": { "foreground": "#FBBF24" }
+    },
+    {
+      "scope": ["keyword.operator.iyal"],
+      "settings": { "foreground": "#94A3B8" }
+    }
+  ]
+}

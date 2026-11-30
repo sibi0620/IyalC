@@ -1,0 +1,127 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "Iyal",
+  "scopeName": "source.iyal",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#chars" },
+    { "include": "#numbers" },
+    { "include": "#condition-markers" },
+    { "include": "#dollar-lib" },
+    { "include": "#keywords" },
+    { "include": "#types" },
+    { "include": "#constants" },
+    { "include": "#functions" },
+    { "include": "#operators" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-slash.iyal",
+          "match": "//.*$"
+        },
+        {
+          "name": "comment.block.iyal",
+          "begin": "/\\*",
+          "end": "\\*/"
+        }
+      ]
+    },
+    "strings": {
+      "name": "string.quoted.double.iyal",
+      "begin": "\"",
+      "end": "\"",
+      "patterns": [
+        {
+          "name": "constant.character.escape.iyal",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "chars": {
+      "name": "string.quoted.single.iyal",
+      "begin": "'",
+      "end": "'",
+      "patterns": [
+        {
+          "name": "constant.character.escape.iyal",
+          "match": "\\\\."
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.hex.iyal",
+          "match": "\\b0[xX][0-9a-fA-F]+\\b"
+        },
+        {
+          "name": "constant.numeric.binary.iyal",
+          "match": "\\b0[bB][01]+\\b"
+        },
+        {
+          "name": "constant.numeric.float.iyal",
+          "match": "\\b[0-9]+\\.[0-9]+([eE][+-]?[0-9]+)?\\b"
+        },
+        {
+          "name": "constant.numeric.integer.iyal",
+          "match": "\\b[0-9]+\\b"
+        }
+      ]
+    },
+    "condition-markers": {
+      "match": "(@|\\^)(?=\\()",
+      "name": "punctuation.definition.condition.iyal"
+    },
+    "dollar-lib": {
+      "match": "\\$[a-zA-Z_][a-zA-Z0-9_]*",
+      "name": "entity.name.namespace.iyal"
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.iyal",
+          "match": "\\b(allathu\\s+enil|enil|illayanil|varai|sei|sutri|ovvoru|ovvondraga|ul|thodaru|niruthu|poruthu|nilai|matravai|thiruppu|mudivil)\\b"
+        },
+        {
+          "name": "keyword.declaration.iyal",
+          "match": "\\b(seyal|edu|maradha|maari|vagai|pattiyal|kattamaippu|vaguppu|uruvakku)\\b"
+        },
+        {
+          "name": "keyword.other.import.iyal",
+          "match": "\\b(ser|seku|serku|ithai|aga|aaga|veliyil|alavu_of)\\b"
+        },
+        {
+          "name": "storage.modifier.iyal",
+          "match": "\\b(pothu|thani)\\b"
+        },
+        {
+          "name": "variable.language.this.iyal",
+          "match": "\\b(suya)\\b"
+        },
+        {
+          "name": "entity.name.function.main.iyal",
+          "match": "\\b(thodakkam)\\b"
+        }
+      ]
+    },
+    "types": {
+      "match": "\\b(en|en8|en16|en32|en64|uen|uen8|uen16|uen32|uen64|thasam|thasam32|thasam64|ezhuthu|sorgal|alavu|ualavu|boolium|inmai)\\b",
+      "name": "storage.type.primitive.iyal"
+    },
+    "constants": {
+      "match": "\\b(aam|illai|verumai)\\b",
+      "name": "constant.language.iyal"
+    },
+    "functions": {
+      "match": "\\b([a-zA-Z_][a-zA-Z0-9_]*)(?=\\s*\\()",
+      "name": "entity.name.function.iyal"
+    },
+    "operators": {
+      "match": "(:=|=>|\\+=|-=|\\*=|/=|%=|==|!=|<=|>=|<<|>>|&&|\\|\\||[+\\-*/%=!<>&|^~])",
+      "name": "keyword.operator.iyal"
+    }
+  }
+}
