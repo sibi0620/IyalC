@@ -41,7 +41,7 @@ public:
 
 private:
     struct VarSlot {
-        llvm::AllocaInst* alloca = nullptr;
+        llvm::Value* ptr = nullptr; // AllocaInst* or GlobalVariable*
         llvm::Type* llvmType = nullptr;
         TypePtr iyalType;
     };
@@ -57,14 +57,19 @@ private:
     std::unique_ptr<llvm::IRBuilder<>> builder_;
 
     std::vector<std::unordered_map<std::string, VarSlot>> namedValues_;
+    std::vector<std::vector<const Stmt*>> deferScopes_;
+    std::unordered_map<std::string, VarSlot> globalValues_;
     std::unordered_map<std::string, llvm::StructType*> structTypes_;
     std::unordered_map<std::string, TypePtr> iyalTypes_;
     std::vector<LoopTarget> loopStack_;
     std::vector<std::string> errors_;
     TypePtr currentClass_;
+    size_t lambdaCounter_ = 0;
 
     void pushScope();
-    void popScope();
+    void popScope(bool emitDefers = true);
+    void emitScopeDefers(const std::vector<const Stmt*>& defers);
+    void emitAllDefers();
     VarSlot* lookupVar(const std::string& name);
     llvm::AllocaInst* createEntryAlloca(llvm::Function* fn, llvm::Type* ty, const std::string& name);
 

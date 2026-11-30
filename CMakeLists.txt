@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(IyalC VERSION 0.2.0 LANGUAGES C CXX)
+project(IyalC VERSION 0.3.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -118,6 +118,11 @@ if(IYAL_ENABLE_LLVM)
         COMMAND $<TARGET_FILE:iyalc> ${CMAKE_CURRENT_SOURCE_DIR}/examples/target_program.iyal -O2 -o ${CMAKE_CURRENT_BINARY_DIR}/target_program${CMAKE_EXECUTABLE_SUFFIX}
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
+
+    # v0.3.0 Features (Arrays, Compound/Bitwise, Globals, Defer, Lambdas, Tagged Unions)
+    add_executable(test_v03_features tests/test_v03_features.cpp)
+    target_link_libraries(test_v03_features PRIVATE iyal_codegen)
+    add_test(NAME V03_BasicAndAdvancedFeatures COMMAND test_v03_features)
 endif()
 
 enable_testing()

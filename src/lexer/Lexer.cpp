@@ -66,6 +66,8 @@ const std::unordered_map<std::string, TokenKind>& keywordMap() {
         {"serku", TokenKind::KW_SERKU},
         {"ithai", TokenKind::KW_ITHAI},
         {"aga", TokenKind::KW_AGA},
+        {"mudivil", TokenKind::KW_MUDIVIL},
+        {"alavu_of", TokenKind::KW_ALAVU_OF},
     };
     return kMap;
 }
@@ -137,6 +139,8 @@ const char* tokenKindToString(TokenKind kind) {
         case TokenKind::KW_SERKU: return "serku";
         case TokenKind::KW_ITHAI: return "ithai";
         case TokenKind::KW_AGA: return "aga";
+        case TokenKind::KW_MUDIVIL: return "mudivil";
+        case TokenKind::KW_ALAVU_OF: return "alavu_of";
         case TokenKind::LPAREN: return "(";
         case TokenKind::RPAREN: return ")";
         case TokenKind::LBRACE: return "{";
@@ -153,20 +157,30 @@ const char* tokenKindToString(TokenKind kind) {
         case TokenKind::CARET: return "^";
         case TokenKind::DOLLAR: return "$";
         case TokenKind::EQ: return "=";
+        case TokenKind::PLUS_EQ: return "+=";
+        case TokenKind::MINUS_EQ: return "-=";
+        case TokenKind::STAR_EQ: return "*=";
+        case TokenKind::SLASH_EQ: return "/=";
+        case TokenKind::PERCENT_EQ: return "%=";
+        case TokenKind::FAT_ARROW: return "=>";
         case TokenKind::EQ_EQ: return "==";
         case TokenKind::BANG: return "!";
         case TokenKind::BANG_EQ: return "!=";
         case TokenKind::LT: return "<";
         case TokenKind::LT_EQ: return "<=";
+        case TokenKind::SHL: return "<<";
         case TokenKind::GT: return ">";
         case TokenKind::GT_EQ: return ">=";
+        case TokenKind::SHR: return ">>";
         case TokenKind::PLUS: return "+";
         case TokenKind::MINUS: return "-";
         case TokenKind::STAR: return "*";
         case TokenKind::SLASH: return "/";
         case TokenKind::PERCENT: return "%";
+        case TokenKind::TILDE: return "~";
         case TokenKind::AMP: return "&";
         case TokenKind::AMP_AMP: return "&&";
+        case TokenKind::PIPE: return "|";
         case TokenKind::PIPE_PIPE: return "||";
     }
     return "UNKNOWN";
@@ -413,34 +427,46 @@ Token Lexer::nextToken() {
         case '@': return makeToken(TokenKind::AT, startOff, startLine, startCol);
         case '^': return makeToken(TokenKind::CARET, startOff, startLine, startCol);
         case '$': return makeToken(TokenKind::DOLLAR, startOff, startLine, startCol);
-        case '+': return makeToken(TokenKind::PLUS, startOff, startLine, startCol);
-        case '-': return makeToken(TokenKind::MINUS, startOff, startLine, startCol);
-        case '*': return makeToken(TokenKind::STAR, startOff, startLine, startCol);
-        case '/': return makeToken(TokenKind::SLASH, startOff, startLine, startCol);
-        case '%': return makeToken(TokenKind::PERCENT, startOff, startLine, startCol);
+        case '+':
+            if (match('=')) return makeToken(TokenKind::PLUS_EQ, startOff, startLine, startCol);
+            return makeToken(TokenKind::PLUS, startOff, startLine, startCol);
+        case '-':
+            if (match('=')) return makeToken(TokenKind::MINUS_EQ, startOff, startLine, startCol);
+            return makeToken(TokenKind::MINUS, startOff, startLine, startCol);
+        case '*':
+            if (match('=')) return makeToken(TokenKind::STAR_EQ, startOff, startLine, startCol);
+            return makeToken(TokenKind::STAR, startOff, startLine, startCol);
+        case '/':
+            if (match('=')) return makeToken(TokenKind::SLASH_EQ, startOff, startLine, startCol);
+            return makeToken(TokenKind::SLASH, startOff, startLine, startCol);
+        case '%':
+            if (match('=')) return makeToken(TokenKind::PERCENT_EQ, startOff, startLine, startCol);
+            return makeToken(TokenKind::PERCENT, startOff, startLine, startCol);
+        case '~': return makeToken(TokenKind::TILDE, startOff, startLine, startCol);
         case ':':
             if (match('=')) return makeToken(TokenKind::COLON_EQ, startOff, startLine, startCol);
             return makeToken(TokenKind::COLON, startOff, startLine, startCol);
         case '=':
             if (match('=')) return makeToken(TokenKind::EQ_EQ, startOff, startLine, startCol);
+            if (match('>')) return makeToken(TokenKind::FAT_ARROW, startOff, startLine, startCol);
             return makeToken(TokenKind::EQ, startOff, startLine, startCol);
         case '!':
             if (match('=')) return makeToken(TokenKind::BANG_EQ, startOff, startLine, startCol);
             return makeToken(TokenKind::BANG, startOff, startLine, startCol);
         case '<':
             if (match('=')) return makeToken(TokenKind::LT_EQ, startOff, startLine, startCol);
+            if (match('<')) return makeToken(TokenKind::SHL, startOff, startLine, startCol);
             return makeToken(TokenKind::LT, startOff, startLine, startCol);
         case '>':
             if (match('=')) return makeToken(TokenKind::GT_EQ, startOff, startLine, startCol);
+            if (match('>')) return makeToken(TokenKind::SHR, startOff, startLine, startCol);
             return makeToken(TokenKind::GT, startOff, startLine, startCol);
         case '&':
             if (match('&')) return makeToken(TokenKind::AMP_AMP, startOff, startLine, startCol);
             return makeToken(TokenKind::AMP, startOff, startLine, startCol);
         case '|':
             if (match('|')) return makeToken(TokenKind::PIPE_PIPE, startOff, startLine, startCol);
-            addError({filename_, startLine, startCol, startOff, 1},
-                     "Unexpected character '|'; did you mean '||'?");
-            return makeToken(TokenKind::INVALID, startOff, startLine, startCol);
+            return makeToken(TokenKind::PIPE, startOff, startLine, startCol);
         default:
             addError({filename_, startLine, startCol, startOff, 1},
                      std::string("Unexpected character '") + c + "'");

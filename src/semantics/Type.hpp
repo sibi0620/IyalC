@@ -72,8 +72,10 @@ struct Type {
     std::vector<FieldInfo> fields;
     std::unordered_map<std::string, size_t> fieldIndex;
 
-    // Enum
+    // Enum / Tagged Union
     std::unordered_map<std::string, int64_t> enumVariants;
+    std::unordered_map<std::string, TypePtr> enumPayloads;
+    bool isTaggedUnion() const { return !enumPayloads.empty(); }
 
     // Class / Module
     std::unordered_map<std::string, MethodInfo> methods;

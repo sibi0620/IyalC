@@ -67,6 +67,7 @@ private:
     std::unique_ptr<ForeachStmt> parseForeachStmt();
     std::unique_ptr<MatchStmt> parseMatchStmt();
     std::unique_ptr<ReturnStmt> parseReturnStmt();
+    std::unique_ptr<DeferStmt> parseDeferStmt();
     std::unique_ptr<Stmt> parseAssignOrExprStmt();
 
     // Expressions
@@ -74,8 +75,12 @@ private:
     std::unique_ptr<Expr> parseCast();
     std::unique_ptr<Expr> parseLogicalOr();
     std::unique_ptr<Expr> parseLogicalAnd();
+    std::unique_ptr<Expr> parseBitOr();
+    std::unique_ptr<Expr> parseBitXor();
+    std::unique_ptr<Expr> parseBitAnd();
     std::unique_ptr<Expr> parseEquality();
     std::unique_ptr<Expr> parseRelational();
+    std::unique_ptr<Expr> parseShift();
     std::unique_ptr<Expr> parseAdditive();
     std::unique_ptr<Expr> parseMultiplicative();
     std::unique_ptr<Expr> parseUnary();

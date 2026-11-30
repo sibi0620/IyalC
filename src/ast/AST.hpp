@@ -40,6 +40,15 @@ struct ArrayTypeNode : TypeNode {
         : elementType(std::move(elem)), size(sz) { loc = std::move(l); }
 };
 
+struct FuncTypeNode : TypeNode {
+    std::vector<std::unique_ptr<TypeNode>> paramTypes;
+    std::unique_ptr<TypeNode> returnType; // nullptr = inmai
+    FuncTypeNode(SourceLocation l,
+                 std::vector<std::unique_ptr<TypeNode>> params,
+                 std::unique_ptr<TypeNode> ret)
+        : paramTypes(std::move(params)), returnType(std::move(ret)) { loc = std::move(l); }
+};
+
 // ============================================================================
 // Expression AST Nodes
 // ============================================================================
@@ -143,6 +152,27 @@ struct StructLitExpr : Expr {
         : typeName(std::move(tn)), fields(std::move(f)) { loc = std::move(l); }
 };
 
+struct ArrayLitExpr : Expr {
+    std::vector<std::unique_ptr<Expr>> elements;
+    ArrayLitExpr(SourceLocation l, std::vector<std::unique_ptr<Expr>> elems)
+        : elements(std::move(elems)) { loc = std::move(l); }
+};
+
+struct SizeOfExpr : Expr {
+    std::unique_ptr<TypeNode> targetType;
+    SizeOfExpr(SourceLocation l, std::unique_ptr<TypeNode> t)
+        : targetType(std::move(t)) { loc = std::move(l); }
+};
+
+struct BlockStmt;
+struct Param;
+
+struct LambdaExpr : Expr {
+    std::vector<std::pair<std::string, std::unique_ptr<TypeNode>>> params;
+    std::unique_ptr<TypeNode> returnType; // nullptr = inmai
+    std::unique_ptr<BlockStmt> body;
+};
+
 // ============================================================================
 // Statement & Declaration AST Nodes
 // ============================================================================
@@ -166,10 +196,16 @@ struct VarDeclStmt : Stmt {
 };
 
 struct AssignStmt : Stmt {
+    TokenKind op = TokenKind::EQ; // EQ, PLUS_EQ, MINUS_EQ, STAR_EQ, SLASH_EQ, PERCENT_EQ
     std::unique_ptr<Expr> target;
     std::unique_ptr<Expr> value;
-    AssignStmt(SourceLocation l, std::unique_ptr<Expr> t, std::unique_ptr<Expr> v)
-        : target(std::move(t)), value(std::move(v)) { loc = std::move(l); }
+    AssignStmt(SourceLocation l, std::unique_ptr<Expr> t, std::unique_ptr<Expr> v, TokenKind o = TokenKind::EQ)
+        : op(o), target(std::move(t)), value(std::move(v)) { loc = std::move(l); }
+};
+
+struct DeferStmt : Stmt {
+    std::unique_ptr<Stmt> action;
+    DeferStmt(SourceLocation l, std::unique_ptr<Stmt> a) : action(std::move(a)) { loc = std::move(l); }
 };
 
 struct ExprStmt : Stmt {
@@ -221,6 +257,7 @@ struct ForeachStmt : Stmt {
 struct MatchArm {
     SourceLocation loc;
     std::unique_ptr<Expr> pattern;
+    std::string bindingName; // optional for tagged union: nilai Enum.Variant(val) { ... }
     std::unique_ptr<BlockStmt> body;
 };
 
@@ -288,9 +325,15 @@ struct StructDecl : Decl {
     std::vector<FieldDecl> fields;
 };
 
+struct EnumVariantDecl {
+    SourceLocation loc;
+    std::string name;
+    std::unique_ptr<TypeNode> payloadType; // nullptr for unit variant
+};
+
 struct EnumDecl : Decl {
     std::string name;
-    std::vector<std::string> variants;
+    std::vector<EnumVariantDecl> variants;
 };
 
 struct ClassDecl : Decl {

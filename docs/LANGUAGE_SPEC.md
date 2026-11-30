@@ -1,4 +1,4 @@
-# Iyal Programming Language Specification (v0.2)
+# Iyal Programming Language Specification (v0.3)
 
 Iyal (**இயல்** — "nature / chapter / treatise") is a statically typed, compiled systems and application language with a **Tanglish** (Tamil-transliterated + English) vocabulary, compiled to native executables via **LLVM IR** (`llvm::IRBuilder`, targeting LLVM 17+).
 
@@ -72,6 +72,8 @@ Iyal (**இயல்** — "nature / chapter / treatise") is a statically typed,
 | `as` | `aaga` | *Aaga* ("as / become") — explicit type cast expression `expr aaga TargetType`. |
 | `null` | `verumai` | *Verumai* ("emptiness") — null pointer literal for FFI/pointers. |
 | `import` | `ser` | *Ser* ("join / include") — module/header inclusion (`ser "std/io.iyal";`). |
+| `defer` | `mudivil` | *Mudivil* ("at the end") — LIFO scope/return cleanup (`mudivil free(p);`). |
+| `sizeof` | `alavu_of` | Compile-time byte size of a type (`alavu_of(en32)` → `ualavu`). |
 
 ---
 

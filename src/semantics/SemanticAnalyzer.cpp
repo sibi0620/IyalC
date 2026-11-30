@@ -48,6 +48,12 @@ TypePtr SemanticAnalyzer::lookupType(const std::string& name) const {
     return nullptr;
 }
 
+TypePtr SemanticAnalyzer::lookupValueType(const std::string& name) const {
+    const Symbol* sym = lookupSymbol(name);
+    if (sym && !sym->isType) return sym->type;
+    return nullptr;
+}
+
 TypePtr SemanticAnalyzer::resolveTypeNode(const TypeNode* node) {
     if (!node) return types::inmai();
     if (auto* prim = dynamic_cast<const PrimitiveTypeNode*>(node)) {
@@ -87,6 +93,15 @@ TypePtr SemanticAnalyzer::resolveTypeNode(const TypeNode* node) {
     }
     if (auto* arr = dynamic_cast<const ArrayTypeNode*>(node)) {
         return types::array(resolveTypeNode(arr->elementType.get()), arr->size);
+    }
+    if (auto* ftn = dynamic_cast<const FuncTypeNode*>(node)) {
+        auto ft = std::make_shared<Type>();
+        ft->kind = TypeKind::FUNCTION;
+        for (const auto& pt : ftn->paramTypes) {
+            ft->paramTypes.push_back(resolveTypeNode(pt.get()));
+        }
+        ft->returnType = resolveTypeNode(ftn->returnType.get());
+        return ft;
     }
     return types::error();
 }
@@ -145,10 +160,10 @@ void SemanticAnalyzer::predeclareTypeDecl(const Stmt* stmt) {
         t->name = en->name;
         int64_t val = 0;
         for (const auto& v : en->variants) {
-            if (t->enumVariants.count(v)) {
-                error(en->loc, "Duplicate enum variant '" + v + "' in '" + en->name + "'");
+            if (t->enumVariants.count(v.name)) {
+                error(v.loc, "Duplicate enum variant '" + v.name + "' in '" + en->name + "'");
             }
-            t->enumVariants[v] = val++;
+            t->enumVariants[v.name] = val++;
         }
         if (!declareSymbol({en->name, t, false, true, true, en->loc})) {
             error(en->loc, "Duplicate type declaration '" + en->name + "'");
@@ -169,7 +184,15 @@ void SemanticAnalyzer::predeclareTypeDecl(const Stmt* stmt) {
 }
 
 void SemanticAnalyzer::predeclareTopLevel(const Stmt* stmt) {
-    if (auto* st = dynamic_cast<const StructDecl*>(stmt)) {
+    if (auto* en = dynamic_cast<const EnumDecl*>(stmt)) {
+        TypePtr t = lookupType(en->name);
+        if (!t) return;
+        for (const auto& v : en->variants) {
+            if (v.payloadType) {
+                t->enumPayloads[v.name] = resolveTypeNode(v.payloadType.get());
+            }
+        }
+    } else if (auto* st = dynamic_cast<const StructDecl*>(stmt)) {
         TypePtr t = lookupType(st->name);
         if (!t) return;
         for (size_t i = 0; i < st->fields.size(); ++i) {
@@ -223,6 +246,8 @@ void SemanticAnalyzer::predeclareTopLevel(const Stmt* stmt) {
         if (!declareSymbol({ext->name, ft, false, true, false, ext->loc})) {
             error(ext->loc, "Duplicate extern function '" + ext->name + "'");
         }
+    } else if (auto* vd = dynamic_cast<const VarDeclStmt*>(stmt)) {
+        checkVarDecl(vd);
     }
 }
 
@@ -231,8 +256,6 @@ void SemanticAnalyzer::checkTopLevelDecl(const Stmt* stmt) {
         checkFuncDecl(fn, nullptr);
     } else if (auto* cls = dynamic_cast<const ClassDecl*>(stmt)) {
         checkClassDecl(cls);
-    } else if (auto* vd = dynamic_cast<const VarDeclStmt*>(stmt)) {
-        checkVarDecl(vd);
     }
 }
 
@@ -315,6 +338,8 @@ void SemanticAnalyzer::checkStmt(const Stmt* stmt) {
         checkAssign(as);
     } else if (auto* es = dynamic_cast<const ExprStmt*>(stmt)) {
         checkExpr(es->expr.get());
+    } else if (auto* ds = dynamic_cast<const DeferStmt*>(stmt)) {
+        checkStmt(ds->action.get());
     } else if (auto* ifs = dynamic_cast<const IfStmt*>(stmt)) {
         checkIf(ifs);
     } else if (auto* ws = dynamic_cast<const WhileStmt*>(stmt)) {
@@ -389,6 +414,9 @@ void SemanticAnalyzer::checkAssign(const AssignStmt* stmt) {
     std::string reason;
     if (!isLValueMutable(stmt->target.get(), reason)) {
         error(stmt->loc, reason, "Declare the variable with 'edu maari' to allow mutation");
+    }
+    if (stmt->op != TokenKind::EQ && !targetTy->isNumeric() && targetTy->kind != TypeKind::ERROR_TYPE) {
+        error(stmt->loc, "Compound assignment requires numeric target type, got '" + targetTy->toString() + "'");
     }
     bool litOk = (dynamic_cast<const IntLitExpr*>(stmt->value.get()) && targetTy->isInteger()) ||
                  (dynamic_cast<const FloatLitExpr*>(stmt->value.get()) && targetTy->isFloat());
@@ -500,8 +528,10 @@ void SemanticAnalyzer::checkForeach(const ForeachStmt* stmt) {
     TypePtr elemTy = types::error();
     if (collTy->kind == TypeKind::ARRAY) {
         elemTy = collTy->elementType;
+    } else if (collTy->kind == TypeKind::SORGAL) {
+        elemTy = types::ezhuthu();
     } else if (collTy->kind != TypeKind::ERROR_TYPE) {
-        error(stmt->loc, "'ovvondraga' requires an array collection, got '" + collTy->toString() + "'");
+        error(stmt->loc, "'ovvondraga' requires an array or 'sorgal', got '" + collTy->toString() + "'");
     }
     pushScope();
     declareSymbol({stmt->varName, elemTy, false, false, false, stmt->loc});
@@ -511,9 +541,43 @@ void SemanticAnalyzer::checkForeach(const ForeachStmt* stmt) {
     popScope();
 }
 
+void SemanticAnalyzer::checkBlockWithExtraVar(const BlockStmt* block,
+                                              const std::string& varName,
+                                              const TypePtr& varTy,
+                                              const SourceLocation& loc) {
+    if (!block) return;
+    pushScope();
+    if (!varName.empty()) {
+        declareSymbol({varName, varTy, false, false, false, loc});
+    }
+    for (const auto& s : block->statements) {
+        checkStmt(s.get());
+    }
+    popScope();
+}
+
 void SemanticAnalyzer::checkMatch(const MatchStmt* stmt) {
     TypePtr scrTy = checkExpr(stmt->scrutinee.get());
     for (const auto& arm : stmt->arms) {
+        // Tagged union pattern: nilai Enum.Variant(binding) { ... }
+        if (scrTy->kind == TypeKind::ENUM && scrTy->isTaggedUnion()) {
+            if (auto* call = dynamic_cast<const CallExpr*>(arm.pattern.get())) {
+                if (auto* mem = dynamic_cast<const MemberExpr*>(call->callee.get())) {
+                    TypePtr enumTy = checkExpr(mem->object.get());
+                    if (enumTy->equals(*scrTy) && enumTy->enumPayloads.count(mem->member)) {
+                        TypePtr payloadTy = enumTy->enumPayloads.at(mem->member);
+                        std::string bindName;
+                        if (call->args.size() == 1) {
+                            if (auto* id = dynamic_cast<const IdentExpr*>(call->args[0].get())) {
+                                bindName = id->name;
+                            }
+                        }
+                        checkBlockWithExtraVar(arm.body.get(), bindName, payloadTy, arm.loc);
+                        continue;
+                    }
+                }
+            }
+        }
         TypePtr patTy = checkExpr(arm.pattern.get());
         if (!isAssignable(scrTy, patTy)) {
             error(arm.loc,
@@ -564,6 +628,11 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
                 error(un->loc, "Operator '!' requires 'boolium', got '" + opTy->toString() + "'");
             }
             result = types::boolium();
+        } else if (un->op == TokenKind::TILDE) {
+            if (!opTy->isInteger() && opTy->kind != TypeKind::ERROR_TYPE) {
+                error(un->loc, "Bitwise '~' requires integer type, got '" + opTy->toString() + "'");
+            }
+            result = opTy;
         } else if (un->op == TokenKind::MINUS) {
             if (!opTy->isNumeric() && opTy->kind != TypeKind::ERROR_TYPE) {
                 error(un->loc, "Unary '-' requires numeric type, got '" + opTy->toString() + "'");
@@ -606,6 +675,23 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
                 }
                 result = l;
                 break;
+            case TokenKind::PIPE:
+            case TokenKind::CARET:
+            case TokenKind::AMP:
+            case TokenKind::SHL:
+            case TokenKind::SHR:
+                if (l->isInteger() && dynamic_cast<const IntLitExpr*>(bin->rhs.get())) {
+                    exprTypes_[bin->rhs.get()] = l;
+                    r = l;
+                } else if (r->isInteger() && dynamic_cast<const IntLitExpr*>(bin->lhs.get())) {
+                    exprTypes_[bin->lhs.get()] = r;
+                    l = r;
+                }
+                if (!l->isInteger() || !l->equals(*r)) {
+                    error(bin->loc, "Bitwise/shift operators require matching integer types");
+                }
+                result = l;
+                break;
             case TokenKind::EQ_EQ:
             case TokenKind::BANG_EQ:
             case TokenKind::LT:
@@ -637,7 +723,17 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
         TypePtr baseTy = (objTy->kind == TypeKind::POINTER) ? objTy->elementType : objTy;
         if (baseTy->kind == TypeKind::ENUM) {
             if (baseTy->enumVariants.count(mem->member)) {
-                result = baseTy;
+                auto pIt = baseTy->enumPayloads.find(mem->member);
+                if (pIt != baseTy->enumPayloads.end()) {
+                    // Tagged union constructor function: (Payload) -> Enum
+                    auto ctorFn = std::make_shared<Type>();
+                    ctorFn->kind = TypeKind::FUNCTION;
+                    ctorFn->paramTypes.push_back(pIt->second);
+                    ctorFn->returnType = baseTy;
+                    result = ctorFn;
+                } else {
+                    result = baseTy;
+                }
             } else {
                 error(mem->loc, "Enum '" + baseTy->name + "' has no variant '" + mem->member + "'");
             }
@@ -729,6 +825,45 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
             }
             result = stTy;
         }
+    } else if (auto* al = dynamic_cast<const ArrayLitExpr*>(expr)) {
+        if (al->elements.empty()) {
+            error(al->loc, "Empty array literal '[]' cannot infer element type");
+        } else {
+            TypePtr elemTy = checkExpr(al->elements[0].get());
+            for (size_t i = 1; i < al->elements.size(); ++i) {
+                TypePtr et = checkExpr(al->elements[i].get());
+                bool litOk = (elemTy->isInteger() && dynamic_cast<const IntLitExpr*>(al->elements[i].get())) ||
+                             (elemTy->isFloat() && dynamic_cast<const FloatLitExpr*>(al->elements[i].get()));
+                if (litOk) {
+                    exprTypes_[al->elements[i].get()] = elemTy;
+                } else if (!isAssignable(elemTy, et)) {
+                    error(al->elements[i]->loc, "Array literal element type mismatch: expected '" +
+                                                     elemTy->toString() + "', got '" + et->toString() + "'");
+                }
+            }
+            result = types::array(elemTy, al->elements.size());
+        }
+    } else if (auto* sz = dynamic_cast<const SizeOfExpr*>(expr)) {
+        resolveTypeNode(sz->targetType.get());
+        result = types::ualavu();
+    } else if (auto* lam = dynamic_cast<const LambdaExpr*>(expr)) {
+        auto ft = std::make_shared<Type>();
+        ft->kind = TypeKind::FUNCTION;
+        for (const auto& p : lam->params) {
+            ft->paramTypes.push_back(resolveTypeNode(p.second.get()));
+        }
+        ft->returnType = resolveTypeNode(lam->returnType.get());
+
+        TypePtr prevRet = currentReturnType_;
+        currentReturnType_ = ft->returnType;
+        pushScope();
+        for (size_t i = 0; i < lam->params.size(); ++i) {
+            declareSymbol({lam->params[i].first, ft->paramTypes[i], false, false, false, lam->loc});
+        }
+        checkBlock(lam->body.get(), false);
+        popScope();
+        currentReturnType_ = prevRet;
+        result = ft;
     }
 
     exprTypes_[expr] = result;

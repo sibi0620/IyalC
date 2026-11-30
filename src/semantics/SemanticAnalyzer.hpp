@@ -33,6 +33,8 @@ public:
     TypePtr getExprType(const Expr* e) const;
     TypePtr getVarType(const VarDeclStmt* v) const;
     TypePtr lookupType(const std::string& name) const;
+    TypePtr lookupValueType(const std::string& name) const;
+    TypePtr resolveTypeNodePublic(const TypeNode* node) { return resolveTypeNode(node); }
 
 private:
     std::vector<std::unordered_map<std::string, Symbol>> scopes_;
@@ -60,6 +62,7 @@ private:
     void checkFuncDecl(const FuncDecl* fn, const TypePtr& ownerClass = nullptr);
     void checkClassDecl(const ClassDecl* cls);
     void checkBlock(const BlockStmt* block, bool createScope = true);
+    void checkBlockWithExtraVar(const BlockStmt* block, const std::string& varName, const TypePtr& varTy, const SourceLocation& loc);
     void checkStmt(const Stmt* stmt);
     void checkVarDecl(const VarDeclStmt* decl);
     void checkAssign(const AssignStmt* stmt);

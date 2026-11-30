@@ -84,6 +84,8 @@ enum class TokenKind {
     KW_SERKU,       // aliased import end: ... ithai name aga serku
     KW_ITHAI,       // "this" in import alias
     KW_AGA,         // "as" in import alias
+    KW_MUDIVIL,     // defer ("at the end")
+    KW_ALAVU_OF,    // sizeof
 
     // Punctuation & Delimiters
     LPAREN,         // (
@@ -104,20 +106,30 @@ enum class TokenKind {
 
     // Operators
     EQ,             // =
+    PLUS_EQ,        // +=
+    MINUS_EQ,       // -=
+    STAR_EQ,        // *=
+    SLASH_EQ,       // /=
+    PERCENT_EQ,     // %=
+    FAT_ARROW,      // =>
     EQ_EQ,          // ==
     BANG,           // !
     BANG_EQ,        // !=
     LT,             // <
     LT_EQ,          // <=
+    SHL,            // <<
     GT,             // >
     GT_EQ,          // >=
+    SHR,            // >>
     PLUS,           // +
     MINUS,          // -
     STAR,           // *
     SLASH,          // /
     PERCENT,        // %
+    TILDE,          // ~
     AMP,            // &
     AMP_AMP,        // &&
+    PIPE,           // |
     PIPE_PIPE,      // ||
 };
 
