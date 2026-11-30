@@ -116,7 +116,9 @@ TopLevelDecl   := FuncDecl
                 | ConstDecl
                 | ImportDecl ;
 
-ImportDecl     := "ser" STRING_LIT ";" ;
+ImportDecl     := "ser" STRING_LIT ";"
+                | [ "seku" ] [ "$" ] IDENT [ "{" IDENT { "," IDENT } "}" ]
+                  [ "ithai" IDENT ( "aga" | "aaga" ) ( "serku" | "seku" ) ] [ ";" ] ;
 
 ExternDecl     := "veliyil" [ STRING_LIT ] "seyal" IDENT "(" [ ParamList ] ")" [ ":" Type ] ";" ;
 

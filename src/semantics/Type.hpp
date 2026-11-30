@@ -34,6 +34,7 @@ enum class TypeKind {
     ENUM,       // pattiyal
     CLASS,      // vaguppu
     FUNCTION,   // seyal
+    MODULE,     // imported module alias
     NULL_TYPE,  // verumai
     ERROR_TYPE
 };
@@ -74,7 +75,7 @@ struct Type {
     // Enum
     std::unordered_map<std::string, int64_t> enumVariants;
 
-    // Class
+    // Class / Module
     std::unordered_map<std::string, MethodInfo> methods;
     std::vector<TypePtr> constructorTypes; // FUNCTION types
 
@@ -135,6 +136,7 @@ struct Type {
             case TypeKind::UALAVU: return "ualavu";
             case TypeKind::BOOLIUM: return "boolium";
             case TypeKind::INMAI: return "inmai";
+            case TypeKind::MODULE: return "module(" + name + ")";
             case TypeKind::NULL_TYPE: return "verumai";
             case TypeKind::ERROR_TYPE: return "<error>";
             case TypeKind::POINTER:

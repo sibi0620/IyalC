@@ -114,6 +114,8 @@ void Parser::synchronizeTopLevel() {
             case TokenKind::KW_MARADHA:
             case TokenKind::KW_VELIYIL:
             case TokenKind::KW_SER:
+            case TokenKind::KW_SEKU:
+            case TokenKind::DOLLAR:
                 return;
             default:
                 advance();
@@ -135,26 +137,66 @@ std::unique_ptr<Program> Parser::parseProgram() {
 }
 
 std::unique_ptr<Stmt> Parser::parseTopLevelDecl() {
-    if (check(TokenKind::KW_SER)) return parseImportDecl();
+    if (check(TokenKind::KW_SER) || check(TokenKind::KW_SEKU) || check(TokenKind::DOLLAR)) {
+        return parseImportDecl();
+    }
     if (check(TokenKind::KW_VELIYIL)) return parseExternDecl();
     if (check(TokenKind::KW_SEYAL)) return parseFuncDecl();
     if (check(TokenKind::KW_VAGAI)) return parseTypeDecl();
     if (check(TokenKind::KW_MARADHA)) return parseVarDecl(true);
 
     reportError(peek().loc,
-                "Expected top-level declaration ('seyal', 'vagai', 'maradha', 'veliyil', or 'ser')",
+                "Expected top-level declaration ('seyal', 'vagai', 'maradha', 'veliyil', 'ser', 'seku', or '$lib')",
                 "Wrap executable statements inside 'seyal thodakkam() : en { ... }'");
     throw ParsePanic();
 }
 
 std::unique_ptr<ImportDecl> Parser::parseImportDecl() {
     SourceLocation loc = peek().loc;
-    expect(TokenKind::KW_SER, "Expected 'ser'");
-    const Token& pathTok = expect(TokenKind::STRING_LIT, "Expected module path string after 'ser'");
-    expect(TokenKind::SEMICOLON, "Expected ';' after 'ser' declaration");
     auto decl = std::make_unique<ImportDecl>();
     decl->loc = loc;
-    decl->path = pathTok.strVal;
+
+    if (match(TokenKind::KW_SER)) {
+        const Token& pathTok = expect(TokenKind::STRING_LIT, "Expected module path string after 'ser'");
+        expect(TokenKind::SEMICOLON, "Expected ';' after 'ser' declaration");
+        decl->path = pathTok.strVal;
+        return decl;
+    }
+
+    match(TokenKind::KW_SEKU); // optional 'seku' if starting with '$'
+    if (match(TokenKind::DOLLAR)) {
+        decl->isDollarLib = true;
+    }
+    if (check(TokenKind::IDENT) || check(TokenKind::KW_SORGAL) || check(TokenKind::KW_PATTIYAL)) {
+        decl->libName = advance().lexeme;
+    } else {
+        reportError(peek().loc, "Expected library name in import (found '" + peek().lexeme + "')");
+        throw ParsePanic();
+    }
+
+    if (match(TokenKind::LBRACE)) {
+        while (!check(TokenKind::RBRACE) && !isAtEnd()) {
+            const Token& itemTok = expect(TokenKind::IDENT, "Expected symbol name inside import '{ ... }'");
+            decl->items.push_back(itemTok.lexeme);
+            if (!match(TokenKind::COMMA)) break;
+        }
+        expect(TokenKind::RBRACE, "Expected '}' after imported symbol list");
+    }
+
+    if (match(TokenKind::KW_ITHAI)) {
+        const Token& aliasTok = expect(TokenKind::IDENT, "Expected alias name after 'ithai'");
+        decl->alias = aliasTok.lexeme;
+        if (!match(TokenKind::KW_AGA) && !match(TokenKind::KW_AAGA)) {
+            reportError(peek().loc, "Expected 'aga' after alias name in import");
+            throw ParsePanic();
+        }
+        if (!match(TokenKind::KW_SERKU) && !match(TokenKind::KW_SEKU)) {
+            reportError(peek().loc, "Expected 'serku' at end of aliased import");
+            throw ParsePanic();
+        }
+    }
+
+    match(TokenKind::SEMICOLON); // optional trailing ';'
     return decl;
 }
 

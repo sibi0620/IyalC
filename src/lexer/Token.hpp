@@ -79,7 +79,11 @@ enum class TokenKind {
     KW_UL,          // in
     KW_AAGA,        // as (cast)
     KW_VERUMAI,     // null
-    KW_SER,         // import
+    KW_SER,         // import (legacy)
+    KW_SEKU,        // selective import: seku lib { ... }
+    KW_SERKU,       // aliased import end: ... ithai name aga serku
+    KW_ITHAI,       // "this" in import alias
+    KW_AGA,         // "as" in import alias
 
     // Punctuation & Delimiters
     LPAREN,         // (
@@ -96,6 +100,7 @@ enum class TokenKind {
     ELLIPSIS,       // ...
     AT,             // @
     CARET,          // ^
+    DOLLAR,         // $
 
     // Operators
     EQ,             // =

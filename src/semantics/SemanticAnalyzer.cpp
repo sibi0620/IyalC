@@ -106,6 +106,25 @@ void SemanticAnalyzer::analyze(const Program& program) {
     for (const auto& decl : program.declarations) {
         predeclareTopLevel(decl.get());
     }
+    // Pass 1c: Register aliased module imports (`$lib { ... } ithai alias aga serku`)
+    for (const auto& decl : program.declarations) {
+        if (auto* imp = dynamic_cast<const ImportDecl*>(decl.get())) {
+            if (!imp->alias.empty()) {
+                auto modTy = std::make_shared<Type>();
+                modTy->kind = TypeKind::MODULE;
+                modTy->name = imp->libName;
+                for (const auto& item : imp->items) {
+                    const Symbol* sym = lookupSymbol(item);
+                    if (sym && sym->type && sym->type->kind == TypeKind::FUNCTION) {
+                        modTy->methods[item] = MethodInfo{item, sym->type, true};
+                    }
+                }
+                if (!declareSymbol({imp->alias, modTy, false, true, false, imp->loc})) {
+                    error(imp->loc, "Duplicate module alias '" + imp->alias + "'");
+                }
+            }
+        }
+    }
     // Pass 2: Type-check bodies and statements
     for (const auto& decl : program.declarations) {
         checkTopLevelDecl(decl.get());
@@ -562,6 +581,19 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
             case TokenKind::STAR:
             case TokenKind::SLASH:
             case TokenKind::PERCENT:
+                if (l->isInteger() && dynamic_cast<const IntLitExpr*>(bin->rhs.get())) {
+                    exprTypes_[bin->rhs.get()] = l;
+                    r = l;
+                } else if (r->isInteger() && dynamic_cast<const IntLitExpr*>(bin->lhs.get())) {
+                    exprTypes_[bin->lhs.get()] = r;
+                    l = r;
+                } else if (l->isFloat() && dynamic_cast<const FloatLitExpr*>(bin->rhs.get())) {
+                    exprTypes_[bin->rhs.get()] = l;
+                    r = l;
+                } else if (r->isFloat() && dynamic_cast<const FloatLitExpr*>(bin->lhs.get())) {
+                    exprTypes_[bin->lhs.get()] = r;
+                    l = r;
+                }
                 if (!l->equals(*r)) {
                     error(bin->loc, "Binary arithmetic operands must have matching types: '" +
                                         l->toString() + "' vs '" + r->toString() + "'");
@@ -620,6 +652,13 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
             } else {
                 error(mem->loc, "'" + baseTy->name + "' has no member '" + mem->member + "'");
             }
+        } else if (baseTy->kind == TypeKind::MODULE) {
+            auto mIt = baseTy->methods.find(mem->member);
+            if (mIt != baseTy->methods.end()) {
+                result = mIt->second.funcType;
+            } else {
+                error(mem->loc, "Module '" + baseTy->name + "' did not import symbol '" + mem->member + "'");
+            }
         } else if (baseTy->kind != TypeKind::ERROR_TYPE) {
             error(mem->loc, "Member access '.' on non-composite type '" + objTy->toString() + "'");
         }
@@ -661,6 +700,8 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
         }
         if (arrTy->kind == TypeKind::ARRAY || arrTy->kind == TypeKind::POINTER) {
             result = arrTy->elementType;
+        } else if (arrTy->kind == TypeKind::SORGAL) {
+            result = types::ezhuthu();
         } else if (arrTy->kind != TypeKind::ERROR_TYPE) {
             error(idx->loc, "Cannot index into non-array type '" + arrTy->toString() + "'");
         }

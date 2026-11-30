@@ -303,6 +303,10 @@ struct TypeAliasDecl : Decl {
 
 struct ImportDecl : Decl {
     std::string path;
+    std::string libName;
+    bool isDollarLib = false;
+    std::vector<std::string> items; // empty = import all
+    std::string alias;              // non-empty = module alias
 };
 
 struct Program {

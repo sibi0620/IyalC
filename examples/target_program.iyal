@@ -1,6 +1,6 @@
-ser "std/io.iyal";
-ser "std/sorgal.iyal";
-ser "std/pattiyal.iyal";
+seku io { achidu, achidu_en }
+$sorgal { sorgal_alavu, sorgal_samam, sorgal_kandu } ithai str aga serku
+seku pattiyal { EnPattiyal }
 
 seyal thodakkam() : en {
     edu maari x : en = 32;
@@ -36,8 +36,8 @@ seyal thodakkam() : en {
     list.azhikkavum();
 
     edu msg := "Iyal";
-    @(sorgal_samam(msg, "Iyal")) enil {
-        thiruppu sum + (sorgal_alavu(msg) aaga en);
+    @(str.sorgal_samam(msg, "Iyal") && str.sorgal_kandu(msg, 'y') == 1) enil {
+        thiruppu sum + (str.sorgal_alavu(msg) aaga en);
     }
     thiruppu 0;
 }

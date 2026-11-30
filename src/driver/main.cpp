@@ -2,6 +2,7 @@
 #include "diagnostics/DiagnosticEngine.hpp"
 #include "lexer/Lexer.hpp"
 #include "parser/Parser.hpp"
+#include "semantics/ModuleLoader.hpp"
 #include "semantics/SemanticAnalyzer.hpp"
 
 #include <cstdlib>
@@ -26,58 +27,6 @@ std::string readFile(const std::string& path, bool& ok) {
     oss << ifs.rdbuf();
     ok = true;
     return oss.str();
-}
-
-// Simple preprocessor for `ser "path/to/file.iyal";` (Phase 9 stdlib imports)
-std::string loadWithImports(const std::string& entryPath,
-                            std::vector<std::string>& visited,
-                            bool& ok) {
-    std::string canon = fs::weakly_canonical(entryPath).string();
-    for (const auto& v : visited) {
-        if (v == canon) return ""; // already included
-    }
-    visited.push_back(canon);
-
-    std::string src = readFile(entryPath, ok);
-    if (!ok) return "";
-
-    std::istringstream iss(src);
-    std::ostringstream out;
-    std::string line;
-    fs::path baseDir = fs::path(entryPath).parent_path();
-
-    while (std::getline(iss, line)) {
-        std::string trimmed = line;
-        size_t first = trimmed.find_first_not_of(" \t\r");
-        if (first != std::string::npos) trimmed = trimmed.substr(first);
-        if (trimmed.rfind("ser \"", 0) == 0) {
-            size_t q1 = trimmed.find('"');
-            size_t q2 = trimmed.find('"', q1 + 1);
-            if (q1 != std::string::npos && q2 != std::string::npos) {
-                std::string rel = trimmed.substr(q1 + 1, q2 - q1 - 1);
-                fs::path incPath = baseDir / rel;
-                if (!fs::exists(incPath)) {
-                    // Check parent of entry file (e.g. examples/../std/io.iyal) and CWD
-                    if (fs::exists(baseDir.parent_path() / rel)) {
-                        incPath = baseDir.parent_path() / rel;
-                    } else {
-                        incPath = fs::path(rel);
-                    }
-                }
-                bool subOk = false;
-                std::string subSrc = loadWithImports(incPath.string(), visited, subOk);
-                if (!subOk) {
-                    std::cerr << "Error: could not import '" << rel << "'\n";
-                    ok = false;
-                    return "";
-                }
-                out << subSrc << "\n";
-                continue;
-            }
-        }
-        out << line << "\n";
-    }
-    return out.str();
 }
 
 void printUsage() {
@@ -137,8 +86,7 @@ int main(int argc, char** argv) {
     }
 
     bool ok = false;
-    std::vector<std::string> visited;
-    std::string source = loadWithImports(inputPath, visited, ok);
+    std::string source = readFile(inputPath, ok);
     if (!ok) {
         std::cerr << "Error: failed to read '" << inputPath << "'\n";
         return 1;
@@ -156,6 +104,15 @@ int main(int argc, char** argv) {
     auto program = parser.parseProgram();
     for (const auto& e : parser.errors()) {
         diag.reportError(e.loc, e.message, e.hint);
+    }
+
+    if (!diag.hasErrors()) {
+        iyal::ModuleLoader loader;
+        if (!loader.resolveImports(*program, inputPath)) {
+            for (const auto& e : loader.errors()) {
+                diag.reportError(e.loc, e.message);
+            }
+        }
     }
 
     iyal::SemanticAnalyzer sema;

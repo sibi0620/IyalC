@@ -62,6 +62,10 @@ const std::unordered_map<std::string, TokenKind>& keywordMap() {
         {"aaga", TokenKind::KW_AAGA},
         {"verumai", TokenKind::KW_VERUMAI},
         {"ser", TokenKind::KW_SER},
+        {"seku", TokenKind::KW_SEKU},
+        {"serku", TokenKind::KW_SERKU},
+        {"ithai", TokenKind::KW_ITHAI},
+        {"aga", TokenKind::KW_AGA},
     };
     return kMap;
 }
@@ -129,6 +133,10 @@ const char* tokenKindToString(TokenKind kind) {
         case TokenKind::KW_AAGA: return "aaga";
         case TokenKind::KW_VERUMAI: return "verumai";
         case TokenKind::KW_SER: return "ser";
+        case TokenKind::KW_SEKU: return "seku";
+        case TokenKind::KW_SERKU: return "serku";
+        case TokenKind::KW_ITHAI: return "ithai";
+        case TokenKind::KW_AGA: return "aga";
         case TokenKind::LPAREN: return "(";
         case TokenKind::RPAREN: return ")";
         case TokenKind::LBRACE: return "{";
@@ -143,6 +151,7 @@ const char* tokenKindToString(TokenKind kind) {
         case TokenKind::ELLIPSIS: return "...";
         case TokenKind::AT: return "@";
         case TokenKind::CARET: return "^";
+        case TokenKind::DOLLAR: return "$";
         case TokenKind::EQ: return "=";
         case TokenKind::EQ_EQ: return "==";
         case TokenKind::BANG: return "!";
@@ -403,6 +412,7 @@ Token Lexer::nextToken() {
             return makeToken(TokenKind::DOT, startOff, startLine, startCol);
         case '@': return makeToken(TokenKind::AT, startOff, startLine, startCol);
         case '^': return makeToken(TokenKind::CARET, startOff, startLine, startCol);
+        case '$': return makeToken(TokenKind::DOLLAR, startOff, startLine, startCol);
         case '+': return makeToken(TokenKind::PLUS, startOff, startLine, startCol);
         case '-': return makeToken(TokenKind::MINUS, startOff, startLine, startCol);
         case '*': return makeToken(TokenKind::STAR, startOff, startLine, startCol);

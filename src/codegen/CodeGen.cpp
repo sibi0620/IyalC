@@ -656,6 +656,11 @@ llvm::Value* CodeGen::genLValuePtr(const Expr* expr, TypePtr* outType) {
     if (auto* idx = dynamic_cast<const IndexExpr*>(expr)) {
         TypePtr arrTy = sema_.getExprType(idx->array.get());
         llvm::Value* indexVal = genExpr(idx->index.get());
+        if (arrTy->kind == TypeKind::SORGAL) {
+            llvm::Value* ptrVal = genExpr(idx->array.get());
+            if (outType) *outType = types::ezhuthu();
+            return builder_->CreateGEP(llvm::Type::getInt8Ty(*ctx_), ptrVal, indexVal);
+        }
         if (arrTy->kind == TypeKind::POINTER) {
             llvm::Value* ptrVal = genExpr(idx->array.get());
             if (outType) *outType = arrTy->elementType;
@@ -826,9 +831,16 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
             for (const auto& a : call->args) args.push_back(genExpr(a.get()));
             return builder_->CreateCall(calleeFn, args);
         }
-        // Class method call: obj.method(args...)
+        // Module alias call or class method call: obj.method(args...)
         if (auto* mem = dynamic_cast<const MemberExpr*>(call->callee.get())) {
             TypePtr objTy = sema_.getExprType(mem->object.get());
+            if (objTy->kind == TypeKind::MODULE) {
+                llvm::Function* modFn = module_->getFunction(mem->member);
+                if (!modFn) return nullptr;
+                std::vector<llvm::Value*> args;
+                for (const auto& a : call->args) args.push_back(genExpr(a.get()));
+                return builder_->CreateCall(modFn, args);
+            }
             TypePtr baseTy = (objTy->kind == TypeKind::POINTER) ? objTy->elementType : objTy;
             llvm::Function* methodFn = module_->getFunction(baseTy->name + "__" + mem->member);
             if (!methodFn) return nullptr;

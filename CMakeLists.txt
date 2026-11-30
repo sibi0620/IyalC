@@ -47,6 +47,7 @@ add_test(NAME Phase2_LexerParser COMMAND test_phase2)
 # Phase 3: Semantic Analysis
 add_library(iyal_semantics STATIC
     src/semantics/SemanticAnalyzer.cpp
+    src/semantics/ModuleLoader.cpp
 )
 target_link_libraries(iyal_semantics PUBLIC iyal_parser)
 
