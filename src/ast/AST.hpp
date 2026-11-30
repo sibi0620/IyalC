@@ -189,12 +189,16 @@ struct IfStmt : Stmt {
     std::unique_ptr<BlockStmt> elseBranch; // optional
 };
 
-// Fixed rule: @(cond) varai { body } sei { postBody } @(cond) varai
-struct WhileSeiStmt : Stmt {
+// While loop: @(cond) varai { body }
+struct WhileStmt : Stmt {
     std::unique_ptr<Expr> condition;
     std::unique_ptr<BlockStmt> body;
-    std::unique_ptr<BlockStmt> seiBody;
-    std::unique_ptr<Expr> closingCondition;
+};
+
+// Do-while loop: sei { body } @(cond) varai
+struct DoWhileStmt : Stmt {
+    std::unique_ptr<BlockStmt> body;
+    std::unique_ptr<Expr> condition;
 };
 
 struct LoopStmt : Stmt {

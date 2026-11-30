@@ -64,7 +64,8 @@ private:
     void checkVarDecl(const VarDeclStmt* decl);
     void checkAssign(const AssignStmt* stmt);
     void checkIf(const IfStmt* stmt);
-    void checkWhileSei(const WhileSeiStmt* stmt);
+    void checkWhile(const WhileStmt* stmt);
+    void checkDoWhile(const DoWhileStmt* stmt);
     void checkFor(const ForStmt* stmt);
     void checkForeach(const ForeachStmt* stmt);
     void checkMatch(const MatchStmt* stmt);

@@ -29,9 +29,10 @@ IYAL_TEST(sema_target_program_valid) {
             }
             @(x > 0) varai {
                 x = x - 1;
-            } sei {
-                x = 0;
-            } @(x > 0) varai
+            }
+            sei {
+                x = x + 1;
+            } @(x < 2) varai
             vagai Point kattamaippu {
                 px : en;
                 py : thasam;

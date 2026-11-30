@@ -18,9 +18,13 @@ seyal thodakkam() : en {
     @(count > 0) varai {
         achidu_en(count);
         count = count - 1;
-    } sei {
-        achidu("varai mudinthathu (loop finished)");
-    } @(count > 0) varai
+    }
+
+    edu maari dw : en = 0;
+    sei {
+        dw = dw + 1;
+    } @(dw < 2) varai
+    achidu_en(dw);
 
     vagai Point kattamaippu {
         px : en;

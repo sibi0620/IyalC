@@ -6,8 +6,7 @@ seyal sorgal_alavu(s : sorgal) : ualavu {
     edu maari i : ualavu = 0;
     @(s[i] != '\0') varai {
         i = i + 1;
-    } sei {
-    } @(s[i] != '\0') varai
+    }
     thiruppu i;
 }
 
@@ -19,8 +18,7 @@ seyal sorgal_samam(a : sorgal, b : sorgal) : boolium {
             thiruppu illai;
         }
         i = i + 1;
-    } sei {
-    } @(a[i] != '\0' && b[i] != '\0') varai
+    }
     thiruppu a[i] == b[i];
 }
 
@@ -32,7 +30,6 @@ seyal sorgal_kandu(s : sorgal, ch : ezhuthu) : en {
             thiruppu i;
         }
         i = i + 1;
-    } sei {
-    } @(s[i] != '\0') varai
+    }
     thiruppu -1;
 }

@@ -383,8 +383,10 @@ void CodeGen::genStmt(const Stmt* stmt) {
         genExpr(es->expr.get());
     } else if (auto* ifs = dynamic_cast<const IfStmt*>(stmt)) {
         genIf(ifs);
-    } else if (auto* ws = dynamic_cast<const WhileSeiStmt*>(stmt)) {
-        genWhileSei(ws);
+    } else if (auto* ws = dynamic_cast<const WhileStmt*>(stmt)) {
+        genWhile(ws);
+    } else if (auto* dws = dynamic_cast<const DoWhileStmt*>(stmt)) {
+        genDoWhile(dws);
     } else if (auto* ls = dynamic_cast<const LoopStmt*>(stmt)) {
         genLoop(ls);
     } else if (auto* fs = dynamic_cast<const ForStmt*>(stmt)) {
@@ -468,28 +470,42 @@ void CodeGen::genIf(const IfStmt* stmt) {
     builder_->SetInsertPoint(mergeBB);
 }
 
-void CodeGen::genWhileSei(const WhileSeiStmt* stmt) {
+void CodeGen::genWhile(const WhileStmt* stmt) {
     llvm::Function* fn = builder_->GetInsertBlock()->getParent();
     llvm::BasicBlock* condBB = llvm::BasicBlock::Create(*ctx_, "varai.cond", fn);
     llvm::BasicBlock* bodyBB = llvm::BasicBlock::Create(*ctx_, "varai.body", fn);
-    llvm::BasicBlock* seiBB = llvm::BasicBlock::Create(*ctx_, "varai.sei", fn);
     llvm::BasicBlock* afterBB = llvm::BasicBlock::Create(*ctx_, "varai.after", fn);
 
     builder_->CreateBr(condBB);
     builder_->SetInsertPoint(condBB);
     llvm::Value* condVal = genExpr(stmt->condition.get());
-    builder_->CreateCondBr(condVal, bodyBB, seiBB);
+    builder_->CreateCondBr(condVal, bodyBB, afterBB);
 
     builder_->SetInsertPoint(bodyBB);
-    loopStack_.push_back({condBB, afterBB}); // break skips sei; continue jumps to condBB
+    loopStack_.push_back({condBB, afterBB});
     genBlock(stmt->body.get(), true);
     loopStack_.pop_back();
     if (!builder_->GetInsertBlock()->hasTerminator()) builder_->CreateBr(condBB);
 
-    // Fixed rule: sei { ... } executes once when condition is false
-    builder_->SetInsertPoint(seiBB);
-    genBlock(stmt->seiBody.get(), true);
-    if (!builder_->GetInsertBlock()->hasTerminator()) builder_->CreateBr(afterBB);
+    builder_->SetInsertPoint(afterBB);
+}
+
+void CodeGen::genDoWhile(const DoWhileStmt* stmt) {
+    llvm::Function* fn = builder_->GetInsertBlock()->getParent();
+    llvm::BasicBlock* bodyBB = llvm::BasicBlock::Create(*ctx_, "sei.body", fn);
+    llvm::BasicBlock* condBB = llvm::BasicBlock::Create(*ctx_, "sei.cond", fn);
+    llvm::BasicBlock* afterBB = llvm::BasicBlock::Create(*ctx_, "sei.after", fn);
+
+    builder_->CreateBr(bodyBB);
+    builder_->SetInsertPoint(bodyBB);
+    loopStack_.push_back({condBB, afterBB});
+    genBlock(stmt->body.get(), true);
+    loopStack_.pop_back();
+    if (!builder_->GetInsertBlock()->hasTerminator()) builder_->CreateBr(condBB);
+
+    builder_->SetInsertPoint(condBB);
+    llvm::Value* condVal = genExpr(stmt->condition.get());
+    builder_->CreateCondBr(condVal, bodyBB, afterBB);
 
     builder_->SetInsertPoint(afterBB);
 }

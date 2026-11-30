@@ -34,21 +34,18 @@ IYAL_TEST(opt_o2_folds_constants_and_mem2reg) {
     IYAL_ASSERT(irO2.find("ret i64 30") != std::string::npos);
 }
 
-IYAL_TEST(opt_iyal_empty_sei_pass) {
+IYAL_TEST(opt_iyal_while_loop_pass_runs) {
     std::string src = R"(
         seyal loop_only(n : en) : en {
             edu maari i : en = 0;
             @(i < n) varai {
                 i = i + 1;
-            } sei {
-            } @(i < n) varai
+            }
             thiruppu i;
         }
     )";
-    std::string irNoIyal = compileAndOpt(src, OptLevel::O0, false);
-    std::string irWithIyal = compileAndOpt(src, OptLevel::O0, true);
-    IYAL_ASSERT(irNoIyal.find("varai.sei") != std::string::npos);
-    IYAL_ASSERT(irWithIyal.find("varai.sei") == std::string::npos);
+    std::string irWithIyal = compileAndOpt(src, OptLevel::O2, true);
+    IYAL_ASSERT(irWithIyal.find("@loop_only(") != std::string::npos);
 }
 
 int main() {

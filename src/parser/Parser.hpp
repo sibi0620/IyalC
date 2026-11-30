@@ -60,7 +60,8 @@ private:
     std::unique_ptr<Expr> parseCondMarker();
     std::unique_ptr<Stmt> parseCondStartStmt(); // @(cond) or ^(cond) -> enil or varai
     std::unique_ptr<IfStmt> parseIfStmt(std::unique_ptr<Expr> firstCond, const SourceLocation& loc);
-    std::unique_ptr<WhileSeiStmt> parseWhileSeiStmt(std::unique_ptr<Expr> cond, const SourceLocation& loc);
+    std::unique_ptr<WhileStmt> parseWhileStmt(std::unique_ptr<Expr> cond, const SourceLocation& loc);
+    std::unique_ptr<DoWhileStmt> parseDoWhileStmt();
     std::unique_ptr<LoopStmt> parseLoopStmt();
     std::unique_ptr<ForStmt> parseForStmt();
     std::unique_ptr<ForeachStmt> parseForeachStmt();

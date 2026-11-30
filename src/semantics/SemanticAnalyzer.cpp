@@ -317,8 +317,10 @@ void SemanticAnalyzer::checkStmt(const Stmt* stmt) {
         checkExpr(es->expr.get());
     } else if (auto* ifs = dynamic_cast<const IfStmt*>(stmt)) {
         checkIf(ifs);
-    } else if (auto* ws = dynamic_cast<const WhileSeiStmt*>(stmt)) {
-        checkWhileSei(ws);
+    } else if (auto* ws = dynamic_cast<const WhileStmt*>(stmt)) {
+        checkWhile(ws);
+    } else if (auto* dws = dynamic_cast<const DoWhileStmt*>(stmt)) {
+        checkDoWhile(dws);
     } else if (auto* ls = dynamic_cast<const LoopStmt*>(stmt)) {
         loopDepth_++;
         checkBlock(ls->body.get(), true);
@@ -455,21 +457,25 @@ void SemanticAnalyzer::checkIf(const IfStmt* stmt) {
     }
 }
 
-void SemanticAnalyzer::checkWhileSei(const WhileSeiStmt* stmt) {
-    TypePtr c1 = checkExpr(stmt->condition.get());
-    if (c1->kind != TypeKind::BOOLIUM && c1->kind != TypeKind::ERROR_TYPE) {
-        error(stmt->loc, "Condition in 'varai' must be 'boolium', got '" + c1->toString() + "'");
+void SemanticAnalyzer::checkWhile(const WhileStmt* stmt) {
+    TypePtr c = checkExpr(stmt->condition.get());
+    if (c->kind != TypeKind::BOOLIUM && c->kind != TypeKind::ERROR_TYPE) {
+        error(stmt->loc, "Condition in 'varai' must be 'boolium', got '" + c->toString() + "'");
     }
     loopDepth_++;
     checkBlock(stmt->body.get(), true);
     loopDepth_--;
+}
 
-    checkBlock(stmt->seiBody.get(), true);
+void SemanticAnalyzer::checkDoWhile(const DoWhileStmt* stmt) {
+    loopDepth_++;
+    checkBlock(stmt->body.get(), true);
+    loopDepth_--;
 
-    TypePtr c2 = checkExpr(stmt->closingCondition.get());
-    if (c2->kind != TypeKind::BOOLIUM && c2->kind != TypeKind::ERROR_TYPE) {
-        error(stmt->closingCondition->loc,
-              "Closing condition in 'varai' must be 'boolium', got '" + c2->toString() + "'");
+    TypePtr c = checkExpr(stmt->condition.get());
+    if (c->kind != TypeKind::BOOLIUM && c->kind != TypeKind::ERROR_TYPE) {
+        error(stmt->condition->loc,
+              "Condition in 'sei ... varai' must be 'boolium', got '" + c->toString() + "'");
     }
 }
 

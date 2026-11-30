@@ -40,9 +40,10 @@ IYAL_TEST(codegen_target_program_ir) {
             }
             @(x > 0) varai {
                 x = x - 1;
-            } sei {
+            }
+            sei {
                 x = x + 42;
-            } @(x > 0) varai
+            } @(x < 1) varai
             vagai Point kattamaippu {
                 px : en;
                 py : thasam;
@@ -53,7 +54,8 @@ IYAL_TEST(codegen_target_program_ir) {
     )");
     IYAL_ASSERT(ir.find("define i64 @__iyal_thodakkam()") != std::string::npos);
     IYAL_ASSERT(ir.find("define i32 @main()") != std::string::npos);
-    IYAL_ASSERT(ir.find("varai.sei") != std::string::npos);
+    IYAL_ASSERT(ir.find("varai.cond") != std::string::npos);
+    IYAL_ASSERT(ir.find("sei.cond") != std::string::npos);
     IYAL_ASSERT(ir.find("%Point = type { i64, double }") != std::string::npos);
 }
 
@@ -81,9 +83,7 @@ IYAL_TEST(codegen_emit_object_file) {
             @(i <= 5) varai {
                 sum = sum + i;
                 i = i + 1;
-            } sei {
-                sum = sum + 10;
-            } @(i <= 5) varai
+            }
             thiruppu sum;
         }
     )";

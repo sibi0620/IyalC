@@ -84,7 +84,8 @@ private:
     void genVarDecl(const VarDeclStmt* decl);
     void genAssign(const AssignStmt* stmt);
     void genIf(const IfStmt* stmt);
-    void genWhileSei(const WhileSeiStmt* stmt);
+    void genWhile(const WhileStmt* stmt);
+    void genDoWhile(const DoWhileStmt* stmt);
     void genLoop(const LoopStmt* stmt);
     void genFor(const ForStmt* stmt);
     void genForeach(const ForeachStmt* stmt);

@@ -87,15 +87,12 @@ Iyal (**இயல்** — "nature / chapter / treatise") is a statically typed,
    - `@(cond)` introduces a primary condition (for `enil` and `varai`).
    - `^(cond)` is an alternate condition marker, idiomatic for `allathu enil` (`^(cond) allathu enil { ... }`).
    - Both `@(...)` and `^(...)` are accepted interchangeably in condition positions (`enil`, `allathu enil`, `varai`) so the parser is uniform while preserving the exact target syntax.
-4. **Fixed Rule for `@(cond) varai ... sei ... @(cond) varai`:**
-   - `@(cond) varai { body } sei { post_body } @(cond) varai`
-   - **Semantics:**
-     1. Evaluate `cond`. If `aam` (`true`), execute `body` and repeat step 1.
-     2. If `cond` evaluates to `illai` (`false`), execute `post_body` **once**, then exit the loop.
-     3. Executing `niruthu` (`break`) inside `body` exits the entire construct immediately **without** executing `post_body` (since the loop exited early rather than the condition becoming false).
-     4. Executing `thodaru` (`continue`) inside `body` jumps to re-evaluating `cond`.
-   - **Validation:** The parser enforces the presence of `sei { ... }` and the closing `@(cond) varai` (or `^(cond) varai`). Semantic analysis verifies both `cond` expressions have type `boolium` and warns/errors if the trailing condition differs structurally from the header condition.
-   - **Rationale:** The trailing `@(cond) varai` acts as an explicit structural closing delimiter (similar to `fi`/`od` in Algol-like languages) paired with the mandatory post-loop `sei` block.
+4. **Loops (`varai` and `sei ... varai`):**
+   - **While loop:** `@(cond) varai { proc }` — evaluates `cond` before each iteration and executes `{ proc }` while `cond` is `aam`.
+   - **Do-while loop:** `sei { proc } @(cond) varai` — executes `{ proc }` at least once, then evaluates `cond` and repeats while `cond` is `aam`.
+   - Inside either loop, `niruthu` (`break`) exits immediately and `thodaru` (`continue`) jumps to the condition check.
+5. **Imports (`seku`, `$lib`, `ithai ... aga serku`):**
+   - Import aliases (`ithai alias aga serku`) must be non-reserved identifiers; reserved keywords cannot be used as module aliases.
 5. **Type Declarations (`vagai`):**
    - `vagai Name kattamaippu { field : Type; ... }` (struct)
    - `vagai Name pattiyal { Variant1, Variant2, ... }` (enum)
@@ -150,7 +147,8 @@ Stmt           := VarDecl
                 | ConstDecl
                 | TypeDecl
                 | IfStmt
-                | WhileSeiStmt
+                | WhileStmt
+                | DoWhileStmt
                 | LoopStmt
                 | ForStmt
                 | ForeachStmt
@@ -169,7 +167,8 @@ IfStmt         := CondMarker "enil" Block
                   { CondMarker "allathu" "enil" Block }
                   [ "illayanil" Block ] ;
 
-WhileSeiStmt   := CondMarker "varai" Block "sei" Block CondMarker "varai" ;
+WhileStmt      := CondMarker "varai" Block ;
+DoWhileStmt    := "sei" Block CondMarker "varai" ;
 
 LoopStmt       := "sutri" Block ;
 ForStmt        := "ovvoru" "(" [ VarDecl | AssignExpr ";" ] [ Expr ] ";" [ AssignExpr ] ")" Block ;

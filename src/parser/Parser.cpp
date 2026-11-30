@@ -184,7 +184,13 @@ std::unique_ptr<ImportDecl> Parser::parseImportDecl() {
     }
 
     if (match(TokenKind::KW_ITHAI)) {
-        const Token& aliasTok = expect(TokenKind::IDENT, "Expected alias name after 'ithai'");
+        if (peek().kind != TokenKind::IDENT) {
+            reportError(peek().loc,
+                        "Cannot use reserved keyword '" + peek().lexeme + "' as an import alias",
+                        "Choose a non-reserved identifier after 'ithai'");
+            throw ParsePanic();
+        }
+        const Token& aliasTok = advance();
         decl->alias = aliasTok.lexeme;
         if (!match(TokenKind::KW_AGA) && !match(TokenKind::KW_AAGA)) {
             reportError(peek().loc, "Expected 'aga' after alias name in import");
@@ -439,6 +445,7 @@ std::unique_ptr<Stmt> Parser::parseStmt() {
     if (check(TokenKind::KW_MARADHA)) return parseVarDecl(true);
     if (check(TokenKind::KW_VAGAI)) return parseTypeDecl();
     if (check(TokenKind::AT) || check(TokenKind::CARET)) return parseCondStartStmt();
+    if (check(TokenKind::KW_SEI)) return parseDoWhileStmt();
     if (check(TokenKind::KW_SUTRI)) return parseLoopStmt();
     if (check(TokenKind::KW_OVVORU)) return parseForStmt();
     if (check(TokenKind::KW_OVVONDRAGA)) return parseForeachStmt();
@@ -508,12 +515,12 @@ std::unique_ptr<Stmt> Parser::parseCondStartStmt() {
         return parseIfStmt(std::move(cond), loc);
     }
     if (match(TokenKind::KW_VARAI)) {
-        return parseWhileSeiStmt(std::move(cond), loc);
+        return parseWhileStmt(std::move(cond), loc);
     }
 
     reportError(peek().loc,
                 "Expected 'enil' or 'varai' after condition marker",
-                "Use '@(cond) enil { ... }' for conditionals or '@(cond) varai { ... } sei { ... } @(cond) varai' for while loops");
+                "Use '@(cond) enil { ... }' for conditionals or '@(cond) varai { ... }' for while loops");
     throw ParsePanic();
 }
 
@@ -540,20 +547,22 @@ std::unique_ptr<IfStmt> Parser::parseIfStmt(std::unique_ptr<Expr> firstCond, con
     return stmt;
 }
 
-std::unique_ptr<WhileSeiStmt> Parser::parseWhileSeiStmt(std::unique_ptr<Expr> cond, const SourceLocation& loc) {
-    auto stmt = std::make_unique<WhileSeiStmt>();
+std::unique_ptr<WhileStmt> Parser::parseWhileStmt(std::unique_ptr<Expr> cond, const SourceLocation& loc) {
+    auto stmt = std::make_unique<WhileStmt>();
     stmt->loc = loc;
     stmt->condition = std::move(cond);
     stmt->body = parseBlock();
+    return stmt;
+}
 
-    expect(TokenKind::KW_SEI,
-           "Expected required 'sei' post-loop block after 'varai' body",
-           "Iyal requires '@(cond) varai { ... } sei { ... } @(cond) varai'");
-    stmt->seiBody = parseBlock();
-
-    stmt->closingCondition = parseCondMarker();
-    expect(TokenKind::KW_VARAI,
-           "Expected closing 'varai' after '@(cond)' at end of 'varai ... sei' loop");
+std::unique_ptr<DoWhileStmt> Parser::parseDoWhileStmt() {
+    SourceLocation loc = peek().loc;
+    expect(TokenKind::KW_SEI, "Expected 'sei'");
+    auto stmt = std::make_unique<DoWhileStmt>();
+    stmt->loc = loc;
+    stmt->body = parseBlock();
+    stmt->condition = parseCondMarker();
+    expect(TokenKind::KW_VARAI, "Expected 'varai' after '@(cond)' in 'sei ... varai' do-while loop");
     return stmt;
 }
 

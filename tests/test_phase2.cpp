@@ -41,9 +41,10 @@ IYAL_TEST(parser_target_program) {
             }
             @(x > 0) varai {
                 x = x - 1;
-            } sei {
-                x = 0;
-            } @(x > 0) varai
+            }
+            sei {
+                x = x + 1;
+            } @(x < 2) varai
             vagai Point kattamaippu {
                 px : en;
                 py : thasam;
@@ -63,30 +64,30 @@ IYAL_TEST(parser_target_program) {
     auto* fn = dynamic_cast<FuncDecl*>(prog->declarations[0].get());
     IYAL_ASSERT(fn != nullptr);
     IYAL_ASSERT_EQ(fn->name, std::string("thodakkam"));
-    IYAL_ASSERT_EQ(fn->body->statements.size(), size_t(7));
+    IYAL_ASSERT_EQ(fn->body->statements.size(), size_t(8));
 
     auto* ifStmt = dynamic_cast<IfStmt*>(fn->body->statements[3].get());
     IYAL_ASSERT(ifStmt != nullptr);
     IYAL_ASSERT_EQ(ifStmt->elseIfBranches.size(), size_t(1));
     IYAL_ASSERT(ifStmt->elseBranch != nullptr);
 
-    auto* whileSei = dynamic_cast<WhileSeiStmt*>(fn->body->statements[4].get());
-    IYAL_ASSERT(whileSei != nullptr);
-    IYAL_ASSERT(whileSei->seiBody != nullptr);
-    IYAL_ASSERT(whileSei->closingCondition != nullptr);
+    auto* whileStmt = dynamic_cast<WhileStmt*>(fn->body->statements[4].get());
+    IYAL_ASSERT(whileStmt != nullptr);
+    auto* doWhileStmt = dynamic_cast<DoWhileStmt*>(fn->body->statements[5].get());
+    IYAL_ASSERT(doWhileStmt != nullptr);
 
-    auto* stDecl = dynamic_cast<StructDecl*>(fn->body->statements[5].get());
+    auto* stDecl = dynamic_cast<StructDecl*>(fn->body->statements[6].get());
     IYAL_ASSERT(stDecl != nullptr);
     IYAL_ASSERT_EQ(stDecl->name, std::string("Point"));
     IYAL_ASSERT_EQ(stDecl->fields.size(), size_t(2));
 }
 
-IYAL_TEST(parser_while_missing_sei_recovers) {
+IYAL_TEST(parser_dowhile_missing_varai_recovers) {
     std::string src = R"(
         seyal thodakkam() : en {
-            @(aam) varai {
+            sei {
                 edu x := 1;
-            }
+            } @(aam)
             edu ok := 42;
             thiruppu ok;
         }
@@ -97,6 +98,17 @@ IYAL_TEST(parser_while_missing_sei_recovers) {
     IYAL_ASSERT(parser.hasErrors());
     IYAL_ASSERT(prog != nullptr);
     IYAL_ASSERT_EQ(prog->declarations.size(), size_t(1));
+}
+
+IYAL_TEST(parser_rejects_reserved_keyword_as_import_alias) {
+    std::string src = R"(
+        $sorgal { sorgal_alavu } ithai varai aga serku
+        seyal thodakkam() : en { thiruppu 0; }
+    )";
+    Lexer lex(src, "alias_err.iyal");
+    Parser parser(lex.tokenizeAll());
+    auto prog = parser.parseProgram();
+    IYAL_ASSERT(parser.hasErrors());
 }
 
 IYAL_TEST(parser_class_enum_match) {
