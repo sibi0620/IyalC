@@ -1,0 +1,253 @@
+#pragma once
+
+#include "ast/AST.hpp"
+#include <string>
+#include <unordered_map>
+
+namespace iyal {
+
+class ASTCloner {
+public:
+    explicit ASTCloner(const std::unordered_map<std::string, const TypeNode*>& typeSub)
+        : typeSub_(typeSub) {}
+
+    std::unique_ptr<TypeNode> cloneType(const TypeNode* n) const {
+        if (!n) return nullptr;
+        if (auto* p = dynamic_cast<const PrimitiveTypeNode*>(n)) {
+            return std::make_unique<PrimitiveTypeNode>(p->loc, p->kind);
+        }
+        if (auto* nm = dynamic_cast<const NamedTypeNode*>(n)) {
+            if (nm->typeArgs.empty()) {
+                auto it = typeSub_.find(nm->name);
+                if (it != typeSub_.end()) {
+                    return cloneType(it->second);
+                }
+            }
+            std::vector<std::unique_ptr<TypeNode>> args;
+            for (const auto& a : nm->typeArgs) args.push_back(cloneType(a.get()));
+            return std::make_unique<NamedTypeNode>(nm->loc, nm->name, std::move(args));
+        }
+        if (auto* ptr = dynamic_cast<const PointerTypeNode*>(n)) {
+            return std::make_unique<PointerTypeNode>(ptr->loc, cloneType(ptr->pointee.get()));
+        }
+        if (auto* arr = dynamic_cast<const ArrayTypeNode*>(n)) {
+            return std::make_unique<ArrayTypeNode>(arr->loc, cloneType(arr->elementType.get()), arr->size);
+        }
+        if (auto* fn = dynamic_cast<const FuncTypeNode*>(n)) {
+            std::vector<std::unique_ptr<TypeNode>> pts;
+            for (const auto& pt : fn->paramTypes) pts.push_back(cloneType(pt.get()));
+            return std::make_unique<FuncTypeNode>(fn->loc, std::move(pts), cloneType(fn->returnType.get()));
+        }
+        return nullptr;
+    }
+
+    std::unique_ptr<Expr> cloneExpr(const Expr* e) const {
+        if (!e) return nullptr;
+        if (auto* i = dynamic_cast<const IntLitExpr*>(e)) return std::make_unique<IntLitExpr>(i->loc, i->value);
+        if (auto* f = dynamic_cast<const FloatLitExpr*>(e)) return std::make_unique<FloatLitExpr>(f->loc, f->value);
+        if (auto* c = dynamic_cast<const CharLitExpr*>(e)) return std::make_unique<CharLitExpr>(c->loc, c->value);
+        if (auto* s = dynamic_cast<const StringLitExpr*>(e)) return std::make_unique<StringLitExpr>(s->loc, s->value);
+        if (auto* b = dynamic_cast<const BoolLitExpr*>(e)) return std::make_unique<BoolLitExpr>(b->loc, b->value);
+        if (auto* nl = dynamic_cast<const NullLitExpr*>(e)) return std::make_unique<NullLitExpr>(nl->loc);
+        if (auto* th = dynamic_cast<const ThisExpr*>(e)) return std::make_unique<ThisExpr>(th->loc);
+        if (auto* id = dynamic_cast<const IdentExpr*>(e)) {
+            std::vector<std::unique_ptr<TypeNode>> args;
+            for (const auto& a : id->typeArgs) args.push_back(cloneType(a.get()));
+            return std::make_unique<IdentExpr>(id->loc, id->name, std::move(args));
+        }
+        if (auto* un = dynamic_cast<const UnaryExpr*>(e)) {
+            return std::make_unique<UnaryExpr>(un->loc, un->op, cloneExpr(un->operand.get()));
+        }
+        if (auto* bin = dynamic_cast<const BinaryExpr*>(e)) {
+            return std::make_unique<BinaryExpr>(bin->loc, bin->op, cloneExpr(bin->lhs.get()), cloneExpr(bin->rhs.get()));
+        }
+        if (auto* cast = dynamic_cast<const CastExpr*>(e)) {
+            return std::make_unique<CastExpr>(cast->loc, cloneExpr(cast->expr.get()), cloneType(cast->targetType.get()));
+        }
+        if (auto* call = dynamic_cast<const CallExpr*>(e)) {
+            std::vector<std::unique_ptr<Expr>> args;
+            for (const auto& a : call->args) args.push_back(cloneExpr(a.get()));
+            return std::make_unique<CallExpr>(call->loc, cloneExpr(call->callee.get()), std::move(args));
+        }
+        if (auto* mem = dynamic_cast<const MemberExpr*>(e)) {
+            return std::make_unique<MemberExpr>(mem->loc, cloneExpr(mem->object.get()), mem->member);
+        }
+        if (auto* idx = dynamic_cast<const IndexExpr*>(e)) {
+            return std::make_unique<IndexExpr>(idx->loc, cloneExpr(idx->array.get()), cloneExpr(idx->index.get()));
+        }
+        if (auto* sl = dynamic_cast<const StructLitExpr*>(e)) {
+            std::vector<FieldInit> fields;
+            for (const auto& fi : sl->fields) {
+                fields.push_back(FieldInit{fi.loc, fi.name, cloneExpr(fi.value.get())});
+            }
+            std::vector<std::unique_ptr<TypeNode>> args;
+            for (const auto& a : sl->typeArgs) args.push_back(cloneType(a.get()));
+            return std::make_unique<StructLitExpr>(sl->loc, sl->typeName, std::move(fields), std::move(args));
+        }
+        if (auto* al = dynamic_cast<const ArrayLitExpr*>(e)) {
+            std::vector<std::unique_ptr<Expr>> elems;
+            for (const auto& el : al->elements) elems.push_back(cloneExpr(el.get()));
+            return std::make_unique<ArrayLitExpr>(al->loc, std::move(elems));
+        }
+        if (auto* sz = dynamic_cast<const SizeOfExpr*>(e)) {
+            return std::make_unique<SizeOfExpr>(sz->loc, cloneType(sz->targetType.get()));
+        }
+        if (auto* lam = dynamic_cast<const LambdaExpr*>(e)) {
+            auto c = std::make_unique<LambdaExpr>();
+            c->loc = lam->loc;
+            for (const auto& p : lam->params) c->params.push_back({p.first, cloneType(p.second.get())});
+            c->returnType = cloneType(lam->returnType.get());
+            c->body = cloneBlock(lam->body.get());
+            return c;
+        }
+        return nullptr;
+    }
+
+    std::unique_ptr<BlockStmt> cloneBlock(const BlockStmt* b) const {
+        if (!b) return nullptr;
+        auto nb = std::make_unique<BlockStmt>(b->loc);
+        for (const auto& s : b->statements) nb->statements.push_back(cloneStmt(s.get()));
+        return nb;
+    }
+
+    std::unique_ptr<Stmt> cloneStmt(const Stmt* s) const {
+        if (!s) return nullptr;
+        if (auto* b = dynamic_cast<const BlockStmt*>(s)) return cloneBlock(b);
+        if (auto* vd = dynamic_cast<const VarDeclStmt*>(s)) {
+            auto n = std::make_unique<VarDeclStmt>();
+            n->loc = vd->loc;
+            n->isConst = vd->isConst;
+            n->isMutable = vd->isMutable;
+            n->name = vd->name;
+            n->typeAnnotation = cloneType(vd->typeAnnotation.get());
+            n->initializer = cloneExpr(vd->initializer.get());
+            return n;
+        }
+        if (auto* as = dynamic_cast<const AssignStmt*>(s)) {
+            return std::make_unique<AssignStmt>(as->loc, cloneExpr(as->target.get()), cloneExpr(as->value.get()), as->op);
+        }
+        if (auto* es = dynamic_cast<const ExprStmt*>(s)) {
+            return std::make_unique<ExprStmt>(es->loc, cloneExpr(es->expr.get()));
+        }
+        if (auto* ds = dynamic_cast<const DeferStmt*>(s)) {
+            return std::make_unique<DeferStmt>(ds->loc, cloneStmt(ds->action.get()));
+        }
+        if (auto* ifs = dynamic_cast<const IfStmt*>(s)) {
+            auto n = std::make_unique<IfStmt>();
+            n->loc = ifs->loc;
+            n->ifBranch = {ifs->ifBranch.loc, cloneExpr(ifs->ifBranch.condition.get()), cloneBlock(ifs->ifBranch.body.get())};
+            for (const auto& br : ifs->elseIfBranches) {
+                n->elseIfBranches.push_back({br.loc, cloneExpr(br.condition.get()), cloneBlock(br.body.get())});
+            }
+            n->elseBranch = cloneBlock(ifs->elseBranch.get());
+            return n;
+        }
+        if (auto* ws = dynamic_cast<const WhileStmt*>(s)) {
+            auto n = std::make_unique<WhileStmt>();
+            n->loc = ws->loc;
+            n->condition = cloneExpr(ws->condition.get());
+            n->body = cloneBlock(ws->body.get());
+            return n;
+        }
+        if (auto* dws = dynamic_cast<const DoWhileStmt*>(s)) {
+            auto n = std::make_unique<DoWhileStmt>();
+            n->loc = dws->loc;
+            n->body = cloneBlock(dws->body.get());
+            n->condition = cloneExpr(dws->condition.get());
+            return n;
+        }
+        if (auto* ls = dynamic_cast<const LoopStmt*>(s)) {
+            auto n = std::make_unique<LoopStmt>();
+            n->loc = ls->loc;
+            n->body = cloneBlock(ls->body.get());
+            return n;
+        }
+        if (auto* fs = dynamic_cast<const ForStmt*>(s)) {
+            auto n = std::make_unique<ForStmt>();
+            n->loc = fs->loc;
+            n->init = cloneStmt(fs->init.get());
+            n->condition = cloneExpr(fs->condition.get());
+            n->step = cloneStmt(fs->step.get());
+            n->body = cloneBlock(fs->body.get());
+            return n;
+        }
+        if (auto* fes = dynamic_cast<const ForeachStmt*>(s)) {
+            auto n = std::make_unique<ForeachStmt>();
+            n->loc = fes->loc;
+            n->varName = fes->varName;
+            n->collection = cloneExpr(fes->collection.get());
+            n->body = cloneBlock(fes->body.get());
+            return n;
+        }
+        if (auto* ms = dynamic_cast<const MatchStmt*>(s)) {
+            auto n = std::make_unique<MatchStmt>();
+            n->loc = ms->loc;
+            n->scrutinee = cloneExpr(ms->scrutinee.get());
+            for (const auto& arm : ms->arms) {
+                n->arms.push_back({arm.loc, cloneExpr(arm.pattern.get()), arm.bindingName, cloneBlock(arm.body.get())});
+            }
+            n->defaultArm = cloneBlock(ms->defaultArm.get());
+            return n;
+        }
+        if (auto* rs = dynamic_cast<const ReturnStmt*>(s)) {
+            auto n = std::make_unique<ReturnStmt>();
+            n->loc = rs->loc;
+            n->value = cloneExpr(rs->value.get());
+            return n;
+        }
+        if (auto* br = dynamic_cast<const BreakStmt*>(s)) return std::make_unique<BreakStmt>(br->loc);
+        if (auto* ct = dynamic_cast<const ContinueStmt*>(s)) return std::make_unique<ContinueStmt>(ct->loc);
+        return nullptr;
+    }
+
+    std::unique_ptr<FuncDecl> cloneFunc(const FuncDecl* fn, const std::string& newName) const {
+        auto n = std::make_unique<FuncDecl>();
+        n->loc = fn->loc;
+        n->name = newName;
+        n->isPublic = fn->isPublic;
+        for (const auto& p : fn->params) {
+            n->params.push_back({p.loc, p.name, cloneType(p.type.get())});
+        }
+        n->returnType = cloneType(fn->returnType.get());
+        n->body = cloneBlock(fn->body.get());
+        return n;
+    }
+
+    std::unique_ptr<StructDecl> cloneStruct(const StructDecl* st, const std::string& newName) const {
+        auto n = std::make_unique<StructDecl>();
+        n->loc = st->loc;
+        n->name = newName;
+        for (const auto& f : st->fields) {
+            n->fields.push_back({f.loc, f.name, cloneType(f.type.get()), f.isPublic});
+        }
+        return n;
+    }
+
+    std::unique_ptr<ClassDecl> cloneClass(const ClassDecl* cls, const std::string& newName) const {
+        auto n = std::make_unique<ClassDecl>();
+        n->loc = cls->loc;
+        n->name = newName;
+        for (const auto& f : cls->fields) {
+            n->fields.push_back({f.loc, f.name, cloneType(f.type.get()), f.isPublic});
+        }
+        for (const auto& ctor : cls->constructors) {
+            ConstructorDecl nc;
+            nc.loc = ctor.loc;
+            nc.isPublic = ctor.isPublic;
+            for (const auto& p : ctor.params) {
+                nc.params.push_back({p.loc, p.name, cloneType(p.type.get())});
+            }
+            nc.body = cloneBlock(ctor.body.get());
+            n->constructors.push_back(std::move(nc));
+        }
+        for (const auto& m : cls->methods) {
+            n->methods.push_back(cloneFunc(m.get(), m->name));
+        }
+        return n;
+    }
+
+private:
+    const std::unordered_map<std::string, const TypeNode*>& typeSub_;
+};
+
+} // namespace iyal

@@ -1,0 +1,49 @@
+// Iyal Standard Library: Stack Memory & Allocator (std/ninaivu.iyal)
+// "ninaivu" = memory, "AdukkuNinaivu" = stack/bump memory arena
+
+veliyil "C" seyal malloc(bytes : ualavu) : *ezhuthu;
+veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
+
+// Stack-style LIFO / bump arena memory allocator
+vagai AdukkuNinaivu vaguppu {
+    thani:
+        buf : *ezhuthu;
+        offset : ualavu;
+        capacity : ualavu;
+
+    pothu:
+        uruvakku(cap_bytes : ualavu) {
+            suya.capacity = cap_bytes;
+            suya.offset = 0;
+            suya.buf = malloc(cap_bytes);
+        }
+
+        // Allocate `bytes` from the stack arena ("othukku")
+        seyal othukku(bytes : ualavu) : *ezhuthu {
+            @(suya.offset + bytes > suya.capacity) enil {
+                thiruppu verumai;
+            }
+            edu ptr : *ezhuthu = (&suya.buf[suya.offset]);
+            suya.offset += bytes;
+            thiruppu ptr;
+        }
+
+        // Pop / reset stack pointer back to 0 ("meettamai")
+        seyal meettamai() : inmai {
+            suya.offset = 0;
+        }
+
+        // Bytes currently used ("payan_alavu")
+        seyal payan_alavu() : ualavu {
+            thiruppu suya.offset;
+        }
+
+        // Remaining bytes ("meedham")
+        seyal meedham() : ualavu {
+            thiruppu suya.capacity - suya.offset;
+        }
+
+        seyal azhikkavum() : inmai {
+            free(suya.buf);
+        }
+}

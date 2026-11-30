@@ -1,0 +1,160 @@
+// Iyal Standard Library: Generic Multi-Type Hash Table (std/attavanai.iyal)
+// "attavanai" = table; supports arbitrary key/value types <K, V>
+
+veliyil "C" seyal malloc(bytes : ualavu) : *ezhuthu;
+veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
+
+// Built-in pure-Iyal hash & equality helpers
+seyal hash_en(k : en) : ualavu {
+    edu x : ualavu = k aaga ualavu;
+    thiruppu x * 11400714819323198485;
+}
+
+seyal eq_en(a : en, b : en) : boolium {
+    thiruppu a == b;
+}
+
+// FNV-1a 64-bit hash for sorgal in pure Iyal
+seyal hash_sorgal(s : sorgal) : ualavu {
+    edu maari h : ualavu = 14695981039346656037;
+    edu maari i : ualavu = 0;
+    @(s[i] != '\0') varai {
+        h = h ^ (s[i] aaga ualavu);
+        h = h * 1099511628211;
+        i += 1;
+    }
+    thiruppu h;
+}
+
+// Generic open-addressing hash table: Attavanai<K, V>
+// Slot states: 0 = empty, 1 = occupied, 2 = deleted (tombstone)
+vagai Attavanai<K, V> vaguppu {
+    thani:
+        keys : *K;
+        vals : *V;
+        states : *en8;
+        cap : en;
+        count : en;
+        hash_fn : seyal(K) : ualavu;
+        eq_fn : seyal(K, K) : boolium;
+
+    pothu:
+        uruvakku(capacity : en, hfn : seyal(K) : ualavu, efn : seyal(K, K) : boolium) {
+            suya.cap = capacity;
+            suya.count = 0;
+            suya.hash_fn = hfn;
+            suya.eq_fn = efn;
+            suya.keys = malloc((capacity aaga ualavu) * alavu_of(K)) aaga *K;
+            suya.vals = malloc((capacity aaga ualavu) * alavu_of(V)) aaga *V;
+            suya.states = malloc(capacity aaga ualavu) aaga *en8;
+            edu maari i : en = 0;
+            @(i < capacity) varai {
+                suya.states[i] = 0;
+                i += 1;
+            }
+        }
+
+        // Insert or update key -> val ("podu")
+        seyal podu(key : K, val : V) : boolium {
+            edu h : ualavu = suya.hash_fn(key);
+            edu ucap : ualavu = suya.cap aaga ualavu;
+            edu maari idx : en = (h % ucap) aaga en;
+            edu maari first_del : en = -1;
+            edu maari step : en = 0;
+
+            @(step < suya.cap) varai {
+                edu st : en8 = suya.states[idx];
+                @(st == 0) enil {
+                    edu target : en = idx;
+                    @(first_del != -1) enil {
+                        suya.keys[first_del] = key;
+                        suya.vals[first_del] = val;
+                        suya.states[first_del] = 1;
+                    } illayanil {
+                        suya.keys[target] = key;
+                        suya.vals[target] = val;
+                        suya.states[target] = 1;
+                    }
+                    suya.count += 1;
+                    thiruppu aam;
+                } ^(st == 1 && suya.eq_fn(suya.keys[idx], key)) allathu enil {
+                    suya.vals[idx] = val;
+                    thiruppu aam;
+                } ^(st == 2 && first_del == -1) allathu enil {
+                    first_del = idx;
+                }
+                idx = (idx + 1) % suya.cap;
+                step += 1;
+            }
+            thiruppu illai;
+        }
+
+        // Lookup key, returning fallback if not found ("edukkavum")
+        seyal edukkavum(key : K, fallback : V) : V {
+            edu h : ualavu = suya.hash_fn(key);
+            edu ucap : ualavu = suya.cap aaga ualavu;
+            edu maari idx : en = (h % ucap) aaga en;
+            edu maari step : en = 0;
+
+            @(step < suya.cap) varai {
+                edu st : en8 = suya.states[idx];
+                @(st == 0) enil {
+                    thiruppu fallback;
+                }
+                @(st == 1 && suya.eq_fn(suya.keys[idx], key)) enil {
+                    thiruppu suya.vals[idx];
+                }
+                idx = (idx + 1) % suya.cap;
+                step += 1;
+            }
+            thiruppu fallback;
+        }
+
+        // Check if key exists ("ulladha")
+        seyal ulladha(key : K) : boolium {
+            edu h : ualavu = suya.hash_fn(key);
+            edu ucap : ualavu = suya.cap aaga ualavu;
+            edu maari idx : en = (h % ucap) aaga en;
+            edu maari step : en = 0;
+
+            @(step < suya.cap) varai {
+                edu st : en8 = suya.states[idx];
+                @(st == 0) enil { thiruppu illai; }
+                @(st == 1 && suya.eq_fn(suya.keys[idx], key)) enil { thiruppu aam; }
+                idx = (idx + 1) % suya.cap;
+                step += 1;
+            }
+            thiruppu illai;
+        }
+
+        // Remove key ("neekku")
+        seyal neekku(key : K) : boolium {
+            edu h : ualavu = suya.hash_fn(key);
+            edu ucap : ualavu = suya.cap aaga ualavu;
+            edu maari idx : en = (h % ucap) aaga en;
+            edu maari step : en = 0;
+
+            @(step < suya.cap) varai {
+                edu st : en8 = suya.states[idx];
+                @(st == 0) enil { thiruppu illai; }
+                @(st == 1 && suya.eq_fn(suya.keys[idx], key)) enil {
+                    suya.states[idx] = 2;
+                    suya.count -= 1;
+                    thiruppu aam;
+                }
+                idx = (idx + 1) % suya.cap;
+                step += 1;
+            }
+            thiruppu illai;
+        }
+
+        seyal alavu_kandu() : en {
+            thiruppu suya.count;
+        }
+
+        seyal azhikkavum() : inmai {
+            free(suya.keys aaga *ezhuthu);
+            free(suya.vals aaga *ezhuthu);
+            free(suya.states aaga *ezhuthu);
+        }
+}

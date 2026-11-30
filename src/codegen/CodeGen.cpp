@@ -256,20 +256,34 @@ bool CodeGen::generate(const Program& program) {
     namedValues_.clear();
     pushScope();
 
-    // Pass 1: register types & declare functions
-    for (const auto& decl : program.declarations) {
-        registerTypeDecl(decl.get());
-        if (auto* fn = dynamic_cast<const FuncDecl*>(decl.get())) {
+    auto processPass1 = [&](const Stmt* d) {
+        registerTypeDecl(d);
+        if (auto* fn = dynamic_cast<const FuncDecl*>(d)) {
+            if (!fn->typeParams.empty()) return;
             std::string irName = (fn->name == "thodakkam") ? "__iyal_thodakkam" : fn->name;
             declareFunction(fn, irName);
-        } else if (auto* ext = dynamic_cast<const ExternDecl*>(decl.get())) {
-            declareExtern(ext);
-        } else if (auto* cls = dynamic_cast<const ClassDecl*>(decl.get())) {
+        } else if (auto* ext = dynamic_cast<const ExternDecl*>(d)) {
+            if (!module_->getFunction(ext->name)) declareExtern(ext);
+        } else if (auto* cls = dynamic_cast<const ClassDecl*>(d)) {
+            if (!cls->typeParams.empty()) return;
             TypePtr clsTy = sema_.lookupType(cls->name);
+            for (size_t i = 0; i < cls->constructors.size(); ++i) {
+                std::string ctorName = cls->name + "__uruvakku_" + std::to_string(i);
+                std::vector<llvm::Type*> cParams{llvm::PointerType::get(*ctx_, 0)};
+                for (size_t j = 0; j < cls->constructors[i].params.size(); ++j) {
+                    TypePtr pt = (clsTy && i < clsTy->constructorTypes.size() &&
+                                  j < clsTy->constructorTypes[i]->paramTypes.size())
+                                     ? clsTy->constructorTypes[i]->paramTypes[j]
+                                     : nullptr;
+                    cParams.push_back(pt ? toLLVMType(pt) : typeNodeToLLVM(cls->constructors[i].params[j].type.get()));
+                }
+                auto* cFnTy = llvm::FunctionType::get(llvm::Type::getVoidTy(*ctx_), cParams, false);
+                llvm::Function::Create(cFnTy, llvm::Function::ExternalLinkage, ctorName, module_.get());
+            }
             for (const auto& m : cls->methods) {
                 declareFunction(m.get(), cls->name + "__" + m->name, clsTy);
             }
-        } else if (auto* vd = dynamic_cast<const VarDeclStmt*>(decl.get())) {
+        } else if (auto* vd = dynamic_cast<const VarDeclStmt*>(d)) {
             TypePtr ty = sema_.getVarType(vd);
             llvm::Type* llvmTy = toLLVMType(ty);
             llvm::Constant* initConst = llvm::Constant::getNullValue(llvmTy);
@@ -286,12 +300,15 @@ bool CodeGen::generate(const Program& program) {
                 *module_, llvmTy, vd->isConst, llvm::GlobalValue::InternalLinkage, initConst, vd->name);
             globalValues_[vd->name] = VarSlot{gv, llvmTy, ty};
         }
-    }
+    };
+
+    // Pass 1: register types & declare functions (including monomorphized generics)
+    for (const auto& decl : program.declarations) processPass1(decl.get());
+    for (const auto& decl : sema_.instantiatedDecls()) processPass1(decl.get());
 
     // Pass 2: generate function bodies
-    for (const auto& decl : program.declarations) {
-        genTopLevel(decl.get());
-    }
+    for (const auto& decl : program.declarations) genTopLevel(decl.get());
+    for (const auto& decl : sema_.instantiatedDecls()) genTopLevel(decl.get());
 
     // Generate C ABI 'main' wrapper if __iyal_thodakkam exists
     if (llvm::Function* thodakkamFn = module_->getFunction("__iyal_thodakkam")) {
@@ -318,9 +335,11 @@ bool CodeGen::generate(const Program& program) {
 
 void CodeGen::genTopLevel(const Stmt* stmt) {
     if (auto* fn = dynamic_cast<const FuncDecl*>(stmt)) {
+        if (!fn->typeParams.empty()) return;
         std::string irName = (fn->name == "thodakkam") ? "__iyal_thodakkam" : fn->name;
         genFunc(fn, irName);
     } else if (auto* cls = dynamic_cast<const ClassDecl*>(stmt)) {
+        if (!cls->typeParams.empty()) return;
         genClass(cls);
     }
 }
@@ -394,14 +413,8 @@ void CodeGen::genClass(const ClassDecl* cls) {
 void CodeGen::genConstructor(const ClassDecl* cls, const ConstructorDecl& ctor, size_t index) {
     TypePtr clsTy = sema_.lookupType(cls->name);
     std::string ctorName = cls->name + "__uruvakku_" + std::to_string(index);
-    std::vector<llvm::Type*> paramTys;
-    paramTys.push_back(llvm::PointerType::get(*ctx_, 0)); // suya
-    for (size_t i = 0; i < ctor.params.size(); ++i) {
-        TypePtr pt = clsTy->constructorTypes[index]->paramTypes[i];
-        paramTys.push_back(toLLVMType(pt));
-    }
-    auto* fnType = llvm::FunctionType::get(llvm::Type::getVoidTy(*ctx_), paramTys, false);
-    auto* llvmFn = llvm::Function::Create(fnType, llvm::Function::ExternalLinkage, ctorName, module_.get());
+    llvm::Function* llvmFn = module_->getFunction(ctorName);
+    if (!llvmFn) return;
 
     auto* entry = llvm::BasicBlock::Create(*ctx_, "entry", llvmFn);
     builder_->SetInsertPoint(entry);
@@ -1026,8 +1039,10 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
         if (srcTy->isFloat() && ty->isFloat()) {
             return builder_->CreateFPCast(v, dstLLVM);
         }
-        if (srcTy->isInteger() && ty->isInteger()) {
-            return builder_->CreateIntCast(v, dstLLVM, !srcTy->isUnsigned());
+        if ((srcTy->isInteger() || srcTy->kind == TypeKind::EZHUTHU) &&
+            (ty->isInteger() || ty->kind == TypeKind::EZHUTHU)) {
+            bool isSigned = (srcTy->kind == TypeKind::EZHUTHU) ? false : !srcTy->isUnsigned();
+            return builder_->CreateIntCast(v, dstLLVM, isSigned);
         }
         return builder_->CreateBitOrPointerCast(v, dstLLVM);
     }
@@ -1069,13 +1084,15 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
         return builder_->CreateLoad(stTy, tmp);
     }
     if (auto* call = dynamic_cast<const CallExpr*>(expr)) {
-        // Class constructor call: ClassName(args...)
+        // Class constructor call or generic function call: Name[<T>](args...)
         if (auto* id = dynamic_cast<const IdentExpr*>(call->callee.get())) {
+            std::string resolvedName = sema_.getResolvedGenericName(expr);
+            std::string targetName = resolvedName.empty() ? id->name : resolvedName;
             if (ty && ty->kind == TypeKind::CLASS) {
                 llvm::Function* fn = builder_->GetInsertBlock()->getParent();
                 llvm::Type* clsLLVM = toLLVMType(ty);
-                llvm::AllocaInst* tmp = createEntryAlloca(fn, clsLLVM, id->name + ".obj");
-                llvm::Function* ctorFn = module_->getFunction(id->name + "__uruvakku_0");
+                llvm::AllocaInst* tmp = createEntryAlloca(fn, clsLLVM, targetName + ".obj");
+                llvm::Function* ctorFn = module_->getFunction(targetName + "__uruvakku_0");
                 if (ctorFn) {
                     std::vector<llvm::Value*> args{tmp};
                     for (const auto& a : call->args) args.push_back(genExpr(a.get()));
@@ -1083,7 +1100,7 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
                 }
                 return builder_->CreateLoad(clsLLVM, tmp);
             }
-            llvm::Function* calleeFn = module_->getFunction(id->name);
+            llvm::Function* calleeFn = module_->getFunction(targetName);
             if (calleeFn) {
                 std::vector<llvm::Value*> args;
                 for (const auto& a : call->args) args.push_back(genExpr(a.get()));
@@ -1184,6 +1201,20 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
                 return builder_->CreateCall(modFn, args);
             }
             TypePtr baseTy = (objTy->kind == TypeKind::POINTER) ? objTy->elementType : objTy;
+            // Function-pointer field on struct/class: obj.fn_field(args...)
+            if (baseTy && baseTy->fieldIndex.count(mem->member)) {
+                TypePtr fTy = baseTy->fields[baseTy->fieldIndex.at(mem->member)].type;
+                if (fTy && fTy->kind == TypeKind::FUNCTION) {
+                    llvm::Value* fnFieldPtr = genLValuePtr(call->callee.get());
+                    llvm::Value* fnPtr = builder_->CreateLoad(llvm::PointerType::get(*ctx_, 0), fnFieldPtr);
+                    std::vector<llvm::Type*> pTys;
+                    for (const auto& pt : fTy->paramTypes) pTys.push_back(toLLVMType(pt));
+                    auto* fnTy = llvm::FunctionType::get(toLLVMType(fTy->returnType), pTys, false);
+                    std::vector<llvm::Value*> args;
+                    for (const auto& a : call->args) args.push_back(genExpr(a.get()));
+                    return builder_->CreateCall(fnTy, fnPtr, args);
+                }
+            }
             llvm::Function* methodFn = module_->getFunction(baseTy->name + "__" + mem->member);
             if (!methodFn) return nullptr;
             llvm::Value* selfPtr = nullptr;

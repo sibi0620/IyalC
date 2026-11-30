@@ -1,0 +1,55 @@
+// Iyal Standard Library: Generic Stack (std/adukku.iyal)
+// "adukku" = stack
+
+veliyil "C" seyal malloc(bytes : ualavu) : *ezhuthu;
+veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
+
+vagai Adukku<T> vaguppu {
+    thani:
+        data : *T;
+        top : en;
+        cap : en;
+
+    pothu:
+        uruvakku(initial_cap : en) {
+            suya.cap = initial_cap;
+            suya.top = 0;
+            edu bytes : ualavu = (initial_cap aaga ualavu) * alavu_of(T);
+            suya.data = malloc(bytes) aaga *T;
+        }
+
+        // Push onto stack ("thallu")
+        seyal thallu(val : T) : boolium {
+            @(suya.top >= suya.cap) enil {
+                thiruppu illai;
+            }
+            suya.data[suya.top] = val;
+            suya.top += 1;
+            thiruppu aam;
+        }
+
+        // Pop from stack ("edu_mel")
+        seyal edu_mel() : T {
+            suya.top -= 1;
+            thiruppu suya.data[suya.top];
+        }
+
+        // Peek top element ("paar")
+        seyal paar() : T {
+            thiruppu suya.data[suya.top - 1];
+        }
+
+        // Is empty ("kaaliya")
+        seyal kaaliya() : boolium {
+            thiruppu suya.top == 0;
+        }
+
+        // Current element count ("alavu_kandu")
+        seyal alavu_kandu() : en {
+            thiruppu suya.top;
+        }
+
+        seyal azhikkavum() : inmai {
+            free(suya.data aaga *ezhuthu);
+        }
+}

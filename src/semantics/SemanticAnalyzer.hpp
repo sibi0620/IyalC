@@ -35,6 +35,8 @@ public:
     TypePtr lookupType(const std::string& name) const;
     TypePtr lookupValueType(const std::string& name) const;
     TypePtr resolveTypeNodePublic(const TypeNode* node) { return resolveTypeNode(node); }
+    const std::vector<std::unique_ptr<Stmt>>& instantiatedDecls() const { return instantiatedDecls_; }
+    std::string getResolvedGenericName(const Expr* e) const;
 
 private:
     std::vector<std::unordered_map<std::string, Symbol>> scopes_;
@@ -42,10 +44,27 @@ private:
 
     std::unordered_map<const Expr*, TypePtr> exprTypes_;
     std::unordered_map<const VarDeclStmt*, TypePtr> varTypes_;
+    std::unordered_map<const Expr*, std::string> resolvedGenericNames_;
+
+    // Generic templates & monomorphized instances
+    std::unordered_map<std::string, const StructDecl*> genericStructs_;
+    std::unordered_map<std::string, const ClassDecl*> genericClasses_;
+    std::unordered_map<std::string, const FuncDecl*> genericFuncs_;
+    std::unordered_map<std::string, TypePtr> instantiatedTypes_;
+    std::vector<std::unique_ptr<Stmt>> instantiatedDecls_;
 
     TypePtr currentReturnType_;
     TypePtr currentClass_;
     int loopDepth_ = 0;
+
+    std::string mangleGenericName(const std::string& base, const std::vector<TypePtr>& args) const;
+    TypePtr instantiateGenericType(const std::string& name,
+                                   const std::vector<std::unique_ptr<TypeNode>>& typeArgs,
+                                   const SourceLocation& loc);
+    TypePtr instantiateGenericFunc(const std::string& name,
+                                   const std::vector<std::unique_ptr<TypeNode>>& typeArgs,
+                                   const SourceLocation& loc,
+                                   std::string* outMangled = nullptr);
 
     void pushScope();
     void popScope();

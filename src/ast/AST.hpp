@@ -24,7 +24,9 @@ struct PrimitiveTypeNode : TypeNode {
 
 struct NamedTypeNode : TypeNode {
     std::string name;
-    NamedTypeNode(SourceLocation l, std::string n) : name(std::move(n)) { loc = std::move(l); }
+    std::vector<std::unique_ptr<TypeNode>> typeArgs;
+    NamedTypeNode(SourceLocation l, std::string n, std::vector<std::unique_ptr<TypeNode>> args = {})
+        : name(std::move(n)), typeArgs(std::move(args)) { loc = std::move(l); }
 };
 
 struct PointerTypeNode : TypeNode {
@@ -93,7 +95,9 @@ struct ThisExpr : Expr {
 
 struct IdentExpr : Expr {
     std::string name;
-    IdentExpr(SourceLocation l, std::string n) : name(std::move(n)) { loc = std::move(l); }
+    std::vector<std::unique_ptr<TypeNode>> typeArgs;
+    IdentExpr(SourceLocation l, std::string n, std::vector<std::unique_ptr<TypeNode>> args = {})
+        : name(std::move(n)), typeArgs(std::move(args)) { loc = std::move(l); }
 };
 
 struct UnaryExpr : Expr {
@@ -147,9 +151,11 @@ struct FieldInit {
 
 struct StructLitExpr : Expr {
     std::string typeName;
+    std::vector<std::unique_ptr<TypeNode>> typeArgs;
     std::vector<FieldInit> fields;
-    StructLitExpr(SourceLocation l, std::string tn, std::vector<FieldInit> f)
-        : typeName(std::move(tn)), fields(std::move(f)) { loc = std::move(l); }
+    StructLitExpr(SourceLocation l, std::string tn, std::vector<FieldInit> f,
+                  std::vector<std::unique_ptr<TypeNode>> args = {})
+        : typeName(std::move(tn)), typeArgs(std::move(args)), fields(std::move(f)) { loc = std::move(l); }
 };
 
 struct ArrayLitExpr : Expr {
@@ -299,6 +305,7 @@ struct FieldDecl {
 
 struct FuncDecl : Decl {
     std::string name; // "thodakkam" or identifier
+    std::vector<std::string> typeParams;
     std::vector<Param> params;
     std::unique_ptr<TypeNode> returnType; // nullptr means inmai (void)
     std::unique_ptr<BlockStmt> body;
@@ -322,6 +329,7 @@ struct ExternDecl : Decl {
 
 struct StructDecl : Decl {
     std::string name;
+    std::vector<std::string> typeParams;
     std::vector<FieldDecl> fields;
 };
 
@@ -333,11 +341,13 @@ struct EnumVariantDecl {
 
 struct EnumDecl : Decl {
     std::string name;
+    std::vector<std::string> typeParams;
     std::vector<EnumVariantDecl> variants;
 };
 
 struct ClassDecl : Decl {
     std::string name;
+    std::vector<std::string> typeParams;
     std::vector<FieldDecl> fields;
     std::vector<ConstructorDecl> constructors;
     std::vector<std::unique_ptr<FuncDecl>> methods;
