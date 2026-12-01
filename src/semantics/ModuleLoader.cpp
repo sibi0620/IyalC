@@ -2,6 +2,7 @@
 #include "lexer/Lexer.hpp"
 #include "parser/Parser.hpp"
 
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <sstream>
@@ -46,14 +47,24 @@ std::string ModuleLoader::findModuleFile(const ImportDecl& imp, const std::strin
             candidates.push_back(fs::path(rel));
         }
     }
-    for (const auto& dir : searchDirs_) {
+    auto addSearchDir = [&](const char* dirStr) {
+        if (!dirStr || !*dirStr) return;
         if (!imp.path.empty()) {
-            candidates.push_back(fs::path(dir) / imp.path);
+            candidates.push_back(fs::path(dirStr) / imp.path);
         } else {
-            candidates.push_back(fs::path(dir) / (imp.libName + ".iyal"));
-            candidates.push_back(fs::path(dir) / "std" / (imp.libName + ".iyal"));
+            candidates.push_back(fs::path(dirStr) / (imp.libName + ".iyal"));
+            candidates.push_back(fs::path(dirStr) / "std" / (imp.libName + ".iyal"));
         }
+    };
+
+    for (const auto& dir : searchDirs_) {
+        addSearchDir(dir.c_str());
     }
+    addSearchDir(std::getenv("IYAL_STD_PATH"));
+    addSearchDir(std::getenv("IYAL_SOURCE_DIR"));
+#ifdef IYAL_BUILTIN_SOURCE_DIR
+    addSearchDir(IYAL_BUILTIN_SOURCE_DIR);
+#endif
 
     for (const auto& c : candidates) {
         std::error_code ec;
@@ -141,10 +152,11 @@ bool ModuleLoader::resolveImports(Program& program, const std::string& entryFile
     errors_.clear();
     loadedFiles_.clear();
     std::error_code ec;
-    std::string canonEntry = fs::weakly_canonical(entryFilePath, ec).string();
+    fs::path canonEntryPath = fs::weakly_canonical(entryFilePath, ec);
+    std::string canonEntry = canonEntryPath.string();
     if (!canonEntry.empty()) loadedFiles_.insert(canonEntry);
 
-    std::string baseDir = fs::path(entryFilePath).parent_path().string();
+    std::string baseDir = (canonEntryPath.empty() ? fs::current_path() : canonEntryPath).parent_path().string();
     std::vector<std::unique_ptr<Stmt>> merged;
 
     for (auto& decl : program.declarations) {

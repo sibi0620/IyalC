@@ -267,7 +267,15 @@ int main(int argc, char** argv) {
         diag.reportError(e.loc, e.message, e.hint);
     }
 
-    iyal::ModuleLoader loader;
+    std::error_code exeEc;
+    fs::path exeDir = fs::weakly_canonical(fs::path(argv[0]), exeEc).parent_path();
+    std::vector<std::string> stdSearchDirs{fs::current_path().string()};
+    if (!exeDir.empty()) {
+        stdSearchDirs.push_back(exeDir.string());
+        stdSearchDirs.push_back(exeDir.parent_path().string());
+    }
+
+    iyal::ModuleLoader loader(stdSearchDirs);
     if (!diag.hasErrors()) {
         if (!loader.resolveImports(*program, inputPath)) {
             for (const auto& e : loader.errors()) {
@@ -383,10 +391,38 @@ int main(int argc, char** argv) {
                              : outputPath;
 
     std::string linkCmd = "clang \"" + objToLink + "\"";
-    fs::path rtPath = fs::path(inputPath).parent_path() / "runtime" / "iyal_rt.c";
-    if (!fs::exists(rtPath)) rtPath = fs::path(inputPath).parent_path().parent_path() / "runtime" / "iyal_rt.c";
-    if (!fs::exists(rtPath)) rtPath = fs::path("runtime") / "iyal_rt.c";
-    if (fs::exists(rtPath)) {
+    std::error_code rtEc;
+    fs::path canonInDir = fs::weakly_canonical(fs::path(inputPath), rtEc).parent_path();
+    std::vector<fs::path> rtCandidates{
+        canonInDir / "runtime" / "iyal_rt.c",
+        canonInDir.parent_path() / "runtime" / "iyal_rt.c",
+        fs::current_path() / "runtime" / "iyal_rt.c",
+        fs::current_path().parent_path() / "runtime" / "iyal_rt.c",
+    };
+    if (!exeDir.empty()) {
+        rtCandidates.push_back(exeDir / "runtime" / "iyal_rt.c");
+        rtCandidates.push_back(exeDir.parent_path() / "runtime" / "iyal_rt.c");
+    }
+    if (const char* envSrc = std::getenv("IYAL_SOURCE_DIR")) {
+        if (*envSrc) rtCandidates.push_back(fs::path(envSrc) / "runtime" / "iyal_rt.c");
+    }
+    if (const char* envStd = std::getenv("IYAL_STD_PATH")) {
+        if (*envStd) {
+            rtCandidates.push_back(fs::path(envStd) / "runtime" / "iyal_rt.c");
+            rtCandidates.push_back(fs::path(envStd).parent_path() / "runtime" / "iyal_rt.c");
+        }
+    }
+#ifdef IYAL_BUILTIN_SOURCE_DIR
+    rtCandidates.push_back(fs::path(IYAL_BUILTIN_SOURCE_DIR) / "runtime" / "iyal_rt.c");
+#endif
+    fs::path rtPath;
+    for (const auto& c : rtCandidates) {
+        if (!c.empty() && fs::exists(c, rtEc)) {
+            rtPath = c;
+            break;
+        }
+    }
+    if (!rtPath.empty()) {
         linkCmd += " \"" + rtPath.string() + "\"";
     }
     if (emitDebug) {

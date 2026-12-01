@@ -55,6 +55,8 @@ add_library(iyal_semantics STATIC
     src/semantics/SemanticAnalyzer.cpp
     src/semantics/ModuleLoader.cpp
 )
+target_include_directories(iyal_semantics PUBLIC ${CMAKE_CURRENT_SOURCE_DIR}/src)
+target_compile_definitions(iyal_semantics PUBLIC IYAL_BUILTIN_SOURCE_DIR="${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(iyal_semantics PUBLIC iyal_parser)
 
 add_executable(test_phase3 tests/test_phase3.cpp)
