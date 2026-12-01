@@ -110,4 +110,8 @@ vagai ValaiThodarbu vaguppu {
                 suya.fd = -1;
             }
         }
+
+        azhi() {
+            suya.moodu();
+        }
 }

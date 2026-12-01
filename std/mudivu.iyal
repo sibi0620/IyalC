@@ -1,0 +1,13 @@
+// Iyal Standard Library: Option & Result Tagged Unions (std/mudivu.iyal)
+// "Thervu<T>" = Option<T> (Ulladhu / Illai)
+// "Mudivu<T, E>" = Result<T, E> (Ok / Err)
+
+vagai Thervu<T> pattiyal {
+    Ulladhu(T),
+    Illai
+}
+
+vagai Mudivu<T, E> pattiyal {
+    Ok(T),
+    Err(E)
+}

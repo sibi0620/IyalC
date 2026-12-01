@@ -158,4 +158,8 @@ vagai Koappu vaguppu {
                 suya.fp = verumai;
             }
         }
+
+        azhi() {
+            suya.moodu();
+        }
 }

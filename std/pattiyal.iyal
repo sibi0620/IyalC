@@ -53,7 +53,14 @@ vagai Pattiyal<T> vaguppu {
         }
 
         seyal azhikkavum() : inmai {
-            free(suya.data aaga *ezhuthu);
+            @(suya.data != verumai) enil {
+                free(suya.data aaga *ezhuthu);
+                suya.data = verumai aaga *T;
+            }
+        }
+
+        azhi() {
+            suya.azhikkavum();
         }
 }
 
@@ -92,7 +99,14 @@ vagai EnPattiyal vaguppu {
         }
 
         seyal azhikkavum() : inmai {
-            free(suya.data aaga *ezhuthu);
+            @(suya.data != verumai) enil {
+                free(suya.data aaga *ezhuthu);
+                suya.data = verumai aaga *en;
+            }
+        }
+
+        azhi() {
+            suya.azhikkavum();
         }
 }
 

@@ -69,6 +69,8 @@ const std::unordered_map<std::string_view, TokenKind>& keywordMap() {
         {"aga", TokenKind::KW_AGA},
         {"mudivil", TokenKind::KW_MUDIVIL},
         {"alavu_of", TokenKind::KW_ALAVU_OF},
+        {"azhi", TokenKind::KW_AZHI},
+        {"oppu", TokenKind::KW_OPPU},
     };
     return kMap;
 }
@@ -83,6 +85,9 @@ const char* tokenKindToString(TokenKind kind) {
         case TokenKind::FLOAT_LIT: return "FLOAT_LIT";
         case TokenKind::CHAR_LIT: return "CHAR_LIT";
         case TokenKind::STRING_LIT: return "STRING_LIT";
+        case TokenKind::INTERP_START: return "INTERP_START";
+        case TokenKind::INTERP_MID: return "INTERP_MID";
+        case TokenKind::INTERP_END: return "INTERP_END";
         case TokenKind::KW_SEYAL: return "seyal";
         case TokenKind::KW_THODAKKAM: return "thodakkam";
         case TokenKind::KW_EN: return "en";
@@ -142,6 +147,8 @@ const char* tokenKindToString(TokenKind kind) {
         case TokenKind::KW_AGA: return "aga";
         case TokenKind::KW_MUDIVIL: return "mudivil";
         case TokenKind::KW_ALAVU_OF: return "alavu_of";
+        case TokenKind::KW_AZHI: return "azhi";
+        case TokenKind::KW_OPPU: return "oppu";
         case TokenKind::LPAREN: return "(";
         case TokenKind::RPAREN: return ")";
         case TokenKind::LBRACE: return "{";
@@ -153,10 +160,12 @@ const char* tokenKindToString(TokenKind kind) {
         case TokenKind::SEMICOLON: return ";";
         case TokenKind::COMMA: return ",";
         case TokenKind::DOT: return ".";
+        case TokenKind::DOT_DOT: return "..";
         case TokenKind::ELLIPSIS: return "...";
         case TokenKind::AT: return "@";
         case TokenKind::CARET: return "^";
         case TokenKind::DOLLAR: return "$";
+        case TokenKind::QUESTION: return "?";
         case TokenKind::EQ: return "=";
         case TokenKind::PLUS_EQ: return "+=";
         case TokenKind::MINUS_EQ: return "-=";
@@ -332,6 +341,8 @@ char Lexer::parseEscape(uint32_t startLine, uint32_t startCol) {
         case '\'': return '\'';
         case '"': return '"';
         case '0': return '\0';
+        case '{': return '{';
+        case '}': return '}';
         default:
             addError({filename_, startLine, startCol, pos_ - 1, 1},
                      std::string("Unknown escape sequence '\\") + esc + "'");
@@ -339,12 +350,19 @@ char Lexer::parseEscape(uint32_t startLine, uint32_t startCol) {
     }
 }
 
-Token Lexer::lexString(size_t startOffset, uint32_t startLine, uint32_t startCol) {
+Token Lexer::lexString(size_t startOffset, uint32_t startLine, uint32_t startCol, bool isContinuation) {
     std::string val;
     while (!isAtEnd() && peek() != '"' && peek() != '\n') {
         if (peek() == '\\') {
             advance();
             val.push_back(parseEscape(line_, col_));
+        } else if (peek() == '{') {
+            advance(); // consume '{'
+            interpBraceStack_.push_back(0);
+            Token tok = makeToken(isContinuation ? TokenKind::INTERP_MID : TokenKind::INTERP_START,
+                                  startOffset, startLine, startCol);
+            tok.strVal = std::move(val);
+            return tok;
         } else {
             val.push_back(advance());
         }
@@ -355,7 +373,8 @@ Token Lexer::lexString(size_t startOffset, uint32_t startLine, uint32_t startCol
         return makeToken(TokenKind::INVALID, startOffset, startLine, startCol);
     }
     advance(); // closing '"'
-    Token tok = makeToken(TokenKind::STRING_LIT, startOffset, startLine, startCol);
+    Token tok = makeToken(isContinuation ? TokenKind::INTERP_END : TokenKind::STRING_LIT,
+                          startOffset, startLine, startCol);
     tok.strVal = std::move(val);
     return tok;
 }
@@ -415,8 +434,18 @@ Token Lexer::nextToken() {
     switch (c) {
         case '(': return makeToken(TokenKind::LPAREN, startOff, startLine, startCol);
         case ')': return makeToken(TokenKind::RPAREN, startOff, startLine, startCol);
-        case '{': return makeToken(TokenKind::LBRACE, startOff, startLine, startCol);
-        case '}': return makeToken(TokenKind::RBRACE, startOff, startLine, startCol);
+        case '{':
+            if (!interpBraceStack_.empty()) interpBraceStack_.back()++;
+            return makeToken(TokenKind::LBRACE, startOff, startLine, startCol);
+        case '}':
+            if (!interpBraceStack_.empty()) {
+                if (interpBraceStack_.back() == 0) {
+                    interpBraceStack_.pop_back();
+                    return lexString(startOff, startLine, startCol, true);
+                }
+                interpBraceStack_.back()--;
+            }
+            return makeToken(TokenKind::RBRACE, startOff, startLine, startCol);
         case '[': return makeToken(TokenKind::LBRACKET, startOff, startLine, startCol);
         case ']': return makeToken(TokenKind::RBRACKET, startOff, startLine, startCol);
         case ';': return makeToken(TokenKind::SEMICOLON, startOff, startLine, startCol);
@@ -427,10 +456,15 @@ Token Lexer::nextToken() {
                 advance();
                 return makeToken(TokenKind::ELLIPSIS, startOff, startLine, startCol);
             }
+            if (peek() == '.') {
+                advance();
+                return makeToken(TokenKind::DOT_DOT, startOff, startLine, startCol);
+            }
             return makeToken(TokenKind::DOT, startOff, startLine, startCol);
         case '@': return makeToken(TokenKind::AT, startOff, startLine, startCol);
         case '^': return makeToken(TokenKind::CARET, startOff, startLine, startCol);
         case '$': return makeToken(TokenKind::DOLLAR, startOff, startLine, startCol);
+        case '?': return makeToken(TokenKind::QUESTION, startOff, startLine, startCol);
         case '+':
             if (match('=')) return makeToken(TokenKind::PLUS_EQ, startOff, startLine, startCol);
             return makeToken(TokenKind::PLUS, startOff, startLine, startCol);

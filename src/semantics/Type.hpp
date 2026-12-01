@@ -30,9 +30,11 @@ enum class TypeKind {
     INMAI,      // void
     POINTER,    // *T
     ARRAY,      // [T; N]
+    SLICE,      // [T]
     STRUCT,     // kattamaippu
     ENUM,       // pattiyal
     CLASS,      // vaguppu
+    INTERFACE,  // oppu
     FUNCTION,   // seyal
     MODULE,     // imported module alias
     NULL_TYPE,  // verumai
@@ -65,6 +67,8 @@ struct Type {
 
     // Function
     std::vector<TypePtr> paramTypes;
+    std::vector<std::string> paramNames;
+    std::vector<const Expr*> defaultArgs;
     TypePtr returnType;
     bool isVariadic = false;
 
@@ -80,6 +84,8 @@ struct Type {
     // Class / Module
     std::unordered_map<std::string, MethodInfo> methods;
     std::vector<TypePtr> constructorTypes; // FUNCTION types
+    std::vector<std::string> interfaces;
+    bool hasDestructor = false;
 
     bool isInteger() const {
         return kind == TypeKind::EN || kind == TypeKind::EN8 || kind == TypeKind::EN16 ||
@@ -146,9 +152,12 @@ struct Type {
             case TypeKind::ARRAY:
                 return "[" + (elementType ? elementType->toString() : "?") + "; " +
                        std::to_string(arraySize) + "]";
+            case TypeKind::SLICE:
+                return "[" + (elementType ? elementType->toString() : "?") + "]";
             case TypeKind::STRUCT:
             case TypeKind::ENUM:
             case TypeKind::CLASS:
+            case TypeKind::INTERFACE:
                 return name;
             case TypeKind::FUNCTION: {
                 std::string s = "seyal(";
@@ -168,6 +177,7 @@ struct Type {
         if (kind != other.kind) return false;
         switch (kind) {
             case TypeKind::POINTER:
+            case TypeKind::SLICE:
                 return elementType && other.elementType && elementType->equals(*other.elementType);
             case TypeKind::ARRAY:
                 return arraySize == other.arraySize && elementType && other.elementType &&
@@ -175,6 +185,7 @@ struct Type {
             case TypeKind::STRUCT:
             case TypeKind::ENUM:
             case TypeKind::CLASS:
+            case TypeKind::INTERFACE:
                 return name == other.name;
             case TypeKind::FUNCTION:
                 if (paramTypes.size() != other.paramTypes.size() || isVariadic != other.isVariadic)
@@ -229,6 +240,12 @@ inline TypePtr array(TypePtr elem, uint64_t sz) {
     t->kind = TypeKind::ARRAY;
     t->elementType = std::move(elem);
     t->arraySize = sz;
+    return t;
+}
+inline TypePtr slice(TypePtr elem) {
+    auto t = std::make_shared<Type>();
+    t->kind = TypeKind::SLICE;
+    t->elementType = std::move(elem);
     return t;
 }
 } // namespace types

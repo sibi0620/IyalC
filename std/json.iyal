@@ -1,0 +1,334 @@
+// Iyal Standard Library: Pure Iyal JSON Parser & DOM (std/json.iyal)
+
+seku sorgal { SorgalValar, sorgal_samam }
+
+veliyil "C" seyal malloc(bytes : ualavu) : *ezhuthu;
+veliyil "C" seyal realloc(ptr : *ezhuthu, bytes : ualavu) : *ezhuthu;
+veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
+
+vagai JsonVagai pattiyal {
+    J_VERUMAI,
+    J_BOOL,
+    J_EN,
+    J_SORGAL,
+    J_PATTIYAL,
+    J_PORUL
+}
+
+vagai JsonMadhippu vaguppu {
+    pothu:
+        kind : JsonVagai;
+        bval : boolium;
+        ival : en;
+        nval : thasam;
+        sval : sorgal;
+        items : **JsonMadhippu;
+        item_count : en;
+        item_cap : en;
+        keys : *sorgal;
+        vals : **JsonMadhippu;
+        obj_count : en;
+        obj_cap : en;
+
+        uruvakku() {
+            suya.kind = JsonVagai.J_VERUMAI;
+            suya.bval = illai;
+            suya.ival = 0;
+            suya.nval = 0.0;
+            suya.sval = "";
+            suya.items = verumai;
+            suya.item_count = 0;
+            suya.item_cap = 0;
+            suya.keys = verumai;
+            suya.vals = verumai;
+            suya.obj_count = 0;
+            suya.obj_cap = 0;
+        }
+
+        seyal vagai_kandu() : JsonVagai { thiruppu suya.kind; }
+        seyal bool_peru() : boolium { thiruppu suya.bval; }
+        seyal int_peru() : en { thiruppu suya.ival; }
+        seyal en_peru() : thasam { thiruppu suya.nval; }
+        seyal sorgal_peru() : sorgal { thiruppu suya.sval; }
+
+        seyal alavu_kandu() : en {
+            @(suya.kind == JsonVagai.J_PATTIYAL) enil { thiruppu suya.item_count; }
+            @(suya.kind == JsonVagai.J_PORUL) enil { thiruppu suya.obj_count; }
+            thiruppu 0;
+        }
+
+        seyal push_item(child : *JsonMadhippu) : inmai {
+            @(suya.item_count == suya.item_cap) enil {
+                edu maari new_cap : en = 8;
+                @(suya.item_cap > 0) enil { new_cap = suya.item_cap * 2; }
+                suya.items = realloc(suya.items aaga *ezhuthu, (new_cap aaga ualavu) * alavu_of(*JsonMadhippu)) aaga **JsonMadhippu;
+                suya.item_cap = new_cap;
+            }
+            suya.items[suya.item_count] = child;
+            suya.item_count += 1;
+        }
+
+        seyal put_entry(key : sorgal, val : *JsonMadhippu) : inmai {
+            edu maari i : en = 0;
+            @(i < suya.obj_count) varai {
+                @(sorgal_samam(suya.keys[i], key)) enil {
+                    suya.vals[i] = val;
+                    thiruppu;
+                }
+                i += 1;
+            }
+            @(suya.obj_count == suya.obj_cap) enil {
+                edu maari new_cap : en = 8;
+                @(suya.obj_cap > 0) enil { new_cap = suya.obj_cap * 2; }
+                suya.keys = realloc(suya.keys aaga *ezhuthu, (new_cap aaga ualavu) * alavu_of(sorgal)) aaga *sorgal;
+                suya.vals = realloc(suya.vals aaga *ezhuthu, (new_cap aaga ualavu) * alavu_of(*JsonMadhippu)) aaga **JsonMadhippu;
+                suya.obj_cap = new_cap;
+            }
+            suya.keys[suya.obj_count] = key;
+            suya.vals[suya.obj_count] = val;
+            suya.obj_count += 1;
+        }
+
+        seyal uru_peru(idx : en) : *JsonMadhippu {
+            @(suya.kind != JsonVagai.J_PATTIYAL || idx < 0 || idx >= suya.item_count) enil {
+                thiruppu verumai;
+            }
+            thiruppu suya.items[idx];
+        }
+
+        seyal ulladha(key : sorgal) : boolium {
+            @(suya.kind != JsonVagai.J_PORUL) enil { thiruppu illai; }
+            edu maari i : en = 0;
+            @(i < suya.obj_count) varai {
+                @(sorgal_samam(suya.keys[i], key)) enil { thiruppu aam; }
+                i += 1;
+            }
+            thiruppu illai;
+        }
+
+        seyal saavi_peru(key : sorgal) : *JsonMadhippu {
+            @(suya.kind != JsonVagai.J_PORUL) enil { thiruppu verumai; }
+            edu maari i : en = 0;
+            @(i < suya.obj_count) varai {
+                @(sorgal_samam(suya.keys[i], key)) enil { thiruppu suya.vals[i]; }
+                i += 1;
+            }
+            thiruppu verumai;
+        }
+}
+
+seyal json_alloc_node() : *JsonMadhippu {
+    edu p : *JsonMadhippu = malloc(alavu_of(JsonMadhippu)) aaga *JsonMadhippu;
+    p.kind = JsonVagai.J_VERUMAI;
+    p.bval = illai;
+    p.ival = 0;
+    p.nval = 0.0;
+    p.sval = "";
+    p.items = verumai;
+    p.item_count = 0;
+    p.item_cap = 0;
+    p.keys = verumai;
+    p.vals = verumai;
+    p.obj_count = 0;
+    p.obj_cap = 0;
+    thiruppu p;
+}
+
+vagai JsonParser vaguppu {
+    thani:
+        src : sorgal;
+        pos : ualavu;
+
+        seyal eof() : boolium {
+            thiruppu suya.pos >= suya.src.alavu;
+        }
+
+        seyal peek() : ezhuthu {
+            @(suya.eof()) enil { thiruppu '\0'; }
+            thiruppu suya.src[suya.pos];
+        }
+
+        seyal adv() : ezhuthu {
+            edu ch : ezhuthu = suya.peek();
+            @(!suya.eof()) enil { suya.pos += 1; }
+            thiruppu ch;
+        }
+
+        seyal skip_ws() : inmai {
+            @(!suya.eof()) varai {
+                edu c : ezhuthu = suya.peek();
+                @(c == ' ' || c == '\t' || c == '\n' || c == '\r') enil {
+                    suya.pos += 1;
+                } illayanil {
+                    niruthu;
+                }
+            }
+        }
+
+        seyal parse_string() : sorgal {
+            suya.adv(); // consume '"'
+            edu maari sb := SorgalValar();
+            @(!suya.eof() && suya.peek() != '"') varai {
+                edu c : ezhuthu = suya.adv();
+                @(c == '\\' && !suya.eof()) enil {
+                    edu esc : ezhuthu = suya.adv();
+                    @(esc == 'n') enil { sb.serkkavum_ezhuthu('\n'); }
+                    ^(esc == 't') allathu enil { sb.serkkavum_ezhuthu('\t'); }
+                    ^(esc == 'r') allathu enil { sb.serkkavum_ezhuthu('\r'); }
+                    illayanil { sb.serkkavum_ezhuthu(esc); }
+                } illayanil {
+                    sb.serkkavum_ezhuthu(c);
+                }
+            }
+            @(suya.peek() == '"') enil { suya.adv(); }
+            thiruppu sb.sorgal_aakku();
+        }
+
+        seyal parse_number() : *JsonMadhippu {
+            edu node : *JsonMadhippu = json_alloc_node();
+            node.kind = JsonVagai.J_EN;
+            edu maari neg : boolium = illai;
+            @(suya.peek() == '-') enil {
+                neg = aam;
+                suya.adv();
+            }
+            edu maari ival : en = 0;
+            @(!suya.eof() && suya.peek() >= '0' && suya.peek() <= '9') varai {
+                edu d : en = (suya.adv() aaga en) - 48;
+                ival = ival * 10 + d;
+            }
+            edu maari fval : thasam = ival aaga thasam;
+            @(suya.peek() == '.') enil {
+                suya.adv();
+                edu maari scale : thasam = 0.1;
+                @(!suya.eof() && suya.peek() >= '0' && suya.peek() <= '9') varai {
+                    edu d : en = (suya.adv() aaga en) - 48;
+                    fval += (d aaga thasam) * scale;
+                    scale *= 0.1;
+                }
+            }
+            @(neg) enil {
+                ival = 0 - ival;
+                fval = 0.0 - fval;
+            }
+            node.ival = ival;
+            node.nval = fval;
+            thiruppu node;
+        }
+
+    pothu:
+        uruvakku(s : sorgal) {
+            suya.src = s;
+            suya.pos = 0;
+        }
+
+        seyal parse_value() : *JsonMadhippu {
+            suya.skip_ws();
+            @(suya.eof()) enil { thiruppu verumai; }
+            edu c : ezhuthu = suya.peek();
+
+            @(c == '"') enil {
+                edu node : *JsonMadhippu = json_alloc_node();
+                node.kind = JsonVagai.J_SORGAL;
+                node.sval = suya.parse_string();
+                thiruppu node;
+            }
+            ^(c == '{') allathu enil {
+                suya.adv();
+                edu obj : *JsonMadhippu = json_alloc_node();
+                obj.kind = JsonVagai.J_PORUL;
+                suya.skip_ws();
+                @(suya.peek() == '}') enil {
+                    suya.adv();
+                    thiruppu obj;
+                }
+                @(!suya.eof()) varai {
+                    suya.skip_ws();
+                    @(suya.peek() != '"') enil { niruthu; }
+                    edu k : sorgal = suya.parse_string();
+                    suya.skip_ws();
+                    @(suya.peek() == ':') enil { suya.adv(); }
+                    edu v : *JsonMadhippu = suya.parse_value();
+                    obj.put_entry(k, v);
+                    suya.skip_ws();
+                    @(suya.peek() == ',') enil {
+                        suya.adv();
+                    } illayanil {
+                        @(suya.peek() == '}') enil { suya.adv(); }
+                        niruthu;
+                    }
+                }
+                thiruppu obj;
+            }
+            ^(c == '[') allathu enil {
+                suya.adv();
+                edu arr : *JsonMadhippu = json_alloc_node();
+                arr.kind = JsonVagai.J_PATTIYAL;
+                suya.skip_ws();
+                @(suya.peek() == ']') enil {
+                    suya.adv();
+                    thiruppu arr;
+                }
+                @(!suya.eof()) varai {
+                    edu item : *JsonMadhippu = suya.parse_value();
+                    arr.push_item(item);
+                    suya.skip_ws();
+                    @(suya.peek() == ',') enil {
+                        suya.adv();
+                    } illayanil {
+                        @(suya.peek() == ']') enil { suya.adv(); }
+                        niruthu;
+                    }
+                }
+                thiruppu arr;
+            }
+            ^(c == 't') allathu enil {
+                suya.pos += 4;
+                edu node : *JsonMadhippu = json_alloc_node();
+                node.kind = JsonVagai.J_BOOL;
+                node.bval = aam;
+                thiruppu node;
+            }
+            ^(c == 'f') allathu enil {
+                suya.pos += 5;
+                edu node : *JsonMadhippu = json_alloc_node();
+                node.kind = JsonVagai.J_BOOL;
+                node.bval = illai;
+                thiruppu node;
+            }
+            ^(c == 'n') allathu enil {
+                suya.pos += 4;
+                thiruppu json_alloc_node();
+            }
+            ^((c >= '0' && c <= '9') || c == '-') allathu enil {
+                thiruppu suya.parse_number();
+            }
+            thiruppu verumai;
+        }
+}
+
+seyal json_padi(src : sorgal) : *JsonMadhippu {
+    edu maari p := JsonParser(src);
+    thiruppu p.parse_value();
+}
+
+seyal json_azhikkavum(node : *JsonMadhippu) : inmai {
+    @(node == verumai) enil { thiruppu; }
+    @(node.kind == JsonVagai.J_PATTIYAL) enil {
+        edu maari i : en = 0;
+        @(i < node.item_count) varai {
+            json_azhikkavum(node.items[i]);
+            i += 1;
+        }
+        @(node.items != verumai) enil { free(node.items aaga *ezhuthu); }
+    } ^(node.kind == JsonVagai.J_PORUL) allathu enil {
+        edu maari i : en = 0;
+        @(i < node.obj_count) varai {
+            json_azhikkavum(node.vals[i]);
+            i += 1;
+        }
+        @(node.keys != verumai) enil { free(node.keys aaga *ezhuthu); }
+        @(node.vals != verumai) enil { free(node.vals aaga *ezhuthu); }
+    }
+    free(node aaga *ezhuthu);
+}

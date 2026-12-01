@@ -4,6 +4,7 @@
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <vector>
 
 namespace iyal {
@@ -42,6 +43,12 @@ struct ArrayTypeNode : TypeNode {
         : elementType(std::move(elem)), size(sz) { loc = std::move(l); }
 };
 
+struct SliceTypeNode : TypeNode {
+    std::unique_ptr<TypeNode> elementType;
+    SliceTypeNode(SourceLocation l, std::unique_ptr<TypeNode> elem)
+        : elementType(std::move(elem)) { loc = std::move(l); }
+};
+
 struct FuncTypeNode : TypeNode {
     std::vector<std::unique_ptr<TypeNode>> paramTypes;
     std::unique_ptr<TypeNode> returnType; // nullptr = inmai
@@ -78,6 +85,12 @@ struct CharLitExpr : Expr {
 struct StringLitExpr : Expr {
     std::string value;
     StringLitExpr(SourceLocation l, std::string v) : value(std::move(v)) { loc = std::move(l); }
+};
+
+struct InterpStringExpr : Expr {
+    std::vector<std::string> literals;         // N + 1 literal segments
+    std::vector<std::unique_ptr<Expr>> exprs;  // N interpolated expressions
+    explicit InterpStringExpr(SourceLocation l) { loc = std::move(l); }
 };
 
 struct BoolLitExpr : Expr {
@@ -125,8 +138,10 @@ struct CastExpr : Expr {
 struct CallExpr : Expr {
     std::unique_ptr<Expr> callee;
     std::vector<std::unique_ptr<Expr>> args;
-    CallExpr(SourceLocation l, std::unique_ptr<Expr> c, std::vector<std::unique_ptr<Expr>> a)
-        : callee(std::move(c)), args(std::move(a)) { loc = std::move(l); }
+    std::vector<std::string> argNames;
+    CallExpr(SourceLocation l, std::unique_ptr<Expr> c, std::vector<std::unique_ptr<Expr>> a,
+             std::vector<std::string> names = {})
+        : callee(std::move(c)), args(std::move(a)), argNames(std::move(names)) { loc = std::move(l); }
 };
 
 struct MemberExpr : Expr {
@@ -141,6 +156,14 @@ struct IndexExpr : Expr {
     std::unique_ptr<Expr> index;
     IndexExpr(SourceLocation l, std::unique_ptr<Expr> arr, std::unique_ptr<Expr> idx)
         : array(std::move(arr)), index(std::move(idx)) { loc = std::move(l); }
+};
+
+struct SliceExpr : Expr {
+    std::unique_ptr<Expr> target;
+    std::unique_ptr<Expr> start; // nullable -> 0
+    std::unique_ptr<Expr> end;   // nullable -> target.alavu
+    SliceExpr(SourceLocation l, std::unique_ptr<Expr> t, std::unique_ptr<Expr> s, std::unique_ptr<Expr> e)
+        : target(std::move(t)), start(std::move(s)), end(std::move(e)) { loc = std::move(l); }
 };
 
 struct FieldInit {
@@ -175,6 +198,12 @@ struct MacroCallExpr : Expr {
     std::vector<std::unique_ptr<Expr>> args;
     MacroCallExpr(SourceLocation l, std::string n, std::vector<std::unique_ptr<Expr>> a)
         : name(std::move(n)), args(std::move(a)) { loc = std::move(l); }
+};
+
+struct TryExpr : Expr {
+    std::unique_ptr<Expr> expr;
+    TryExpr(SourceLocation l, std::unique_ptr<Expr> e)
+        : expr(std::move(e)) { loc = std::move(l); }
 };
 
 struct BlockStmt;
@@ -301,6 +330,7 @@ struct Param {
     SourceLocation loc;
     std::string name;
     std::unique_ptr<TypeNode> type;
+    std::unique_ptr<Expr> defaultValue;
 };
 
 struct FieldDecl {
@@ -313,6 +343,7 @@ struct FieldDecl {
 struct FuncDecl : Decl {
     std::string name; // "thodakkam" or identifier
     std::vector<std::string> typeParams;
+    std::unordered_map<std::string, std::vector<std::string>> typeParamBounds;
     std::vector<Param> params;
     std::unique_ptr<TypeNode> returnType; // nullptr means inmai (void)
     std::unique_ptr<BlockStmt> body;
@@ -337,6 +368,7 @@ struct ExternDecl : Decl {
 struct StructDecl : Decl {
     std::string name;
     std::vector<std::string> typeParams;
+    std::unordered_map<std::string, std::vector<std::string>> typeParamBounds;
     std::vector<FieldDecl> fields;
 };
 
@@ -349,14 +381,26 @@ struct EnumVariantDecl {
 struct EnumDecl : Decl {
     std::string name;
     std::vector<std::string> typeParams;
+    std::unordered_map<std::string, std::vector<std::string>> typeParamBounds;
     std::vector<EnumVariantDecl> variants;
 };
 
 struct ClassDecl : Decl {
     std::string name;
     std::vector<std::string> typeParams;
+    std::unordered_map<std::string, std::vector<std::string>> typeParamBounds;
+    std::vector<std::string> interfaces;
     std::vector<FieldDecl> fields;
     std::vector<ConstructorDecl> constructors;
+    std::unique_ptr<BlockStmt> destructor;
+    SourceLocation destructorLoc;
+    std::vector<std::unique_ptr<FuncDecl>> methods;
+};
+
+struct InterfaceDecl : Decl {
+    std::string name;
+    std::vector<std::string> typeParams;
+    std::unordered_map<std::string, std::vector<std::string>> typeParamBounds;
     std::vector<std::unique_ptr<FuncDecl>> methods;
 };
 

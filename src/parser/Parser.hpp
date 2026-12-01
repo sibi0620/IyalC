@@ -45,12 +45,14 @@ private:
     std::unique_ptr<ExternDecl> parseExternDecl();
     std::unique_ptr<FuncDecl> parseFuncDecl(bool isPublic = true);
     std::vector<Param> parseParamList();
-    std::vector<std::string> parseTypeParamList();
+    std::vector<std::string> parseTypeParamList(
+        std::unordered_map<std::string, std::vector<std::string>>* outBounds = nullptr);
     std::vector<std::unique_ptr<TypeNode>> tryParseTypeArgList();
     std::unique_ptr<Stmt> parseTypeDecl();
     std::unique_ptr<StructDecl> parseStructDecl(const std::string& name, const SourceLocation& loc);
     std::unique_ptr<EnumDecl> parseEnumDecl(const std::string& name, const SourceLocation& loc);
     std::unique_ptr<ClassDecl> parseClassDecl(const std::string& name, const SourceLocation& loc);
+    std::unique_ptr<InterfaceDecl> parseInterfaceDecl(const std::string& name, const SourceLocation& loc);
 
     // Types
     std::unique_ptr<TypeNode> parseType();

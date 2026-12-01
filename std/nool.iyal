@@ -1,0 +1,169 @@
+// Iyal Standard Library: Concurrency (std/nool.iyal)
+// Threads ("Nool"), Mutexes ("Thadai"), and Bounded Channels ("Vaaykal<T>").
+
+veliyil "C" seyal malloc(bytes : ualavu) : *ezhuthu;
+veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
+veliyil "C" seyal iyal_thread_spawn_raw(fn_ptr : *ezhuthu, env_ptr : *ezhuthu) : en;
+veliyil "C" seyal iyal_thread_join(handle : en) : en32;
+veliyil "C" seyal iyal_sleep_ms(ms : en) : inmai;
+veliyil "C" seyal iyal_mutex_new() : *ezhuthu;
+veliyil "C" seyal iyal_mutex_lock(m : *ezhuthu) : inmai;
+veliyil "C" seyal iyal_mutex_unlock(m : *ezhuthu) : inmai;
+veliyil "C" seyal iyal_mutex_free(m : *ezhuthu) : inmai;
+veliyil "C" seyal iyal_cond_new() : *ezhuthu;
+veliyil "C" seyal iyal_cond_wait(c : *ezhuthu, m : *ezhuthu) : inmai;
+veliyil "C" seyal iyal_cond_signal(c : *ezhuthu) : inmai;
+veliyil "C" seyal iyal_cond_broadcast(c : *ezhuthu) : inmai;
+veliyil "C" seyal iyal_cond_free(c : *ezhuthu) : inmai;
+
+seyal nool_thoongu(ms : en) : inmai {
+    iyal_sleep_ms(ms);
+}
+
+// OS Thread wrapper with automatic join on destruction
+vagai Nool vaguppu {
+    thani:
+        handle : en;
+        joined : boolium;
+
+    pothu:
+        uruvakku(task : seyal() : inmai) {
+            edu raw : **ezhuthu = (&task) aaga **ezhuthu;
+            suya.handle = iyal_thread_spawn_raw(raw[0], raw[1]);
+            suya.joined = illai;
+        }
+
+        seyal inai() : inmai {
+            @(!suya.joined && suya.handle != 0) enil {
+                iyal_thread_join(suya.handle);
+                suya.joined = aam;
+                suya.handle = 0;
+            }
+        }
+
+        azhi() {
+            suya.inai();
+        }
+}
+
+// Mutual exclusion lock ("Thadai") with RAII cleanup
+vagai Thadai vaguppu {
+    thani:
+        ptr : *ezhuthu;
+
+    pothu:
+        uruvakku() {
+            suya.ptr = iyal_mutex_new();
+        }
+
+        azhi() {
+            @(suya.ptr != verumai) enil {
+                iyal_mutex_free(suya.ptr);
+                suya.ptr = verumai;
+            }
+        }
+
+        seyal poottu() : inmai {
+            @(suya.ptr != verumai) enil {
+                iyal_mutex_lock(suya.ptr);
+            }
+        }
+
+        seyal thira() : inmai {
+            @(suya.ptr != verumai) enil {
+                iyal_mutex_unlock(suya.ptr);
+            }
+        }
+}
+
+// Thread-safe bounded generic channel ("Vaaykal<T>")
+vagai Vaaykal<T> vaguppu {
+    thani:
+        buf : *T;
+        cap : en;
+        head : en;
+        tail : en;
+        count : en;
+        closed : boolium;
+        mu : *ezhuthu;
+        not_empty : *ezhuthu;
+        not_full : *ezhuthu;
+
+    pothu:
+        uruvakku(capacity : en = 16) {
+            edu maari c : en = capacity;
+            @(c <= 0) enil { c = 1; }
+            suya.cap = c;
+            suya.head = 0;
+            suya.tail = 0;
+            suya.count = 0;
+            suya.closed = illai;
+            suya.buf = malloc((c aaga ualavu) * alavu_of(T)) aaga *T;
+            suya.mu = iyal_mutex_new();
+            suya.not_empty = iyal_cond_new();
+            suya.not_full = iyal_cond_new();
+        }
+
+        azhi() {
+            @(suya.buf != verumai) enil {
+                free(suya.buf aaga *ezhuthu);
+                suya.buf = verumai;
+            }
+            @(suya.mu != verumai) enil {
+                iyal_mutex_free(suya.mu);
+                suya.mu = verumai;
+            }
+            @(suya.not_empty != verumai) enil {
+                iyal_cond_free(suya.not_empty);
+                suya.not_empty = verumai;
+            }
+            @(suya.not_full != verumai) enil {
+                iyal_cond_free(suya.not_full);
+                suya.not_full = verumai;
+            }
+        }
+
+        seyal anuppu(val : T) : inmai {
+            iyal_mutex_lock(suya.mu);
+            @(suya.count == suya.cap && !suya.closed) varai {
+                iyal_cond_wait(suya.not_full, suya.mu);
+            }
+            @(!suya.closed) enil {
+                suya.buf[suya.tail] = val;
+                suya.tail = (suya.tail + 1) % suya.cap;
+                suya.count += 1;
+                iyal_cond_signal(suya.not_empty);
+            }
+            iyal_mutex_unlock(suya.mu);
+        }
+
+        seyal peru() : T {
+            iyal_mutex_lock(suya.mu);
+            @(suya.count == 0 && !suya.closed) varai {
+                iyal_cond_wait(suya.not_empty, suya.mu);
+            }
+            edu val : T = suya.buf[suya.head];
+            @(suya.count > 0) enil {
+                suya.head = (suya.head + 1) % suya.cap;
+                suya.count -= 1;
+                iyal_cond_signal(suya.not_full);
+            }
+            iyal_mutex_unlock(suya.mu);
+            thiruppu val;
+        }
+
+        seyal alavu_kandu() : en {
+            iyal_mutex_lock(suya.mu);
+            edu n : en = suya.count;
+            iyal_mutex_unlock(suya.mu);
+            thiruppu n;
+        }
+
+        seyal moodu() : inmai {
+            iyal_mutex_lock(suya.mu);
+            suya.closed = aam;
+            iyal_cond_broadcast(suya.not_empty);
+            iyal_cond_broadcast(suya.not_full);
+            iyal_mutex_unlock(suya.mu);
+        }
+}

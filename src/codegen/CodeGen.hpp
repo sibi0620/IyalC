@@ -3,6 +3,7 @@
 #include "ast/AST.hpp"
 #include "semantics/SemanticAnalyzer.hpp"
 
+#include <llvm/IR/DIBuilder.h>
 #include <llvm/IR/IRBuilder.h>
 #include <llvm/IR/LLVMContext.h>
 #include <llvm/IR/Module.h>
@@ -31,7 +32,7 @@ public:
     CodeGen(const SemanticAnalyzer& sema, const std::string& moduleName = "iyal_module");
     ~CodeGen();
 
-    bool generate(const Program& program);
+    bool generate(const Program& program, bool emitDebugInfo = false, const std::string& sourceFile = "");
 
     // Phase 5: Optimization pipeline
     void optimize(OptLevel level, bool enableIyalPasses = true);
@@ -39,6 +40,7 @@ public:
     std::string emitIRString() const;
     bool emitIRFile(const std::string& path, std::string& errOut) const;
     bool emitObjectFile(const std::string& path, std::string& errOut) const;
+    int runJIT(const std::vector<std::string>& args, std::string& errOut);
 
     llvm::Module* module() { return module_.get(); }
     const std::vector<std::string>& errors() const { return errors_; }
@@ -54,6 +56,12 @@ private:
     struct LoopTarget {
         llvm::BasicBlock* continueBB = nullptr;
         llvm::BasicBlock* breakBB = nullptr;
+    };
+
+    struct CleanupItem {
+        const Stmt* deferStmt = nullptr;
+        llvm::Value* objPtr = nullptr;
+        llvm::Function* dtorFn = nullptr;
     };
 
     const SemanticAnalyzer& sema_;
@@ -74,24 +82,53 @@ private:
     llvm::PointerType* ptrTy_ = nullptr;
 
     std::vector<std::unordered_map<std::string, VarSlot>> namedValues_;
-    std::vector<std::vector<const Stmt*>> deferScopes_;
+    std::vector<std::vector<CleanupItem>> deferScopes_;
     std::unordered_map<std::string, VarSlot> globalValues_;
     std::unordered_map<std::string, llvm::StructType*> structTypes_;
     std::unordered_map<std::string, TypePtr> iyalTypes_;
     std::unordered_set<std::string> externFuncs_;
     llvm::StructType* sorgalStructType_ = nullptr;
+    llvm::StructType* sliceStructType_ = nullptr;
+    llvm::StructType* closureStructType_ = nullptr;
+    std::unordered_map<std::string, llvm::Function*> fnThunkCache_;
     std::vector<LoopTarget> loopStack_;
     std::vector<std::string> errors_;
     TypePtr currentClass_;
+    TypePtr currentReturnType_;
     size_t lambdaCounter_ = 0;
+
+    std::unique_ptr<llvm::DIBuilder> diBuilder_;
+    llvm::DICompileUnit* diCU_ = nullptr;
+    llvm::DIFile* diFile_ = nullptr;
+    llvm::DIScope* currentDIScope_ = nullptr;
+
+    llvm::DISubprogram* attachDebugFunction(llvm::Function* fn, const std::string& name, uint32_t line);
+    void setDebugLocation(const SourceLocation& loc);
 
     llvm::StructType* getSorgalType();
     llvm::Value* packSorgal(llvm::Value* ptrVal, llvm::Value* lenVal);
+    llvm::Function* getMallocFn();
+    llvm::Function* getSnprintfFn();
+    llvm::Value* emitSorgalConcat(llvm::Value* lhs, llvm::Value* rhs);
+    std::pair<llvm::Value*, llvm::Value*> formatExprToSorgalParts(const Expr* e);
+    llvm::StructType* getSliceType();
+    llvm::Value* packSlice(llvm::Value* ptrVal, llvm::Value* lenVal);
+    llvm::StructType* getClosureType();
+    llvm::Value* packClosure(llvm::Value* fnPtr, llvm::Value* envPtr);
+    llvm::Function* getOrCreateFnThunk(llvm::Function* rawFn);
+    llvm::Value* emitClosureCall(llvm::Value* closureVal, const TypePtr& fnType,
+                                 const std::vector<const Expr*>& argExprs);
+    std::vector<const Expr*> getEffectiveCallArgs(const CallExpr* call) const;
+    void appendCallArgs(std::vector<llvm::Value*>& args, const CallExpr* call,
+                        llvm::FunctionType* fnTy, size_t paramOffset, bool isExt = false);
+    llvm::Value* coerceValue(llvm::Value* val, const TypePtr& srcTy, llvm::Type* dstLLVM, const Expr* srcExpr = nullptr);
+    void emitBoundsCheck(llvm::Value* idxVal, llvm::Value* lenVal);
+    void emitSliceBoundsCheck(llvm::Value* startVal, llvm::Value* endVal, llvm::Value* totalLenVal, bool checkUpper);
 
     void pushScope();
     void popScope(bool emitDefers = true);
-    void emitScopeDefers(const std::vector<const Stmt*>& defers);
-    void emitAllDefers();
+    void emitScopeDefers(const std::vector<CleanupItem>& defers, llvm::Value* skipObjPtr = nullptr);
+    void emitAllDefers(llvm::Value* skipObjPtr = nullptr);
     VarSlot* lookupVar(const std::string& name);
     llvm::AllocaInst* createEntryAlloca(llvm::Function* fn, llvm::Type* ty, const std::string& name);
 
@@ -105,6 +142,7 @@ private:
     void genFunc(const FuncDecl* fn, const std::string& mangledName, const TypePtr& ownerClass = nullptr);
     void genClass(const ClassDecl* cls);
     void genConstructor(const ClassDecl* cls, const ConstructorDecl& ctor, size_t index);
+    void genDestructor(const ClassDecl* cls);
 
     void genBlock(const BlockStmt* block, bool createScope = true);
     void genStmt(const Stmt* stmt);

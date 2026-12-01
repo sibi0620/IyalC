@@ -232,7 +232,7 @@ std::unique_ptr<ExternDecl> Parser::parseExternDecl() {
                 const Token& pName = expect(TokenKind::IDENT, "Expected parameter name");
                 expect(TokenKind::COLON, "Expected ':' after parameter name");
                 auto pTy = parseType();
-                decl->params.push_back(Param{pName.loc, pName.lexeme, std::move(pTy)});
+                decl->params.push_back(Param{pName.loc, pName.lexeme, std::move(pTy), nullptr});
             } while (match(TokenKind::COMMA));
         }
     }
@@ -258,7 +258,8 @@ std::unique_ptr<FuncDecl> Parser::parseFuncDecl(bool isPublic) {
         throw ParsePanic();
     }
 
-    std::vector<std::string> typeParams = parseTypeParamList();
+    std::unordered_map<std::string, std::vector<std::string>> typeParamBounds;
+    std::vector<std::string> typeParams = parseTypeParamList(&typeParamBounds);
 
     expect(TokenKind::LPAREN, "Expected '(' after function name");
     std::vector<Param> params;
@@ -277,6 +278,7 @@ std::unique_ptr<FuncDecl> Parser::parseFuncDecl(bool isPublic) {
     fn->loc = loc;
     fn->name = std::move(name);
     fn->typeParams = std::move(typeParams);
+    fn->typeParamBounds = std::move(typeParamBounds);
     fn->params = std::move(params);
     fn->returnType = std::move(retType);
     fn->body = std::move(body);
@@ -284,12 +286,21 @@ std::unique_ptr<FuncDecl> Parser::parseFuncDecl(bool isPublic) {
     return fn;
 }
 
-std::vector<std::string> Parser::parseTypeParamList() {
+std::vector<std::string> Parser::parseTypeParamList(
+    std::unordered_map<std::string, std::vector<std::string>>* outBounds) {
     std::vector<std::string> tps;
     if (!match(TokenKind::LT)) return tps;
     do {
         const Token& tp = expect(TokenKind::IDENT, "Expected generic type parameter name");
         tps.push_back(tp.lexeme);
+        if (match(TokenKind::COLON)) {
+            std::vector<std::string> bounds;
+            do {
+                const Token& bTok = expect(TokenKind::IDENT, "Expected interface constraint name");
+                bounds.push_back(bTok.lexeme);
+            } while (match(TokenKind::PLUS));
+            if (outBounds) (*outBounds)[tp.lexeme] = std::move(bounds);
+        }
     } while (match(TokenKind::COMMA));
     expect(TokenKind::GT, "Expected '>' after generic type parameters");
     return tps;
@@ -306,7 +317,7 @@ std::vector<std::unique_ptr<TypeNode>> Parser::tryParseTypeArgList() {
             args.push_back(parseType());
         } while (match(TokenKind::COMMA));
         expect(TokenKind::GT, "Expected '>'");
-        if (!check(TokenKind::LPAREN) && !check(TokenKind::LBRACE)) {
+        if (!check(TokenKind::LPAREN) && !check(TokenKind::LBRACE) && !check(TokenKind::DOT)) {
             pos_ = savedPos;
             errors_.resize(savedErrs);
             return {};
@@ -325,7 +336,11 @@ std::vector<Param> Parser::parseParamList() {
         const Token& nameTok = expect(TokenKind::IDENT, "Expected parameter name");
         expect(TokenKind::COLON, "Expected ':' after parameter name");
         auto ty = parseType();
-        params.push_back(Param{nameTok.loc, nameTok.lexeme, std::move(ty)});
+        std::unique_ptr<Expr> defVal;
+        if (match(TokenKind::EQ)) {
+            defVal = parseExpr();
+        }
+        params.push_back(Param{nameTok.loc, nameTok.lexeme, std::move(ty), std::move(defVal)});
     } while (match(TokenKind::COMMA));
     return params;
 }
@@ -334,22 +349,32 @@ std::unique_ptr<Stmt> Parser::parseTypeDecl() {
     SourceLocation loc = peek().loc;
     expect(TokenKind::KW_VAGAI, "Expected 'vagai'");
     const Token& nameTok = expect(TokenKind::IDENT, "Expected type name after 'vagai'");
-    std::vector<std::string> typeParams = parseTypeParamList();
+    std::unordered_map<std::string, std::vector<std::string>> typeParamBounds;
+    std::vector<std::string> typeParams = parseTypeParamList(&typeParamBounds);
 
     if (check(TokenKind::KW_KATTAMAIPPU)) {
         auto st = parseStructDecl(nameTok.lexeme, loc);
         st->typeParams = std::move(typeParams);
+        st->typeParamBounds = std::move(typeParamBounds);
         return st;
     }
     if (check(TokenKind::KW_PATTIYAL)) {
         auto en = parseEnumDecl(nameTok.lexeme, loc);
         en->typeParams = std::move(typeParams);
+        en->typeParamBounds = std::move(typeParamBounds);
         return en;
     }
     if (check(TokenKind::KW_VAGUPPU)) {
         auto cls = parseClassDecl(nameTok.lexeme, loc);
         cls->typeParams = std::move(typeParams);
+        cls->typeParamBounds = std::move(typeParamBounds);
         return cls;
+    }
+    if (check(TokenKind::KW_OPPU)) {
+        auto iface = parseInterfaceDecl(nameTok.lexeme, loc);
+        iface->typeParams = std::move(typeParams);
+        iface->typeParamBounds = std::move(typeParamBounds);
+        return iface;
     }
     if (match(TokenKind::EQ)) {
         auto target = parseType();
@@ -403,12 +428,53 @@ std::unique_ptr<EnumDecl> Parser::parseEnumDecl(const std::string& name, const S
     return en;
 }
 
+std::unique_ptr<InterfaceDecl> Parser::parseInterfaceDecl(const std::string& name, const SourceLocation& loc) {
+    expect(TokenKind::KW_OPPU, "Expected 'oppu'");
+    expect(TokenKind::LBRACE, "Expected '{' after 'oppu'");
+    auto iface = std::make_unique<InterfaceDecl>();
+    iface->loc = loc;
+    iface->name = name;
+    while (!check(TokenKind::RBRACE) && !isAtEnd()) {
+        SourceLocation mLoc = peek().loc;
+        expect(TokenKind::KW_SEYAL, "Expected 'seyal' method signature inside 'oppu'");
+        const Token& mName = expect(TokenKind::IDENT, "Expected method name after 'seyal'");
+        expect(TokenKind::LPAREN, "Expected '(' after method name");
+        std::vector<Param> params;
+        if (!check(TokenKind::RPAREN)) {
+            params = parseParamList();
+        }
+        expect(TokenKind::RPAREN, "Expected ')' after method parameters");
+        std::unique_ptr<TypeNode> retType;
+        if (match(TokenKind::COLON)) {
+            retType = parseType();
+        }
+        expect(TokenKind::SEMICOLON, "Expected ';' after interface method signature");
+        auto fn = std::make_unique<FuncDecl>();
+        fn->loc = mLoc;
+        fn->name = mName.lexeme;
+        fn->params = std::move(params);
+        fn->returnType = std::move(retType);
+        fn->isPublic = true;
+        iface->methods.push_back(std::move(fn));
+    }
+    expect(TokenKind::RBRACE, "Expected '}' at end of 'oppu'");
+    return iface;
+}
+
 std::unique_ptr<ClassDecl> Parser::parseClassDecl(const std::string& name, const SourceLocation& loc) {
     expect(TokenKind::KW_VAGUPPU, "Expected 'vaguppu'");
+    std::vector<std::string> interfaces;
+    if (match(TokenKind::COLON)) {
+        do {
+            const Token& ifTok = expect(TokenKind::IDENT, "Expected interface name after ':'");
+            interfaces.push_back(ifTok.lexeme);
+        } while (match(TokenKind::COMMA));
+    }
     expect(TokenKind::LBRACE, "Expected '{' after 'vaguppu'");
     auto cls = std::make_unique<ClassDecl>();
     cls->loc = loc;
     cls->name = name;
+    cls->interfaces = std::move(interfaces);
 
     bool currentPublic = true;
     while (!check(TokenKind::RBRACE) && !isAtEnd()) {
@@ -436,6 +502,15 @@ std::unique_ptr<ClassDecl> Parser::parseClassDecl(const std::string& name, const
                 ConstructorDecl{ctorLoc, std::move(params), std::move(body), currentPublic});
             continue;
         }
+        if (check(TokenKind::KW_AZHI)) {
+            SourceLocation dtorLoc = peek().loc;
+            advance();
+            expect(TokenKind::LPAREN, "Expected '(' after 'azhi'");
+            expect(TokenKind::RPAREN, "Destructor 'azhi()' takes no parameters");
+            cls->destructorLoc = dtorLoc;
+            cls->destructor = parseBlock();
+            continue;
+        }
         if (check(TokenKind::KW_SEYAL)) {
             cls->methods.push_back(parseFuncDecl(currentPublic));
             continue;
@@ -458,10 +533,13 @@ std::unique_ptr<TypeNode> Parser::parseType() {
     }
     if (match(TokenKind::LBRACKET)) {
         auto elem = parseType();
-        expect(TokenKind::SEMICOLON, "Expected ';' in array type '[T; N]'");
-        const Token& sizeTok = expect(TokenKind::INT_LIT, "Expected array size integer");
-        expect(TokenKind::RBRACKET, "Expected ']' at end of array type");
-        return std::make_unique<ArrayTypeNode>(loc, std::move(elem), sizeTok.intVal);
+        if (match(TokenKind::SEMICOLON)) {
+            const Token& sizeTok = expect(TokenKind::INT_LIT, "Expected array size integer");
+            expect(TokenKind::RBRACKET, "Expected ']' at end of array type");
+            return std::make_unique<ArrayTypeNode>(loc, std::move(elem), sizeTok.intVal);
+        }
+        expect(TokenKind::RBRACKET, "Expected ']' or '; N]' in array/slice type");
+        return std::make_unique<SliceTypeNode>(loc, std::move(elem));
     }
     if (match(TokenKind::KW_SEYAL)) {
         expect(TokenKind::LPAREN, "Expected '(' after 'seyal' in function type");
@@ -919,13 +997,23 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
         if (match(TokenKind::LPAREN)) {
             SourceLocation loc = previous().loc;
             std::vector<std::unique_ptr<Expr>> args;
+            std::vector<std::string> argNames;
+            bool hasAnyNamed = false;
             if (!check(TokenKind::RPAREN)) {
                 do {
+                    std::string argName;
+                    if (check(TokenKind::IDENT) && peek(1).kind == TokenKind::COLON) {
+                        argName = advance().lexeme;
+                        advance(); // ':'
+                        hasAnyNamed = true;
+                    }
+                    argNames.push_back(std::move(argName));
                     args.push_back(parseExpr());
                 } while (match(TokenKind::COMMA));
             }
             expect(TokenKind::RPAREN, "Expected ')' after argument list");
-            expr = std::make_unique<CallExpr>(loc, std::move(expr), std::move(args));
+            if (!hasAnyNamed) argNames.clear();
+            expr = std::make_unique<CallExpr>(loc, std::move(expr), std::move(args), std::move(argNames));
         } else if (match(TokenKind::DOT)) {
             SourceLocation loc = previous().loc;
             std::string memName;
@@ -938,9 +1026,24 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
             expr = std::make_unique<MemberExpr>(loc, std::move(expr), std::move(memName));
         } else if (match(TokenKind::LBRACKET)) {
             SourceLocation loc = previous().loc;
-            auto idx = parseExpr();
-            expect(TokenKind::RBRACKET, "Expected ']' after index");
-            expr = std::make_unique<IndexExpr>(loc, std::move(expr), std::move(idx));
+            std::unique_ptr<Expr> startExpr;
+            if (!check(TokenKind::DOT_DOT)) {
+                startExpr = parseExpr();
+            }
+            if (match(TokenKind::DOT_DOT)) {
+                std::unique_ptr<Expr> endExpr;
+                if (!check(TokenKind::RBRACKET)) {
+                    endExpr = parseExpr();
+                }
+                expect(TokenKind::RBRACKET, "Expected ']' after slice range");
+                expr = std::make_unique<SliceExpr>(loc, std::move(expr), std::move(startExpr), std::move(endExpr));
+            } else {
+                expect(TokenKind::RBRACKET, "Expected ']' after index");
+                expr = std::make_unique<IndexExpr>(loc, std::move(expr), std::move(startExpr));
+            }
+        } else if (match(TokenKind::QUESTION)) {
+            SourceLocation loc = previous().loc;
+            expr = std::make_unique<TryExpr>(loc, std::move(expr));
         } else {
             break;
         }
@@ -961,6 +1064,22 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
     }
     if (match(TokenKind::STRING_LIT)) {
         return std::make_unique<StringLitExpr>(tok.loc, tok.strVal);
+    }
+    if (match(TokenKind::INTERP_START)) {
+        auto node = std::make_unique<InterpStringExpr>(tok.loc);
+        node->literals.push_back(tok.strVal);
+        do {
+            node->exprs.push_back(parseExpr());
+            if (match(TokenKind::INTERP_MID)) {
+                node->literals.push_back(previous().strVal);
+            } else {
+                const Token& endTok = expect(TokenKind::INTERP_END,
+                                             "Expected '}' and closing string in interpolated string");
+                node->literals.push_back(endTok.strVal);
+                break;
+            }
+        } while (!isAtEnd());
+        return node;
     }
     if (match(TokenKind::KW_AAM)) {
         return std::make_unique<BoolLitExpr>(tok.loc, true);

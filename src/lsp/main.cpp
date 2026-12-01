@@ -1,0 +1,450 @@
+#include "diagnostics/DiagnosticEngine.hpp"
+#include "lexer/Lexer.hpp"
+#include "parser/Parser.hpp"
+#include "semantics/ModuleLoader.hpp"
+#include "semantics/SemanticAnalyzer.hpp"
+
+#include <cctype>
+#include <cstdlib>
+#include <filesystem>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <unordered_map>
+#include <vector>
+
+#ifdef _WIN32
+#include <fcntl.h>
+#include <io.h>
+#endif
+
+namespace fs = std::filesystem;
+
+namespace {
+
+// Minimal JSON DOM for LSP JSON-RPC messages
+struct JsonVal {
+    enum Kind { J_NULL, J_BOOL, J_NUM, J_STR, J_ARR, J_OBJ } kind = J_NULL;
+    bool b = false;
+    double n = 0;
+    std::string s;
+    std::vector<JsonVal> arr;
+    std::unordered_map<std::string, JsonVal> obj;
+
+    const JsonVal* get(const std::string& k) const {
+        if (kind != J_OBJ) return nullptr;
+        auto it = obj.find(k);
+        return it != obj.end() ? &it->second : nullptr;
+    }
+    std::string getStr(const std::string& k, const std::string& def = "") const {
+        const JsonVal* v = get(k);
+        return (v && v->kind == J_STR) ? v->s : def;
+    }
+    int getInt(const std::string& k, int def = 0) const {
+        const JsonVal* v = get(k);
+        return (v && v->kind == J_NUM) ? static_cast<int>(v->n) : def;
+    }
+};
+
+struct JsonParser {
+    const std::string& src;
+    size_t pos = 0;
+
+    void skipWs() {
+        while (pos < src.size() && std::isspace(static_cast<unsigned char>(src[pos]))) ++pos;
+    }
+    std::string parseStr() {
+        ++pos; // '"'
+        std::string out;
+        while (pos < src.size() && src[pos] != '"') {
+            char c = src[pos++];
+            if (c == '\\' && pos < src.size()) {
+                char e = src[pos++];
+                switch (e) {
+                    case 'n': out.push_back('\n'); break;
+                    case 'r': out.push_back('\r'); break;
+                    case 't': out.push_back('\t'); break;
+                    case '"': out.push_back('"'); break;
+                    case '\\': out.push_back('\\'); break;
+                    case '/': out.push_back('/'); break;
+                    default: out.push_back(e); break;
+                }
+            } else {
+                out.push_back(c);
+            }
+        }
+        if (pos < src.size() && src[pos] == '"') ++pos;
+        return out;
+    }
+    JsonVal parse() {
+        skipWs();
+        if (pos >= src.size()) return {};
+        char c = src[pos];
+        if (c == '"') {
+            JsonVal v;
+            v.kind = JsonVal::J_STR;
+            v.s = parseStr();
+            return v;
+        }
+        if (c == '{') {
+            ++pos;
+            JsonVal v;
+            v.kind = JsonVal::J_OBJ;
+            skipWs();
+            if (pos < src.size() && src[pos] == '}') { ++pos; return v; }
+            while (pos < src.size()) {
+                skipWs();
+                if (pos >= src.size() || src[pos] != '"') break;
+                std::string key = parseStr();
+                skipWs();
+                if (pos < src.size() && src[pos] == ':') ++pos;
+                v.obj[std::move(key)] = parse();
+                skipWs();
+                if (pos < src.size() && src[pos] == ',') { ++pos; continue; }
+                if (pos < src.size() && src[pos] == '}') { ++pos; break; }
+                break;
+            }
+            return v;
+        }
+        if (c == '[') {
+            ++pos;
+            JsonVal v;
+            v.kind = JsonVal::J_ARR;
+            skipWs();
+            if (pos < src.size() && src[pos] == ']') { ++pos; return v; }
+            while (pos < src.size()) {
+                v.arr.push_back(parse());
+                skipWs();
+                if (pos < src.size() && src[pos] == ',') { ++pos; continue; }
+                if (pos < src.size() && src[pos] == ']') { ++pos; break; }
+                break;
+            }
+            return v;
+        }
+        if (c == 't') { pos += 4; JsonVal v; v.kind = JsonVal::J_BOOL; v.b = true; return v; }
+        if (c == 'f') { pos += 5; JsonVal v; v.kind = JsonVal::J_BOOL; v.b = false; return v; }
+        if (c == 'n') { pos += 4; return {}; }
+        size_t start = pos;
+        if (src[pos] == '-') ++pos;
+        while (pos < src.size() && (std::isdigit(static_cast<unsigned char>(src[pos])) ||
+                                    src[pos] == '.' || src[pos] == 'e' || src[pos] == 'E' ||
+                                    src[pos] == '+' || src[pos] == '-')) {
+            ++pos;
+        }
+        JsonVal v;
+        v.kind = JsonVal::J_NUM;
+        v.n = std::strtod(src.substr(start, pos - start).c_str(), nullptr);
+        return v;
+    }
+};
+
+std::string jsonEscape(const std::string& s) {
+    std::string out;
+    out.reserve(s.size() + 8);
+    for (char c : s) {
+        switch (c) {
+            case '"': out += "\\\""; break;
+            case '\\': out += "\\\\"; break;
+            case '\n': out += "\\n"; break;
+            case '\r': out += "\\r"; break;
+            case '\t': out += "\\t"; break;
+            default: out.push_back(c); break;
+        }
+    }
+    return out;
+}
+
+void sendLspMessage(const std::string& json) {
+    std::cout << "Content-Length: " << json.size() << "\r\n\r\n" << json << std::flush;
+}
+
+bool readLspMessage(std::string& outBody) {
+    std::string line;
+    size_t contentLength = 0;
+    while (std::getline(std::cin, line)) {
+        if (!line.empty() && line.back() == '\r') line.pop_back();
+        if (line.empty()) break;
+        const std::string hdr = "Content-Length:";
+        if (line.rfind(hdr, 0) == 0) {
+            contentLength = static_cast<size_t>(std::strtoull(line.c_str() + hdr.size(), nullptr, 10));
+        }
+    }
+    if (!std::cin || contentLength == 0) return false;
+    outBody.resize(contentLength);
+    std::cin.read(&outBody[0], static_cast<std::streamsize>(contentLength));
+    return static_cast<size_t>(std::cin.gcount()) == contentLength;
+}
+
+std::string uriToPath(const std::string& uri) {
+    std::string p = uri;
+    if (p.rfind("file:///", 0) == 0) {
+#ifdef _WIN32
+        p = p.substr(8);
+#else
+        p = p.substr(7);
+#endif
+    } else if (p.rfind("file://", 0) == 0) {
+        p = p.substr(7);
+    }
+    return p;
+}
+
+std::string pathToUri(const std::string& path) {
+    std::string norm = fs::path(path).generic_string();
+#ifdef _WIN32
+    if (norm.size() >= 2 && norm[1] == ':') return "file:///" + norm;
+#endif
+    return "file://" + norm;
+}
+
+std::string wordAtPosition(const std::string& text, int line0, int char0) {
+    int curLine = 0;
+    size_t idx = 0;
+    while (idx < text.size() && curLine < line0) {
+        if (text[idx] == '\n') ++curLine;
+        ++idx;
+    }
+    size_t lineStart = idx;
+    size_t target = lineStart + static_cast<size_t>(char0);
+    if (target >= text.size()) target = text.empty() ? 0 : text.size() - 1;
+    auto isIdent = [](char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+    };
+    if (text.empty() || !isIdent(text[target])) {
+        if (target > lineStart && isIdent(text[target - 1])) --target;
+        else return "";
+    }
+    size_t s = target;
+    while (s > lineStart && isIdent(text[s - 1])) --s;
+    size_t e = target;
+    while (e < text.size() && isIdent(text[e])) ++e;
+    return text.substr(s, e - s);
+}
+
+struct DocState {
+    std::string text;
+    std::string path;
+    std::unordered_map<std::string, iyal::Symbol> symbols;
+};
+
+struct DiagItem {
+    uint32_t line = 1;
+    uint32_t col = 1;
+    size_t len = 1;
+    std::string msg;
+};
+
+void analyzeAndPublish(const std::string& uri, const std::string& text,
+                       std::unordered_map<std::string, DocState>& docs) {
+    std::string filePath = uriToPath(uri);
+    DocState state;
+    state.text = text;
+    state.path = filePath;
+
+    std::vector<DiagItem> diags;
+    iyal::Lexer lex(text, filePath);
+    auto tokens = lex.tokenizeAll();
+    for (const auto& e : lex.errors()) {
+        diags.push_back({e.loc.line, e.loc.column, e.loc.length, e.message});
+    }
+
+    iyal::Parser parser(std::move(tokens));
+    auto prog = parser.parseProgram();
+    for (const auto& e : parser.errors()) {
+        diags.push_back({e.loc.line, e.loc.column, e.loc.length, e.message});
+    }
+
+    if (diags.empty()) {
+        iyal::ModuleLoader loader({fs::current_path().string()});
+        if (!loader.resolveImports(*prog, filePath)) {
+            for (const auto& e : loader.errors()) {
+                diags.push_back({e.loc.line, e.loc.column, e.loc.length, e.message});
+            }
+        }
+    }
+
+    iyal::SemanticAnalyzer sema;
+    if (diags.empty()) {
+        sema.analyze(*prog);
+        state.symbols = sema.allDeclaredSymbols();
+        for (const auto& e : sema.errors()) {
+            if (e.loc.filename == filePath || e.loc.filename == "<input>") {
+                diags.push_back({e.loc.line, e.loc.column, e.loc.length, e.message});
+            }
+        }
+    }
+    docs[uri] = std::move(state);
+
+    std::ostringstream oss;
+    oss << "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\""
+        << jsonEscape(uri) << "\",\"diagnostics\":[";
+    for (size_t i = 0; i < diags.size(); ++i) {
+        if (i > 0) oss << ",";
+        uint32_t l0 = diags[i].line > 0 ? diags[i].line - 1 : 0;
+        uint32_t c0 = diags[i].col > 0 ? diags[i].col - 1 : 0;
+        size_t c1 = c0 + (diags[i].len > 0 ? diags[i].len : 1);
+        oss << "{\"range\":{\"start\":{\"line\":" << l0 << ",\"character\":" << c0
+            << "},\"end\":{\"line\":" << l0 << ",\"character\":" << c1
+            << "}},\"severity\":1,\"source\":\"iyalc\",\"message\":\""
+            << jsonEscape(diags[i].msg) << "\"}";
+    }
+    oss << "]}}";
+    sendLspMessage(oss.str());
+}
+
+const std::unordered_map<std::string, std::string>& keywordDocs() {
+    static const std::unordered_map<std::string, std::string> docs = {
+        {"seyal", "Function declaration (`seyal name(params) : retType { ... }`)"},
+        {"thodakkam", "Program entry point (`seyal thodakkam() : en`)"},
+        {"vagai", "User-defined type (`kattamaippu` struct, `pattiyal` enum, `vaguppu` class, `oppu` interface)"},
+        {"vaguppu", "Class with `pothu:`/`thani:`, `uruvakku()`, `azhi()` destructor, and methods"},
+        {"oppu", "Interface / trait contract (`vagai Name oppu { seyal ...; }`)"},
+        {"pattiyal", "Enum or tagged union (`vagai Mudivu<T, E> pattiyal { Ok(T), Err(E) }`)"},
+        {"edu", "Variable declaration (`edu x := 10;` or `edu maari x : en = 0;`)"},
+        {"thiruppu", "Return statement"},
+        {"mudivil", "Scope-exit deferred statement"},
+        {"azhi", "Automatic RAII destructor method inside a `vaguppu`"},
+        {"sorgal", "Modern length-tracked UTF-8 string `{ data, alavu }`"}
+    };
+    return docs;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    for (int i = 1; i < argc; ++i) {
+        std::string a = argv[i];
+        if (a == "--version" || a == "-v") {
+            std::cout << "iyal-lsp 0.7.0\n";
+            return 0;
+        }
+    }
+
+#ifdef _WIN32
+    _setmode(_fileno(stdin), _O_BINARY);
+    _setmode(_fileno(stdout), _O_BINARY);
+#endif
+
+    std::unordered_map<std::string, DocState> docs;
+    bool shutdownRequested = false;
+
+    std::string body;
+    while (readLspMessage(body)) {
+        JsonParser jp{body};
+        JsonVal msg = jp.parse();
+        std::string method = msg.getStr("method");
+        const JsonVal* idVal = msg.get("id");
+        std::string idJson;
+        if (idVal) {
+            if (idVal->kind == JsonVal::J_NUM) idJson = std::to_string(static_cast<long long>(idVal->n));
+            else if (idVal->kind == JsonVal::J_STR) idJson = "\"" + jsonEscape(idVal->s) + "\"";
+        }
+
+        if (method == "initialize") {
+            std::string resp = "{\"jsonrpc\":\"2.0\",\"id\":" + idJson +
+                               ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,"
+                               "\"hoverProvider\":true,\"definitionProvider\":true,"
+                               "\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]}},"
+                               "\"serverInfo\":{\"name\":\"iyal-lsp\",\"version\":\"0.7.0\"}}}";
+            sendLspMessage(resp);
+        } else if (method == "textDocument/didOpen") {
+            if (const JsonVal* params = msg.get("params")) {
+                if (const JsonVal* td = params->get("textDocument")) {
+                    analyzeAndPublish(td->getStr("uri"), td->getStr("text"), docs);
+                }
+            }
+        } else if (method == "textDocument/didChange") {
+            if (const JsonVal* params = msg.get("params")) {
+                const JsonVal* td = params->get("textDocument");
+                const JsonVal* changes = params->get("contentChanges");
+                if (td && changes && changes->kind == JsonVal::J_ARR && !changes->arr.empty()) {
+                    analyzeAndPublish(td->getStr("uri"), changes->arr.back().getStr("text"), docs);
+                }
+            }
+        } else if (method == "textDocument/hover" && !idJson.empty()) {
+            std::string content;
+            if (const JsonVal* params = msg.get("params")) {
+                const JsonVal* td = params->get("textDocument");
+                const JsonVal* pos = params->get("position");
+                if (td && pos) {
+                    auto it = docs.find(td->getStr("uri"));
+                    if (it != docs.end()) {
+                        std::string word = wordAtPosition(
+                            it->second.text, pos->getInt("line"), pos->getInt("character"));
+                        if (auto symIt = it->second.symbols.find(word); symIt != it->second.symbols.end()) {
+                            content = "```iyal\n" + symIt->second.name + " : " +
+                                      (symIt->second.type ? symIt->second.type->toString() : "?") + "\n```";
+                        } else if (auto kwIt = keywordDocs().find(word); kwIt != keywordDocs().end()) {
+                            content = kwIt->second;
+                        }
+                    }
+                }
+            }
+            if (content.empty()) {
+                sendLspMessage("{\"jsonrpc\":\"2.0\",\"id\":" + idJson + ",\"result\":null}");
+            } else {
+                sendLspMessage("{\"jsonrpc\":\"2.0\",\"id\":" + idJson +
+                               ",\"result\":{\"contents\":{\"kind\":\"markdown\",\"value\":\"" +
+                               jsonEscape(content) + "\"}}}");
+            }
+        } else if (method == "textDocument/definition" && !idJson.empty()) {
+            std::string locJson = "null";
+            if (const JsonVal* params = msg.get("params")) {
+                const JsonVal* td = params->get("textDocument");
+                const JsonVal* pos = params->get("position");
+                if (td && pos) {
+                    auto it = docs.find(td->getStr("uri"));
+                    if (it != docs.end()) {
+                        std::string word = wordAtPosition(
+                            it->second.text, pos->getInt("line"), pos->getInt("character"));
+                        auto symIt = it->second.symbols.find(word);
+                        if (symIt != it->second.symbols.end() && symIt->second.loc.line > 0) {
+                            const auto& loc = symIt->second.loc;
+                            uint32_t l0 = loc.line - 1;
+                            uint32_t c0 = loc.column > 0 ? loc.column - 1 : 0;
+                            std::string targetUri = (loc.filename == "<input>" || loc.filename.empty())
+                                                        ? td->getStr("uri")
+                                                        : pathToUri(loc.filename);
+                            locJson = "{\"uri\":\"" + jsonEscape(targetUri) +
+                                      "\",\"range\":{\"start\":{\"line\":" + std::to_string(l0) +
+                                      ",\"character\":" + std::to_string(c0) +
+                                      "},\"end\":{\"line\":" + std::to_string(l0) +
+                                      ",\"character\":" + std::to_string(c0 + word.size()) + "}}}";
+                        }
+                    }
+                }
+            }
+            sendLspMessage("{\"jsonrpc\":\"2.0\",\"id\":" + idJson + ",\"result\":" + locJson + "}");
+        } else if (method == "textDocument/completion" && !idJson.empty()) {
+            std::ostringstream oss;
+            oss << "{\"jsonrpc\":\"2.0\",\"id\":" << idJson << ",\"result\":[";
+            bool first = true;
+            for (const auto& kw : keywordDocs()) {
+                if (!first) oss << ",";
+                first = false;
+                oss << "{\"label\":\"" << jsonEscape(kw.first) << "\",\"kind\":14}";
+            }
+            if (const JsonVal* params = msg.get("params")) {
+                if (const JsonVal* td = params->get("textDocument")) {
+                    auto it = docs.find(td->getStr("uri"));
+                    if (it != docs.end()) {
+                        for (const auto& sym : it->second.symbols) {
+                            if (!first) oss << ",";
+                            first = false;
+                            int kind = sym.second.isType ? 7 : 6;
+                            oss << "{\"label\":\"" << jsonEscape(sym.first) << "\",\"kind\":" << kind << "}";
+                        }
+                    }
+                }
+            }
+            oss << "]}";
+            sendLspMessage(oss.str());
+        } else if (method == "shutdown" && !idJson.empty()) {
+            shutdownRequested = true;
+            sendLspMessage("{\"jsonrpc\":\"2.0\",\"id\":" + idJson + ",\"result\":null}");
+        } else if (method == "exit") {
+            return shutdownRequested ? 0 : 1;
+        }
+    }
+    return 0;
+}

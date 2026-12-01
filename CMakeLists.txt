@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(IyalC VERSION 0.6.0 LANGUAGES C CXX)
+project(IyalC VERSION 0.7.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -76,12 +76,12 @@ if(IYAL_ENABLE_LLVM)
     separate_arguments(LLVM_DEFINITIONS_LIST NATIVE_COMMAND ${LLVM_DEFINITIONS})
     target_compile_definitions(iyal_codegen PUBLIC ${LLVM_DEFINITIONS_LIST})
     if(TARGET LLVM OR LLVM_LINK_LLVM_DYLIB)
-        target_link_libraries(iyal_codegen PUBLIC iyal_semantics LLVM)
+        target_link_libraries(iyal_codegen PUBLIC iyal_semantics iyal_rt LLVM)
     else()
         llvm_map_components_to_libnames(IYAL_LLVM_CORE_LIBS
-            core support irreader target passes native
+            core support irreader target passes native orcjit
         )
-        target_link_libraries(iyal_codegen PUBLIC iyal_semantics ${IYAL_LLVM_CORE_LIBS})
+        target_link_libraries(iyal_codegen PUBLIC iyal_semantics iyal_rt ${IYAL_LLVM_CORE_LIBS})
     endif()
 
     add_executable(test_phase4 tests/test_phase4.cpp)
@@ -108,6 +108,10 @@ target_link_libraries(iyal_diagnostics PUBLIC iyal_lexer)
 add_executable(test_phase7 tests/test_phase7.cpp)
 target_link_libraries(test_phase7 PRIVATE iyal_diagnostics iyal_semantics)
 add_test(NAME Phase7_Diagnostics COMMAND test_phase7)
+
+# Language Server (iyal-lsp)
+add_executable(iyal-lsp src/lsp/main.cpp)
+target_link_libraries(iyal-lsp PRIVATE iyal_semantics iyal_diagnostics)
 
 # Phase 8: Driver & FFI
 if(IYAL_ENABLE_LLVM)
@@ -154,6 +158,14 @@ if(IYAL_ENABLE_LLVM)
     add_test(
         NAME V06_StdLibsAndCompilerPerf
         COMMAND test_v06_stdlib_perf
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+
+    add_executable(test_v07_milestone1 tests/test_v07_milestone1.cpp)
+    target_link_libraries(test_v07_milestone1 PRIVATE iyal_codegen)
+    add_test(
+        NAME V07_AllMilestones
+        COMMAND test_v07_milestone1
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
 endif()

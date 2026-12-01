@@ -50,6 +50,13 @@ vagai Adukku<T> vaguppu {
         }
 
         seyal azhikkavum() : inmai {
-            free(suya.data aaga *ezhuthu);
+            @(suya.data != verumai) enil {
+                free(suya.data aaga *ezhuthu);
+                suya.data = verumai aaga *T;
+            }
+        }
+
+        azhi() {
+            suya.azhikkavum();
         }
 }

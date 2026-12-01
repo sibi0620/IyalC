@@ -23,6 +23,9 @@ enum class TokenKind {
     FLOAT_LIT,
     CHAR_LIT,
     STRING_LIT,
+    INTERP_START,
+    INTERP_MID,
+    INTERP_END,
 
     // Keywords (Exact Tanglish Mappings)
     KW_SEYAL,       // fn
@@ -86,6 +89,8 @@ enum class TokenKind {
     KW_AGA,         // "as" in import alias
     KW_MUDIVIL,     // defer ("at the end")
     KW_ALAVU_OF,    // sizeof
+    KW_AZHI,        // destructor ("destroy")
+    KW_OPPU,        // interface/trait ("contract")
 
     // Punctuation & Delimiters
     LPAREN,         // (
@@ -99,10 +104,12 @@ enum class TokenKind {
     SEMICOLON,      // ;
     COMMA,          // ,
     DOT,            // .
+    DOT_DOT,        // ..
     ELLIPSIS,       // ...
     AT,             // @
     CARET,          // ^
     DOLLAR,         // $
+    QUESTION,       // ?
 
     // Operators
     EQ,             // =

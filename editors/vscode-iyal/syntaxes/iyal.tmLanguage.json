@@ -109,7 +109,7 @@
         },
         {
           "name": "keyword.declaration.iyal",
-          "match": "\\b(seyal|edu|maradha|maari|vagai|pattiyal|kattamaippu|vaguppu|uruvakku)\\b"
+          "match": "\\b(seyal|edu|maradha|maari|vagai|pattiyal|kattamaippu|vaguppu|oppu|uruvakku|azhi)\\b"
         },
         {
           "name": "keyword.other.import.iyal",

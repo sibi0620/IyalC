@@ -20,6 +20,7 @@ public:
 
     const std::vector<ModuleError>& errors() const { return errors_; }
     bool hasErrors() const { return !errors_.empty(); }
+    const std::unordered_set<std::string>& loadedFiles() const { return loadedFiles_; }
 
 private:
     std::vector<std::string> searchDirs_;

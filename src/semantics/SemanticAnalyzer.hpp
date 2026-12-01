@@ -34,20 +34,40 @@ public:
     TypePtr getVarType(const VarDeclStmt* v) const;
     TypePtr lookupType(const std::string& name) const;
     TypePtr lookupValueType(const std::string& name) const;
+    TypePtr lookupTypeNode(const TypeNode* node) const;
     TypePtr resolveTypeNodePublic(const TypeNode* node) { return resolveTypeNode(node); }
     const std::vector<std::unique_ptr<Stmt>>& instantiatedDecls() const { return instantiatedDecls_; }
     std::string getResolvedGenericName(const Expr* e) const;
+    TypePtr getTryReturnType(const Expr* e) const;
+
+    struct CapturedVar {
+        std::string name;
+        TypePtr type;
+    };
+    const std::vector<CapturedVar>& getLambdaCaptures(const LambdaExpr* lam) const;
+    const std::vector<const Expr*>& getResolvedCallArgs(const CallExpr* call) const;
+    const std::unordered_map<std::string, Symbol>& allDeclaredSymbols() const { return allDeclaredSymbols_; }
 
 private:
+    struct LambdaCaptureCtx {
+        const LambdaExpr* lam = nullptr;
+        size_t scopeDepth = 0;
+    };
     std::vector<std::unordered_map<std::string, Symbol>> scopes_;
     std::vector<SemanticError> errors_;
 
     std::unordered_map<const Expr*, TypePtr> exprTypes_;
     std::unordered_map<const VarDeclStmt*, TypePtr> varTypes_;
     std::unordered_map<const Expr*, std::string> resolvedGenericNames_;
+    std::unordered_map<const Expr*, TypePtr> tryReturnTypes_;
+    std::unordered_map<const LambdaExpr*, std::vector<CapturedVar>> lambdaCaptures_;
+    std::unordered_map<const CallExpr*, std::vector<const Expr*>> resolvedCallArgs_;
+    std::unordered_map<std::string, Symbol> allDeclaredSymbols_;
+    std::vector<LambdaCaptureCtx> lambdaCaptureStack_;
 
     // Generic templates & monomorphized instances
     std::unordered_map<std::string, const StructDecl*> genericStructs_;
+    std::unordered_map<std::string, const EnumDecl*> genericEnums_;
     std::unordered_map<std::string, const ClassDecl*> genericClasses_;
     std::unordered_map<std::string, const FuncDecl*> genericFuncs_;
     std::unordered_map<std::string, TypePtr> instantiatedTypes_;
@@ -70,6 +90,8 @@ private:
     void popScope();
     bool declareSymbol(const Symbol& sym);
     const Symbol* lookupSymbol(const std::string& name) const;
+    const Symbol* lookupSymbolWithDepth(const std::string& name, size_t* outDepth) const;
+    void recordCaptureIfNeeded(const std::string& name, const TypePtr& type, size_t symDepth);
 
     void error(const SourceLocation& loc, const std::string& msg, const std::string& hint = "");
 
@@ -95,6 +117,11 @@ private:
     TypePtr checkExpr(const Expr* expr);
     bool isLValueMutable(const Expr* expr, std::string& reasonOut) const;
     bool isAssignable(const TypePtr& target, const TypePtr& value) const;
+    void resolveCallArguments(const CallExpr* call, const TypePtr& fnTy, bool isCtor = false);
+    void checkTypeConstraints(const std::vector<std::string>& typeParams,
+                              const std::unordered_map<std::string, std::vector<std::string>>& bounds,
+                              const std::vector<TypePtr>& resolvedArgs,
+                              const SourceLocation& loc);
 };
 
 } // namespace iyal

@@ -3,9 +3,18 @@
 // Use `c_sorgal!(s)` to obtain a null-terminated `*ezhuthu` C-string,
 // and `sorgal!(c_ptr)` to wrap a `*ezhuthu` C-string as a modern `sorgal`.
 
+veliyil "C" seyal malloc(bytes : ualavu) : *ezhuthu;
+veliyil "C" seyal realloc(ptr : *ezhuthu, bytes : ualavu) : *ezhuthu;
+veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
+
 // O(1) length of a modern `sorgal` ("sorgal_alavu")
 seyal sorgal_alavu(s : sorgal) : ualavu {
     thiruppu s.alavu;
+}
+
+// Concatenates two `sorgal` values ("sorgal_ser")
+seyal sorgal_ser(a : sorgal, b : sorgal) : sorgal {
+    thiruppu a + b;
 }
 
 // Compares two modern `sorgal` values for equality ("sorgal_samam")
@@ -33,4 +42,121 @@ seyal sorgal_kandu(s : sorgal, ch : ezhuthu) : en {
         i += 1;
     }
     thiruppu -1;
+}
+
+// Dynamic RAII string builder ("SorgalValar")
+vagai SorgalValar vaguppu {
+    thani:
+        buf : *ezhuthu;
+        len : ualavu;
+        cap : ualavu;
+
+        seyal ensure(needed : ualavu) : inmai {
+            @(needed <= suya.cap) enil { thiruppu; }
+            edu maari new_cap : ualavu = suya.cap * 2;
+            @(new_cap == 0) enil { new_cap = 32; }
+            @(new_cap < needed) varai { new_cap *= 2; }
+            edu nb : *ezhuthu = realloc(suya.buf, new_cap);
+            @(nb != verumai) enil {
+                suya.buf = nb;
+                suya.cap = new_cap;
+            }
+        }
+
+    pothu:
+        uruvakku() {
+            suya.cap = 32;
+            suya.len = 0;
+            suya.buf = malloc(32);
+            @(suya.buf != verumai) enil {
+                suya.buf[0] = '\0';
+            }
+        }
+
+        azhi() {
+            @(suya.buf != verumai) enil {
+                free(suya.buf);
+                suya.buf = verumai;
+                suya.len = 0;
+                suya.cap = 0;
+            }
+        }
+
+        seyal serkkavum(s : sorgal) : inmai {
+            suya.ensure(suya.len + s.alavu + 1);
+            @(suya.buf == verumai) enil { thiruppu; }
+            edu maari i : ualavu = 0;
+            @(i < s.alavu) varai {
+                suya.buf[suya.len + i] = s[i];
+                i += 1;
+            }
+            suya.len += s.alavu;
+            suya.buf[suya.len] = '\0';
+        }
+
+        seyal serkkavum_ezhuthu(c : ezhuthu) : inmai {
+            suya.ensure(suya.len + 2);
+            @(suya.buf == verumai) enil { thiruppu; }
+            suya.buf[suya.len] = c;
+            suya.len += 1;
+            suya.buf[suya.len] = '\0';
+        }
+
+        seyal serkkavum_en(val : en) : inmai {
+            @(val == 0) enil {
+                suya.serkkavum_ezhuthu('0');
+                thiruppu;
+            }
+            edu maari n : uen = 0;
+            @(val < 0) enil {
+                suya.serkkavum_ezhuthu('-');
+                n = (0 - val) aaga uen;
+            } illayanil {
+                n = val aaga uen;
+            }
+            edu maari rev : [ezhuthu; 24] = [
+                '\0', '\0', '\0', '\0', '\0', '\0', '\0', '\0',
+                '\0', '\0', '\0', '\0', '\0', '\0', '\0', '\0',
+                '\0', '\0', '\0', '\0', '\0', '\0', '\0', '\0'
+            ];
+            edu maari count : en = 0;
+            @(n > 0) varai {
+                edu d : uen = n % 10;
+                rev[count] = (48 + (d aaga en)) aaga ezhuthu;
+                count += 1;
+                n = n / 10;
+            }
+            edu maari idx : en = count - 1;
+            @(idx >= 0) varai {
+                suya.serkkavum_ezhuthu(rev[idx]);
+                idx -= 1;
+            }
+        }
+
+        seyal serkkavum_bool(b : boolium) : inmai {
+            @(b) enil { suya.serkkavum("aam"); }
+            illayanil { suya.serkkavum("illai"); }
+        }
+
+        seyal alavu_kandu() : ualavu {
+            thiruppu suya.len;
+        }
+
+        seyal azhikkavum() : inmai {
+            suya.len = 0;
+            @(suya.buf != verumai) enil {
+                suya.buf[0] = '\0';
+            }
+        }
+
+        seyal sorgal_aakku() : sorgal {
+            edu out : *ezhuthu = malloc(suya.len + 1);
+            edu maari i : ualavu = 0;
+            @(i < suya.len) varai {
+                out[i] = suya.buf[i];
+                i += 1;
+            }
+            out[suya.len] = '\0';
+            thiruppu sorgal!(out);
+        }
 }

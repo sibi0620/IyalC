@@ -33,6 +33,9 @@ public:
         if (auto* arr = dynamic_cast<const ArrayTypeNode*>(n)) {
             return std::make_unique<ArrayTypeNode>(arr->loc, cloneType(arr->elementType.get()), arr->size);
         }
+        if (auto* sl = dynamic_cast<const SliceTypeNode*>(n)) {
+            return std::make_unique<SliceTypeNode>(sl->loc, cloneType(sl->elementType.get()));
+        }
         if (auto* fn = dynamic_cast<const FuncTypeNode*>(n)) {
             std::vector<std::unique_ptr<TypeNode>> pts;
             for (const auto& pt : fn->paramTypes) pts.push_back(cloneType(pt.get()));
@@ -47,6 +50,12 @@ public:
         if (auto* f = dynamic_cast<const FloatLitExpr*>(e)) return std::make_unique<FloatLitExpr>(f->loc, f->value);
         if (auto* c = dynamic_cast<const CharLitExpr*>(e)) return std::make_unique<CharLitExpr>(c->loc, c->value);
         if (auto* s = dynamic_cast<const StringLitExpr*>(e)) return std::make_unique<StringLitExpr>(s->loc, s->value);
+        if (auto* is = dynamic_cast<const InterpStringExpr*>(e)) {
+            auto c = std::make_unique<InterpStringExpr>(is->loc);
+            c->literals = is->literals;
+            for (const auto& ex : is->exprs) c->exprs.push_back(cloneExpr(ex.get()));
+            return c;
+        }
         if (auto* b = dynamic_cast<const BoolLitExpr*>(e)) return std::make_unique<BoolLitExpr>(b->loc, b->value);
         if (auto* nl = dynamic_cast<const NullLitExpr*>(e)) return std::make_unique<NullLitExpr>(nl->loc);
         if (auto* th = dynamic_cast<const ThisExpr*>(e)) return std::make_unique<ThisExpr>(th->loc);
@@ -67,13 +76,18 @@ public:
         if (auto* call = dynamic_cast<const CallExpr*>(e)) {
             std::vector<std::unique_ptr<Expr>> args;
             for (const auto& a : call->args) args.push_back(cloneExpr(a.get()));
-            return std::make_unique<CallExpr>(call->loc, cloneExpr(call->callee.get()), std::move(args));
+            return std::make_unique<CallExpr>(call->loc, cloneExpr(call->callee.get()),
+                                              std::move(args), call->argNames);
         }
         if (auto* mem = dynamic_cast<const MemberExpr*>(e)) {
             return std::make_unique<MemberExpr>(mem->loc, cloneExpr(mem->object.get()), mem->member);
         }
         if (auto* idx = dynamic_cast<const IndexExpr*>(e)) {
             return std::make_unique<IndexExpr>(idx->loc, cloneExpr(idx->array.get()), cloneExpr(idx->index.get()));
+        }
+        if (auto* se = dynamic_cast<const SliceExpr*>(e)) {
+            return std::make_unique<SliceExpr>(se->loc, cloneExpr(se->target.get()),
+                                               cloneExpr(se->start.get()), cloneExpr(se->end.get()));
         }
         if (auto* sl = dynamic_cast<const StructLitExpr*>(e)) {
             std::vector<FieldInit> fields;
@@ -96,6 +110,9 @@ public:
             std::vector<std::unique_ptr<Expr>> args;
             for (const auto& a : mc->args) args.push_back(cloneExpr(a.get()));
             return std::make_unique<MacroCallExpr>(mc->loc, mc->name, std::move(args));
+        }
+        if (auto* te = dynamic_cast<const TryExpr*>(e)) {
+            return std::make_unique<TryExpr>(te->loc, cloneExpr(te->expr.get()));
         }
         if (auto* lam = dynamic_cast<const LambdaExpr*>(e)) {
             auto c = std::make_unique<LambdaExpr>();
@@ -211,7 +228,7 @@ public:
         n->name = newName;
         n->isPublic = fn->isPublic;
         for (const auto& p : fn->params) {
-            n->params.push_back({p.loc, p.name, cloneType(p.type.get())});
+            n->params.push_back({p.loc, p.name, cloneType(p.type.get()), cloneExpr(p.defaultValue.get())});
         }
         n->returnType = cloneType(fn->returnType.get());
         n->body = cloneBlock(fn->body.get());
@@ -228,10 +245,21 @@ public:
         return n;
     }
 
+    std::unique_ptr<EnumDecl> cloneEnum(const EnumDecl* en, const std::string& newName) const {
+        auto n = std::make_unique<EnumDecl>();
+        n->loc = en->loc;
+        n->name = newName;
+        for (const auto& v : en->variants) {
+            n->variants.push_back(EnumVariantDecl{v.loc, v.name, cloneType(v.payloadType.get())});
+        }
+        return n;
+    }
+
     std::unique_ptr<ClassDecl> cloneClass(const ClassDecl* cls, const std::string& newName) const {
         auto n = std::make_unique<ClassDecl>();
         n->loc = cls->loc;
         n->name = newName;
+        n->interfaces = cls->interfaces;
         for (const auto& f : cls->fields) {
             n->fields.push_back({f.loc, f.name, cloneType(f.type.get()), f.isPublic});
         }
@@ -240,10 +268,14 @@ public:
             nc.loc = ctor.loc;
             nc.isPublic = ctor.isPublic;
             for (const auto& p : ctor.params) {
-                nc.params.push_back({p.loc, p.name, cloneType(p.type.get())});
+                nc.params.push_back({p.loc, p.name, cloneType(p.type.get()), cloneExpr(p.defaultValue.get())});
             }
             nc.body = cloneBlock(ctor.body.get());
             n->constructors.push_back(std::move(nc));
+        }
+        if (cls->destructor) {
+            n->destructorLoc = cls->destructorLoc;
+            n->destructor = cloneBlock(cls->destructor.get());
         }
         for (const auto& m : cls->methods) {
             n->methods.push_back(cloneFunc(m.get(), m->name));
