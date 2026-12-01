@@ -2,13 +2,14 @@
 
 #include <cctype>
 #include <cstdlib>
+#include <string_view>
 #include <unordered_map>
 
 namespace iyal {
 
 namespace {
-const std::unordered_map<std::string, TokenKind>& keywordMap() {
-    static const std::unordered_map<std::string, TokenKind> kMap = {
+const std::unordered_map<std::string_view, TokenKind>& keywordMap() {
+    static const std::unordered_map<std::string_view, TokenKind> kMap = {
         {"seyal", TokenKind::KW_SEYAL},
         {"thodakkam", TokenKind::KW_THODAKKAM},
         {"en", TokenKind::KW_EN},
@@ -387,7 +388,10 @@ Token Lexer::lexChar(size_t startOffset, uint32_t startLine, uint32_t startCol) 
 Token Lexer::nextToken() {
     skipWhitespaceAndComments();
     if (isAtEnd()) {
-        return Token{TokenKind::END_OF_FILE, "", {filename_, line_, col_, pos_, 0}};
+        Token eof;
+        eof.kind = TokenKind::END_OF_FILE;
+        eof.loc = {filename_, line_, col_, pos_, 0};
+        return eof;
     }
 
     size_t startOff = pos_;
@@ -476,10 +480,11 @@ Token Lexer::nextToken() {
 
 std::vector<Token> Lexer::tokenizeAll() {
     std::vector<Token> tokens;
+    tokens.reserve(source_.size() / 4 + 16);
     while (true) {
         Token tok = nextToken();
-        tokens.push_back(tok);
-        if (tok.kind == TokenKind::END_OF_FILE) break;
+        tokens.push_back(std::move(tok));
+        if (tokens.back().kind == TokenKind::END_OF_FILE) break;
     }
     return tokens;
 }

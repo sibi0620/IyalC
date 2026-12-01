@@ -1,9 +1,63 @@
-// Iyal Standard Library: Integer List Collection (std/pattiyal.iyal)
-// Built on Iyal's vaguppu (class) + veliyil (malloc/free)
+// Iyal Standard Library: Dynamic Arrays & Algorithms (std/pattiyal.iyal)
+// Built on Iyal's vaguppu + generics; minimal heap externs.
 
-veliyil "C" seyal malloc(bytes : ualavu) : *en;
-veliyil "C" seyal free(ptr : *en) : inmai;
+veliyil "C" seyal malloc(bytes : ualavu) : *ezhuthu;
+veliyil "C" seyal realloc(ptr : *ezhuthu, bytes : ualavu) : *ezhuthu;
+veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
 
+// Generic auto-resizing dynamic array: Pattiyal<T>
+vagai Pattiyal<T> vaguppu {
+    thani:
+        data : *T;
+        count : en;
+        cap : en;
+
+    pothu:
+        uruvakku(initial_cap : en) {
+            suya.cap = initial_cap;
+            @(suya.cap <= 0) enil { suya.cap = 4; }
+            suya.count = 0;
+            edu bytes : ualavu = (suya.cap aaga ualavu) * alavu_of(T);
+            suya.data = malloc(bytes) aaga *T;
+        }
+
+        seyal serkkavum(val : T) : inmai {
+            @(suya.count >= suya.cap) enil {
+                suya.cap *= 2;
+                edu bytes : ualavu = (suya.cap aaga ualavu) * alavu_of(T);
+                suya.data = realloc(suya.data aaga *ezhuthu, bytes) aaga *T;
+            }
+            suya.data[suya.count] = val;
+            suya.count += 1;
+        }
+
+        seyal edukkavum(idx : en) : T {
+            thiruppu suya.data[idx];
+        }
+
+        seyal maattru(idx : en, val : T) : inmai {
+            suya.data[idx] = val;
+        }
+
+        seyal neekku_kadaisi() : T {
+            suya.count -= 1;
+            thiruppu suya.data[suya.count];
+        }
+
+        seyal alavu_kandu() : en {
+            thiruppu suya.count;
+        }
+
+        seyal ulloor_ptr() : *T {
+            thiruppu suya.data;
+        }
+
+        seyal azhikkavum() : inmai {
+            free(suya.data aaga *ezhuthu);
+        }
+}
+
+// Legacy non-generic integer list (kept for backwards compatibility)
 vagai EnPattiyal vaguppu {
     thani:
         data : *en;
@@ -13,16 +67,20 @@ vagai EnPattiyal vaguppu {
     pothu:
         uruvakku(initial_cap : en) {
             suya.cap = initial_cap;
+            @(suya.cap <= 0) enil { suya.cap = 4; }
             suya.count = 0;
-            edu bytes : ualavu = (initial_cap * 8) aaga ualavu;
-            suya.data = malloc(bytes);
+            edu bytes : ualavu = (suya.cap aaga ualavu) * alavu_of(en);
+            suya.data = malloc(bytes) aaga *en;
         }
 
         seyal serkkavum(val : en) : inmai {
-            @(suya.count < suya.cap) enil {
-                suya.data[suya.count] = val;
-                suya.count = suya.count + 1;
+            @(suya.count >= suya.cap) enil {
+                suya.cap *= 2;
+                edu bytes : ualavu = (suya.cap aaga ualavu) * alavu_of(en);
+                suya.data = realloc(suya.data aaga *ezhuthu, bytes) aaga *en;
             }
+            suya.data[suya.count] = val;
+            suya.count += 1;
         }
 
         seyal edukkavum(idx : en) : en {
@@ -34,6 +92,52 @@ vagai EnPattiyal vaguppu {
         }
 
         seyal azhikkavum() : inmai {
-            free(suya.data);
+            free(suya.data aaga *ezhuthu);
         }
+}
+
+// Pure-Iyal array algorithms (0 externs)
+seyal en_kandu(arr : *en, len : en, target : en) : en {
+    edu maari i : en = 0;
+    @(i < len) varai {
+        @(arr[i] == target) enil { thiruppu i; }
+        i += 1;
+    }
+    thiruppu -1;
+}
+
+seyal en_thiraippu(arr : *en, len : en) : inmai {
+    edu maari l : en = 0;
+    edu maari r : en = len - 1;
+    @(l < r) varai {
+        edu tmp : en = arr[l];
+        arr[l] = arr[r];
+        arr[r] = tmp;
+        l += 1;
+        r -= 1;
+    }
+}
+
+seyal en_nerpaduthu(arr : *en, len : en) : inmai {
+    edu maari i : en = 1;
+    @(i < len) varai {
+        edu key : en = arr[i];
+        edu maari j : en = i - 1;
+        @(j >= 0 && arr[j] > key) varai {
+            arr[j + 1] = arr[j];
+            j -= 1;
+        }
+        arr[j + 1] = key;
+        i += 1;
+    }
+}
+
+seyal en_koottu(arr : *en, len : en) : en {
+    edu maari total : en = 0;
+    edu maari i : en = 0;
+    @(i < len) varai {
+        total += arr[i];
+        i += 1;
+    }
+    thiruppu total;
 }

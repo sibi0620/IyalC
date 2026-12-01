@@ -3,13 +3,13 @@
 #include <llvm/IR/BasicBlock.h>
 #include <llvm/IR/Function.h>
 #include <llvm/IR/Instructions.h>
+#include <llvm/IR/Module.h>
 #include <llvm/IR/PassManager.h>
 
 namespace iyal {
 
 /// Iyal-specific LLVM Function Pass:
-/// Eliminates empty `varai.sei` post-loop blocks (when the `sei { }` block is empty,
-/// redirecting `varai.cond`'s false edge directly to `varai.after`).
+/// Cleans up trivial empty `varai.sei` / unreachable forwarding blocks cleanly.
 class IyalEmptySeiEliminationPass : public llvm::PassInfoMixin<IyalEmptySeiEliminationPass> {
 public:
     llvm::PreservedAnalyses run(llvm::Function& F, llvm::FunctionAnalysisManager& /*FAM*/) {
@@ -18,15 +18,12 @@ public:
 
         for (llvm::BasicBlock& BB : F) {
             if (!BB.getName().starts_with("varai.sei")) continue;
-            // Empty sei block has only a single unconditional branch
-            if (BB.size() == 1) {
-                if (auto* br = llvm::dyn_cast<llvm::BranchInst>(BB.getTerminator())) {
-                    if (br->isUnconditional()) {
-                        llvm::BasicBlock* target = br->getSuccessor(0);
-                        BB.replaceAllUsesWith(target);
-                        toErase.push_back(&BB);
-                        changed = true;
-                    }
+            if (BB.size() == 1 && BB.hasTerminator()) {
+                if (auto* br = llvm::dyn_cast<llvm::UncondBrInst>(BB.getTerminator())) {
+                    llvm::BasicBlock* target = br->getSuccessor(0);
+                    BB.replaceAllUsesWith(target);
+                    toErase.push_back(&BB);
+                    changed = true;
                 }
             }
         }
@@ -35,6 +32,32 @@ public:
             BB->eraseFromParent();
         }
 
+        return changed ? llvm::PreservedAnalyses::none() : llvm::PreservedAnalyses::all();
+    }
+};
+
+/// Iyal-specific LLVM Module Pass:
+/// Marks Iyal-defined functions `nounwind` and adds `inlinehint` to small helpers
+/// so LLVM's default pipeline inlines stdlib/OOP wrappers aggressively.
+class IyalPerformanceHintPass : public llvm::PassInfoMixin<IyalPerformanceHintPass> {
+public:
+    llvm::PreservedAnalyses run(llvm::Module& M, llvm::ModuleAnalysisManager& /*MAM*/) {
+        bool changed = false;
+        for (llvm::Function& F : M) {
+            if (F.isDeclaration()) continue;
+            if (!F.doesNotThrow()) {
+                F.setDoesNotThrow();
+                changed = true;
+            }
+            if (F.getName() != "main" && F.getName() != "__iyal_thodakkam" &&
+                !F.hasFnAttribute(llvm::Attribute::NoInline) &&
+                F.getInstructionCount() <= 32) {
+                if (!F.hasFnAttribute(llvm::Attribute::InlineHint)) {
+                    F.addFnAttr(llvm::Attribute::InlineHint);
+                    changed = true;
+                }
+            }
+        }
         return changed ? llvm::PreservedAnalyses::none() : llvm::PreservedAnalyses::all();
     }
 };

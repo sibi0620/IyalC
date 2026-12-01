@@ -173,7 +173,17 @@ int main(int argc, char** argv) {
         return 1;
     }
 
-    std::string linkCmd = "clang \"" + tmpObj + "\" -o \"" + exeOut + "\"";
+    std::string linkCmd = "clang \"" + tmpObj + "\"";
+    fs::path rtPath = fs::path(inputPath).parent_path() / "runtime" / "iyal_rt.c";
+    if (!fs::exists(rtPath)) rtPath = fs::path(inputPath).parent_path().parent_path() / "runtime" / "iyal_rt.c";
+    if (!fs::exists(rtPath)) rtPath = fs::path("runtime") / "iyal_rt.c";
+    if (fs::exists(rtPath)) {
+        linkCmd += " \"" + rtPath.string() + "\"";
+    }
+    linkCmd += " -o \"" + exeOut + "\"";
+#ifdef _WIN32
+    linkCmd += " -lws2_32";
+#endif
     int rc = std::system(linkCmd.c_str());
     fs::remove(tmpObj);
     if (rc != 0) {

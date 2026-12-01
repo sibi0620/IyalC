@@ -535,6 +535,31 @@ void SemanticAnalyzer::checkVarDecl(const VarDeclStmt* decl) {
 
     bool litOk = (dynamic_cast<const IntLitExpr*>(decl->initializer.get()) && varTy->isInteger()) ||
                  (dynamic_cast<const FloatLitExpr*>(decl->initializer.get()) && varTy->isFloat());
+    if (varTy->kind == TypeKind::ARRAY) {
+        if (auto* al = dynamic_cast<const ArrayLitExpr*>(decl->initializer.get())) {
+            if (al->elements.size() == varTy->arraySize) {
+                bool allLitOk = true;
+                for (const auto& el : al->elements) {
+                    bool elOk = (varTy->elementType->isInteger() && dynamic_cast<const IntLitExpr*>(el.get())) ||
+                                (varTy->elementType->isFloat() && dynamic_cast<const FloatLitExpr*>(el.get())) ||
+                                isAssignable(varTy->elementType, getExprType(el.get()));
+                    if (!elOk) {
+                        allLitOk = false;
+                        break;
+                    }
+                }
+                if (allLitOk) {
+                    for (const auto& el : al->elements) {
+                        if (dynamic_cast<const IntLitExpr*>(el.get()) || dynamic_cast<const FloatLitExpr*>(el.get())) {
+                            exprTypes_[el.get()] = varTy->elementType;
+                        }
+                    }
+                    exprTypes_[al] = varTy;
+                    litOk = true;
+                }
+            }
+        }
+    }
     if (decl->typeAnnotation && !litOk && !isAssignable(varTy, initTy)) {
         error(decl->loc,
               "Cannot initialize '" + decl->name + "' of type '" + varTy->toString() +
@@ -601,6 +626,8 @@ bool SemanticAnalyzer::isLValueMutable(const Expr* expr, std::string& reasonOut)
         return isLValueMutable(mem->object.get(), reasonOut);
     }
     if (auto* idx = dynamic_cast<const IndexExpr*>(expr)) {
+        TypePtr arrTy = getExprType(idx->array.get());
+        if (arrTy && arrTy->kind == TypeKind::POINTER) return true;
         return isLValueMutable(idx->array.get(), reasonOut);
     }
     if (auto* un = dynamic_cast<const UnaryExpr*>(expr)) {

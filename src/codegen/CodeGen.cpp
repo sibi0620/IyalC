@@ -39,7 +39,28 @@ CodeGen::CodeGen(const SemanticAnalyzer& sema, const std::string& moduleName)
       module_(std::make_unique<llvm::Module>(moduleName, *ctx_)),
       builder_(std::make_unique<llvm::IRBuilder<>>(*ctx_)) {
     ensureTargetsInitialized();
-    module_->setTargetTriple(llvm::Triple(llvm::sys::getDefaultTargetTriple()));
+    llvm::Triple triple(llvm::sys::getDefaultTargetTriple());
+    module_->setTargetTriple(triple);
+
+    std::string lookupErr;
+    if (const llvm::Target* target = llvm::TargetRegistry::lookupTarget(triple, lookupErr)) {
+        llvm::TargetOptions opt;
+        targetMachine_.reset(target->createTargetMachine(
+            triple, "generic", "", opt, llvm::Reloc::PIC_));
+        if (targetMachine_) {
+            module_->setDataLayout(targetMachine_->createDataLayout());
+        }
+    }
+
+    voidTy_ = llvm::Type::getVoidTy(*ctx_);
+    i1Ty_ = llvm::Type::getInt1Ty(*ctx_);
+    i8Ty_ = llvm::Type::getInt8Ty(*ctx_);
+    i16Ty_ = llvm::Type::getInt16Ty(*ctx_);
+    i32Ty_ = llvm::Type::getInt32Ty(*ctx_);
+    i64Ty_ = llvm::Type::getInt64Ty(*ctx_);
+    f32Ty_ = llvm::Type::getFloatTy(*ctx_);
+    f64Ty_ = llvm::Type::getDoubleTy(*ctx_);
+    ptrTy_ = llvm::PointerType::get(*ctx_, 0);
 }
 
 CodeGen::~CodeGen() = default;
@@ -105,28 +126,28 @@ llvm::Value* CodeGen::packSorgal(llvm::Value* ptrVal, llvm::Value* lenVal) {
 }
 
 llvm::Type* CodeGen::toLLVMType(const TypePtr& type) {
-    if (!type) return llvm::Type::getVoidTy(*ctx_);
+    if (!type) return voidTy_;
     switch (type->kind) {
         case TypeKind::EN8:
         case TypeKind::UEN8:
         case TypeKind::EZHUTHU:
-            return llvm::Type::getInt8Ty(*ctx_);
+            return i8Ty_;
         case TypeKind::EN16:
         case TypeKind::UEN16:
-            return llvm::Type::getInt16Ty(*ctx_);
+            return i16Ty_;
         case TypeKind::EN32:
         case TypeKind::UEN32:
-            return llvm::Type::getInt32Ty(*ctx_);
+            return i32Ty_;
         case TypeKind::EN:
         case TypeKind::EN64:
         case TypeKind::UEN:
         case TypeKind::UEN64:
         case TypeKind::ALAVU:
         case TypeKind::UALAVU:
-            return llvm::Type::getInt64Ty(*ctx_);
+            return i64Ty_;
         case TypeKind::ENUM: {
             if (!type->isTaggedUnion()) {
-                return llvm::Type::getInt64Ty(*ctx_);
+                return i64Ty_;
             }
             auto it = structTypes_.find(type->name);
             if (it != structTypes_.end()) return it->second;
@@ -136,26 +157,25 @@ llvm::Type* CodeGen::toLLVMType(const TypePtr& type) {
                 if (sz > maxPayload) maxPayload = sz;
             }
             auto* st = llvm::StructType::create(*ctx_, type->name);
-            st->setBody({llvm::Type::getInt64Ty(*ctx_),
-                         llvm::ArrayType::get(llvm::Type::getInt8Ty(*ctx_), maxPayload)});
+            st->setBody({i64Ty_, llvm::ArrayType::get(i8Ty_, maxPayload)});
             structTypes_[type->name] = st;
             return st;
         }
         case TypeKind::THASAM32:
-            return llvm::Type::getFloatTy(*ctx_);
+            return f32Ty_;
         case TypeKind::THASAM:
         case TypeKind::THASAM64:
-            return llvm::Type::getDoubleTy(*ctx_);
+            return f64Ty_;
         case TypeKind::BOOLIUM:
-            return llvm::Type::getInt1Ty(*ctx_);
+            return i1Ty_;
         case TypeKind::INMAI:
-            return llvm::Type::getVoidTy(*ctx_);
+            return voidTy_;
         case TypeKind::SORGAL:
             return getSorgalType();
         case TypeKind::POINTER:
         case TypeKind::FUNCTION:
         case TypeKind::NULL_TYPE:
-            return llvm::PointerType::get(*ctx_, 0);
+            return ptrTy_;
         case TypeKind::ARRAY:
             return llvm::ArrayType::get(toLLVMType(type->elementType), type->arraySize);
         case TypeKind::STRUCT:
@@ -1405,17 +1425,10 @@ bool CodeGen::emitIRFile(const std::string& path, std::string& errOut) const {
 }
 
 bool CodeGen::emitObjectFile(const std::string& path, std::string& errOut) const {
-    std::string lookupErr;
-    const llvm::Target* target = llvm::TargetRegistry::lookupTarget(module_->getTargetTriple(), lookupErr);
-    if (!target) {
-        errOut = "Target lookup failed: " + lookupErr;
+    if (!targetMachine_) {
+        errOut = "TargetMachine not initialized";
         return false;
     }
-
-    llvm::TargetOptions opt;
-    auto* targetMachine = target->createTargetMachine(
-        module_->getTargetTriple(), "generic", "", opt, llvm::Reloc::PIC_);
-    module_->setDataLayout(targetMachine->createDataLayout());
 
     std::error_code ec;
     llvm::raw_fd_ostream dest(path, ec, llvm::sys::fs::OF_None);
@@ -1425,7 +1438,7 @@ bool CodeGen::emitObjectFile(const std::string& path, std::string& errOut) const
     }
 
     llvm::legacy::PassManager pass;
-    if (targetMachine->addPassesToEmitFile(pass, dest, nullptr, llvm::CodeGenFileType::ObjectFile)) {
+    if (targetMachine_->addPassesToEmitFile(pass, dest, nullptr, llvm::CodeGenFileType::ObjectFile)) {
         errOut = "TargetMachine cannot emit object file";
         return false;
     }
@@ -1435,37 +1448,39 @@ bool CodeGen::emitObjectFile(const std::string& path, std::string& errOut) const
 }
 
 void CodeGen::optimize(OptLevel level, bool enableIyalPasses) {
+    if (level == OptLevel::O0 && !enableIyalPasses) {
+        return;
+    }
+
     llvm::LoopAnalysisManager LAM;
     llvm::FunctionAnalysisManager FAM;
     llvm::CGSCCAnalysisManager CGAM;
     llvm::ModuleAnalysisManager MAM;
 
-    llvm::PassBuilder PB;
+    llvm::PassBuilder PB(targetMachine_.get());
     PB.registerModuleAnalyses(MAM);
     PB.registerCGSCCAnalyses(CGAM);
     PB.registerFunctionAnalyses(FAM);
     PB.registerLoopAnalyses(LAM);
     PB.crossRegisterProxies(LAM, FAM, CGAM, MAM);
 
+    llvm::ModulePassManager MPM;
     if (enableIyalPasses) {
-        llvm::ModulePassManager iyalMPM;
-        iyalMPM.addPass(llvm::createModuleToFunctionPassAdaptor(IyalEmptySeiEliminationPass()));
-        iyalMPM.run(*module_, MAM);
+        MPM.addPass(IyalPerformanceHintPass());
+        MPM.addPass(llvm::createModuleToFunctionPassAdaptor(IyalEmptySeiEliminationPass()));
     }
 
-    if (level == OptLevel::O0) {
-        return;
+    if (level != OptLevel::O0) {
+        llvm::OptimizationLevel llvmLvl = llvm::OptimizationLevel::O1;
+        switch (level) {
+            case OptLevel::O0: llvmLvl = llvm::OptimizationLevel::O0; break;
+            case OptLevel::O1: llvmLvl = llvm::OptimizationLevel::O1; break;
+            case OptLevel::O2: llvmLvl = llvm::OptimizationLevel::O2; break;
+            case OptLevel::O3: llvmLvl = llvm::OptimizationLevel::O3; break;
+        }
+        MPM.addPass(PB.buildPerModuleDefaultPipeline(llvmLvl));
     }
 
-    llvm::OptimizationLevel llvmLvl = llvm::OptimizationLevel::O0;
-    switch (level) {
-        case OptLevel::O0: llvmLvl = llvm::OptimizationLevel::O0; break;
-        case OptLevel::O1: llvmLvl = llvm::OptimizationLevel::O1; break;
-        case OptLevel::O2: llvmLvl = llvm::OptimizationLevel::O2; break;
-        case OptLevel::O3: llvmLvl = llvm::OptimizationLevel::O3; break;
-    }
-
-    llvm::ModulePassManager MPM = PB.buildPerModuleDefaultPipeline(llvmLvl);
     MPM.run(*module_, MAM);
 }
 

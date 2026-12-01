@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(IyalC VERSION 0.5.0 LANGUAGES C CXX)
+project(IyalC VERSION 0.6.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -29,6 +29,12 @@ endif()
 
 # Include root
 include_directories(${CMAKE_CURRENT_SOURCE_DIR}/src)
+
+# Runtime ABI bridge (minimal portable socket/OS helpers)
+add_library(iyal_rt STATIC runtime/iyal_rt.c)
+if(WIN32)
+    target_link_libraries(iyal_rt PUBLIC ws2_32)
+endif()
 
 # Phase 2: Lexer + Parser
 add_library(iyal_lexer STATIC
@@ -139,6 +145,15 @@ if(IYAL_ENABLE_LLVM)
     add_test(
         NAME V05_ModernSorgalAndMacro
         COMMAND test_v05_modern_sorgal
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+
+    # v0.6.0 Features (Pure-Iyal IO, OS, Syscalls, Net, Memory, Arrays + Compiler Perf)
+    add_executable(test_v06_stdlib_perf tests/test_v06_stdlib_perf.cpp)
+    target_link_libraries(test_v06_stdlib_perf PRIVATE iyal_codegen iyal_rt)
+    add_test(
+        NAME V06_StdLibsAndCompilerPerf
+        COMMAND test_v06_stdlib_perf
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
 endif()

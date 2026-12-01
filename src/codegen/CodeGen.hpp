@@ -13,6 +13,10 @@
 #include <unordered_set>
 #include <vector>
 
+namespace llvm {
+class TargetMachine;
+}
+
 namespace iyal {
 
 enum class OptLevel {
@@ -56,6 +60,18 @@ private:
     std::unique_ptr<llvm::LLVMContext> ctx_;
     std::unique_ptr<llvm::Module> module_;
     std::unique_ptr<llvm::IRBuilder<>> builder_;
+    std::unique_ptr<llvm::TargetMachine> targetMachine_;
+
+    // Cached common LLVM types for fast compile-time lookups
+    llvm::Type* voidTy_ = nullptr;
+    llvm::Type* i1Ty_ = nullptr;
+    llvm::Type* i8Ty_ = nullptr;
+    llvm::Type* i16Ty_ = nullptr;
+    llvm::Type* i32Ty_ = nullptr;
+    llvm::Type* i64Ty_ = nullptr;
+    llvm::Type* f32Ty_ = nullptr;
+    llvm::Type* f64Ty_ = nullptr;
+    llvm::PointerType* ptrTy_ = nullptr;
 
     std::vector<std::unordered_map<std::string, VarSlot>> namedValues_;
     std::vector<std::vector<const Stmt*>> deferScopes_;

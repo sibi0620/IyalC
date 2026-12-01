@@ -1,0 +1,65 @@
+// Iyal Standard Library: Low-level System Calls (std/syscalls.iyal)
+// Raw OS/CRT file descriptor & process syscalls (`open`, `read`, `write`, `close`, `lseek`, `getpid`).
+
+veliyil "C" seyal open(path : *ezhuthu, flags : en32, mode : en32) : en32;
+veliyil "C" seyal read(fd : en32, buf : *ezhuthu, count : uen32) : en32;
+veliyil "C" seyal write(fd : en32, buf : *ezhuthu, count : uen32) : en32;
+veliyil "C" seyal close(fd : en32) : en32;
+veliyil "C" seyal lseek(fd : en32, offset : en32, whence : en32) : en32;
+veliyil "C" seyal getpid() : en32;
+
+maradha FD_STDIN  : en32 = 0;
+maradha FD_STDOUT : en32 = 1;
+maradha FD_STDERR : en32 = 2;
+
+maradha O_RDONLY_IYAL : en32 = 0;
+maradha O_WRONLY_IYAL : en32 = 1;
+maradha O_RDWR_IYAL   : en32 = 2;
+
+seyal amaippu_thira(path : sorgal, flags : en32, mode : en32) : en32 {
+    thiruppu open(c_sorgal!(path), flags, mode);
+}
+
+seyal amaippu_padi(fd : en32, buf : *ezhuthu, count : uen32) : en32 {
+    thiruppu read(fd, buf, count);
+}
+
+seyal amaippu_ezhuthu(fd : en32, buf : *ezhuthu, count : uen32) : en32 {
+    thiruppu write(fd, buf, count);
+}
+
+// Pure-Iyal full-write loop ("amaippu_ezhuthu_sorgal")
+seyal amaippu_ezhuthu_sorgal(fd : en32, s : sorgal) : en32 {
+    edu ptr : *ezhuthu = c_sorgal!(s);
+    edu total : en32 = s.alavu aaga en32;
+    edu maari written : en32 = 0;
+    @(written < total) varai {
+        edu rem : uen32 = (total - written) aaga uen32;
+        edu n : en32 = write(fd, &ptr[written], rem);
+        @(n <= 0) enil {
+            thiruppu written;
+        }
+        written += n;
+    }
+    thiruppu written;
+}
+
+seyal stdout_ezhuthu(s : sorgal) : en32 {
+    thiruppu amaippu_ezhuthu_sorgal(FD_STDOUT, s);
+}
+
+seyal stderr_ezhuthu(s : sorgal) : en32 {
+    thiruppu amaippu_ezhuthu_sorgal(FD_STDERR, s);
+}
+
+seyal amaippu_moodu(fd : en32) : en32 {
+    thiruppu close(fd);
+}
+
+seyal amaippu_nagar(fd : en32, offset : en32, whence : en32) : en32 {
+    thiruppu lseek(fd, offset, whence);
+}
+
+seyal seyal_id() : en32 {
+    thiruppu getpid();
+}

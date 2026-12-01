@@ -1,20 +1,161 @@
-// Iyal Standard Library: I/O (std/io.iyal)
-// Uses `c_sorgal!` macro to pass modern `sorgal` to C `puts` / `printf`
+// Iyal Standard Library: Pure-Iyal I/O & Formatting (std/io.iyal)
+// Uses ONLY raw OS/libc byte & file handle primitives (`putchar`, `getchar`, `fopen`, `fread`, `fwrite`, `fclose`).
+// All integer, unsigned, hex, float, boolean, and string formatting is written in pure Iyal (no `printf`).
 
-veliyil "C" seyal puts(s : *ezhuthu) : en;
-veliyil "C" seyal printf(fmt : *ezhuthu, ...) : en;
+veliyil "C" seyal putchar(c : en32) : en32;
+veliyil "C" seyal getchar() : en32;
+veliyil "C" seyal fopen(path : *ezhuthu, mode : *ezhuthu) : *ezhuthu;
+veliyil "C" seyal fread(buf : *ezhuthu, sz : ualavu, cnt : ualavu, fp : *ezhuthu) : ualavu;
+veliyil "C" seyal fwrite(buf : *ezhuthu, sz : ualavu, cnt : ualavu, fp : *ezhuthu) : ualavu;
+veliyil "C" seyal fclose(fp : *ezhuthu) : en32;
 
-// Print a string followed by a newline ("achidu" = print)
+seyal achidu_ezhuthu(c : ezhuthu) : inmai {
+    putchar(c aaga en32);
+}
+
+seyal achidu_inline(msg : sorgal) : inmai {
+    edu maari i : ualavu = 0;
+    @(i < msg.alavu) varai {
+        putchar(msg[i] aaga en32);
+        i += 1;
+    }
+}
+
 seyal achidu(msg : sorgal) : inmai {
-    puts(c_sorgal!(msg));
+    achidu_inline(msg);
+    putchar(10); // '\n'
 }
 
-// Print an integer ("en") followed by a newline
+seyal achidu_uen_inline(val : uen) : inmai {
+    @(val == 0) enil {
+        putchar(48);
+        thiruppu;
+    }
+    edu maari digits : [ezhuthu; 24] = [
+        '0', '0', '0', '0', '0', '0', '0', '0',
+        '0', '0', '0', '0', '0', '0', '0', '0',
+        '0', '0', '0', '0', '0', '0', '0', '0'
+    ];
+    edu maari n : uen = val;
+    edu maari idx : en = 0;
+    @(n > 0) varai {
+        edu d : uen = n % 10;
+        digits[idx] = (48 + (d aaga en)) aaga ezhuthu;
+        idx += 1;
+        n = n / 10;
+    }
+    @(idx > 0) varai {
+        idx -= 1;
+        putchar(digits[idx] aaga en32);
+    }
+}
+
+seyal achidu_en_inline(val : en) : inmai {
+    @(val < 0) enil {
+        putchar(45); // '-'
+        achidu_uen_inline((0 - val) aaga uen);
+    } illayanil {
+        achidu_uen_inline(val aaga uen);
+    }
+}
+
 seyal achidu_en(val : en) : inmai {
-    printf(c_sorgal!("%lld\n"), val);
+    achidu_en_inline(val);
+    putchar(10);
 }
 
-// Print a float ("thasam") followed by a newline
+seyal achidu_uen(val : uen) : inmai {
+    achidu_uen_inline(val);
+    putchar(10);
+}
+
+seyal achidu_hex(val : uen) : inmai {
+    achidu_inline("0x");
+    @(val == 0) enil {
+        putchar(48);
+        putchar(10);
+        thiruppu;
+    }
+    edu hex_chars := "0123456789abcdef";
+    edu maari digits : [ezhuthu; 16] = [
+        '0', '0', '0', '0', '0', '0', '0', '0',
+        '0', '0', '0', '0', '0', '0', '0', '0'
+    ];
+    edu maari n : uen = val;
+    edu maari idx : en = 0;
+    @(n > 0) varai {
+        edu nib : ualavu = (n & 15) aaga ualavu;
+        digits[idx] = hex_chars[nib];
+        idx += 1;
+        n = n >> 4;
+    }
+    @(idx > 0) varai {
+        idx -= 1;
+        putchar(digits[idx] aaga en32);
+    }
+    putchar(10);
+}
+
+seyal achidu_bool(b : boolium) : inmai {
+    @(b) enil {
+        achidu("aam");
+    } illayanil {
+        achidu("illai");
+    }
+}
+
 seyal achidu_thasam(val : thasam) : inmai {
-    printf(c_sorgal!("%f\n"), val);
+    edu maari v : thasam = val;
+    @(v < 0.0) enil {
+        putchar(45);
+        v = -v;
+    }
+    edu whole : en = v aaga en;
+    achidu_en_inline(whole);
+    putchar(46); // '.'
+    edu maari frac : thasam = v - (whole aaga thasam);
+    edu maari i : en = 0;
+    @(i < 6) varai {
+        frac = frac * 10.0;
+        edu d : en = frac aaga en;
+        putchar((48 + d) aaga en32);
+        frac = frac - (d aaga thasam);
+        i += 1;
+    }
+    putchar(10);
+}
+
+// File wrapper ("Koappu")
+vagai Koappu vaguppu {
+    thani:
+        fp : *ezhuthu;
+        open_ok : boolium;
+
+    pothu:
+        uruvakku(path : sorgal, mode : sorgal) {
+            suya.fp = fopen(c_sorgal!(path), c_sorgal!(mode));
+            suya.open_ok = (suya.fp != verumai);
+        }
+
+        seyal thiranthadhaa() : boolium {
+            thiruppu suya.open_ok;
+        }
+
+        seyal ezhuthu_sorgal(data : sorgal) : ualavu {
+            @(!suya.open_ok) enil { thiruppu 0; }
+            thiruppu fwrite(c_sorgal!(data), 1, data.alavu, suya.fp);
+        }
+
+        seyal padi_bytes(buf : *ezhuthu, max_len : ualavu) : ualavu {
+            @(!suya.open_ok) enil { thiruppu 0; }
+            thiruppu fread(buf, 1, max_len, suya.fp);
+        }
+
+        seyal moodu() : inmai {
+            @(suya.open_ok) enil {
+                fclose(suya.fp);
+                suya.open_ok = illai;
+                suya.fp = verumai;
+            }
+        }
 }

@@ -38,7 +38,9 @@ bool isPrimitiveTypeToken(TokenKind k) {
 
 Parser::Parser(std::vector<Token> tokens) : tokens_(std::move(tokens)) {
     if (tokens_.empty() || tokens_.back().kind != TokenKind::END_OF_FILE) {
-        tokens_.push_back(Token{TokenKind::END_OF_FILE, "", {}});
+        Token eof;
+        eof.kind = TokenKind::END_OF_FILE;
+        tokens_.push_back(std::move(eof));
     }
 }
 

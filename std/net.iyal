@@ -1,0 +1,113 @@
+// Iyal Standard Library: Networking (std/net.iyal)
+// Pure-Iyal byte-order & IPv4 parsing + minimal OS socket ABI externs.
+
+veliyil "C" seyal socket(af : en32, typ : en32, proto : en32) : en;
+veliyil "C" seyal listen(sock : en, backlog : en32) : en32;
+veliyil "C" seyal send(sock : en, buf : *ezhuthu, len : en32, flags : en32) : en32;
+veliyil "C" seyal recv(sock : en, buf : *ezhuthu, len : en32, flags : en32) : en32;
+
+// Minimal cross-platform socket init/close/sockaddr bridge (runtime/iyal_rt.c)
+veliyil "C" seyal iyal_net_init() : en32;
+veliyil "C" seyal iyal_net_close(sock : en) : en32;
+veliyil "C" seyal iyal_net_bind_ipv4(sock : en, ip_be : uen32, port_be : uen16) : en32;
+veliyil "C" seyal iyal_net_connect_ipv4(sock : en, ip_be : uen32, port_be : uen16) : en32;
+veliyil "C" seyal iyal_net_accept(sock : en) : en;
+
+maradha AF_INET_IYAL     : en32 = 2;
+maradha SOCK_STREAM_IYAL : en32 = 1;
+maradha SOCK_DGRAM_IYAL  : en32 = 2;
+
+// Pure-Iyal host-to-network 16-bit byte swap (little-endian -> big-endian)
+seyal htons_iyal(port : uen16) : uen16 {
+    edu lo : uen16 = (port & 255) << 8;
+    edu hi : uen16 = (port >> 8) & 255;
+    thiruppu lo | hi;
+}
+
+seyal ntohs_iyal(port : uen16) : uen16 {
+    thiruppu htons_iyal(port);
+}
+
+// Pure-Iyal IPv4 octet packer -> big-endian uen32
+seyal ipv4_pack(a : uen8, b : uen8, c : uen8, d : uen8) : uen32 {
+    edu b0 : uen32 = a aaga uen32;
+    edu b1 : uen32 = (b aaga uen32) << 8;
+    edu b2 : uen32 = (c aaga uen32) << 16;
+    edu b3 : uen32 = (d aaga uen32) << 24;
+    thiruppu b0 | b1 | b2 | b3;
+}
+
+// Pure-Iyal dotted IPv4 string parser (e.g. "127.0.0.1") -> big-endian uen32
+seyal ipv4_parse(ip : sorgal) : uen32 {
+    edu maari octets : [uen8; 4] = [0, 0, 0, 0];
+    edu maari oct_idx : en = 0;
+    edu maari cur : uen32 = 0;
+    edu maari i : ualavu = 0;
+
+    @(i < ip.alavu) varai {
+        edu ch : ezhuthu = ip[i];
+        @(ch == '.') enil {
+            @(oct_idx < 3) enil {
+                octets[oct_idx] = cur aaga uen8;
+                oct_idx += 1;
+                cur = 0;
+            }
+        } ^(ch >= '0' && ch <= '9') allathu enil {
+            cur = cur * 10 + ((ch aaga uen32) - 48);
+        }
+        i += 1;
+    }
+    octets[oct_idx] = cur aaga uen8;
+    thiruppu ipv4_pack(octets[0], octets[1], octets[2], octets[3]);
+}
+
+// High-level TCP Socket class ("ValaiThodarbu")
+vagai ValaiThodarbu vaguppu {
+    thani:
+        fd : en;
+
+    pothu:
+        uruvakku() {
+            iyal_net_init();
+            suya.fd = socket(AF_INET_IYAL, SOCK_STREAM_IYAL, 0);
+        }
+
+        seyal seriyadhaa() : boolium {
+            thiruppu suya.fd >= 0;
+        }
+
+        seyal inai(ip : sorgal, port : uen16) : boolium {
+            edu addr : uen32 = ipv4_parse(ip);
+            edu net_port : uen16 = htons_iyal(port);
+            thiruppu iyal_net_connect_ipv4(suya.fd, addr, net_port) == 0;
+        }
+
+        seyal kattupaduthu(ip : sorgal, port : uen16) : boolium {
+            edu addr : uen32 = ipv4_parse(ip);
+            edu net_port : uen16 = htons_iyal(port);
+            thiruppu iyal_net_bind_ipv4(suya.fd, addr, net_port) == 0;
+        }
+
+        seyal kel(backlog : en32) : boolium {
+            thiruppu listen(suya.fd, backlog) == 0;
+        }
+
+        seyal etru() : en {
+            thiruppu iyal_net_accept(suya.fd);
+        }
+
+        seyal anuppu(data : sorgal) : en32 {
+            thiruppu send(suya.fd, c_sorgal!(data), data.alavu aaga en32, 0);
+        }
+
+        seyal peru(buf : *ezhuthu, max_len : en32) : en32 {
+            thiruppu recv(suya.fd, buf, max_len, 0);
+        }
+
+        seyal moodu() : inmai {
+            @(suya.fd >= 0) enil {
+                iyal_net_close(suya.fd);
+                suya.fd = -1;
+            }
+        }
+}

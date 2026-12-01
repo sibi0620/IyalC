@@ -7,7 +7,7 @@ Iyal is a statically typed, compiled programming language with a **Tanglish** vo
 - **Modular Compiler Architecture:** `lexer`, `ast`, `parser`, `semantics`, `codegen`, `diagnostics`, and `driver` (`iyalc`).
 - **Optimization:** LLVM `PassBuilder` pipelines (`-O0` through `-O3`) + Iyal-specific `IyalEmptySeiEliminationPass`.
 - **Outputs:** Native executables, object files (`-c`), and LLVM IR (`--emit-llvm`).
-- **C/C++ FFI & Standard Library:** `veliyil "C"` interop and `std/io.iyal`, `std/sorgal.iyal`, `std/pattiyal.iyal`.
+- **Standard Library (`std/`):** Pure-Iyal implementations with minimal OS/ABI externs across `io` (`std/io.iyal`), `sorgal` (`std/sorgal.iyal`), `ninaivu` (`std/ninaivu.iyal`), `pattiyal` (`std/pattiyal.iyal`), `adukku` (`std/adukku.iyal`), `attavanai` (`std/attavanai.iyal`), `os` (`std/os.iyal`), `syscalls` (`std/syscalls.iyal`), and `net` (`std/net.iyal`).
 
 ## Building & Testing (Linux, macOS, Windows MSVC/MinGW)
 
