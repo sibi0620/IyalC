@@ -94,6 +94,7 @@ private:
     llvm::StructType* traitObjStructType_ = nullptr;
     std::unordered_map<std::string, llvm::Function*> fnThunkCache_;
     std::unordered_map<std::string, llvm::GlobalVariable*> vtableCache_;
+    std::unordered_map<const Type*, std::vector<std::string>> vtableSlotCache_;
     std::vector<LoopTarget> loopStack_;
     std::vector<std::string> errors_;
     TypePtr currentClass_;
@@ -113,8 +114,12 @@ private:
 
     llvm::StructType* getSorgalType();
     llvm::Value* packSorgal(llvm::Value* ptrVal, llvm::Value* lenVal);
+    llvm::Function* getOrDeclareRuntimeFn(llvm::StringRef name, llvm::Type* retTy,
+                                          llvm::ArrayRef<llvm::Type*> params, bool isVarArg = false);
     llvm::Function* getMallocFn();
     llvm::Function* getSnprintfFn();
+    llvm::Function* getPrintfFn();
+    llvm::Function* getStrlenFn();
     llvm::Value* emitSorgalConcat(llvm::Value* lhs, llvm::Value* rhs);
     std::pair<llvm::Value*, llvm::Value*> formatExprToSorgalParts(const Expr* e);
     llvm::StructType* getSliceType();
@@ -123,6 +128,7 @@ private:
     llvm::Value* packClosure(llvm::Value* fnPtr, llvm::Value* envPtr);
     llvm::StructType* getTraitObjType();
     llvm::Value* packTraitObj(llvm::Value* dataPtr, llvm::Value* vtablePtr);
+    const std::vector<std::string>& getVTableMethodOrder(const TypePtr& ifaceTy);
     llvm::GlobalVariable* getOrCreateVTable(const TypePtr& clsTy, const TypePtr& ifaceTy);
     llvm::Function* getOrCreateFnThunk(llvm::Function* rawFn);
     llvm::Value* emitClosureCall(llvm::Value* closureVal, const TypePtr& fnType,
@@ -133,6 +139,7 @@ private:
                         const TypePtr& calleeIyalFnTy = nullptr);
     llvm::Value* coerceValue(llvm::Value* val, const TypePtr& srcTy, llvm::Type* dstLLVM,
                              const Expr* srcExpr = nullptr, const TypePtr& dstTy = nullptr);
+    void emitTrapUnless(llvm::Value* cond, const char* prefix);
     void emitBoundsCheck(llvm::Value* idxVal, llvm::Value* lenVal);
     void emitSliceBoundsCheck(llvm::Value* startVal, llvm::Value* endVal, llvm::Value* totalLenVal, bool checkUpper);
 

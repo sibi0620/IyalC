@@ -1,9 +1,6 @@
 #include "codegen/CodeGen.hpp"
 #include "diagnostics/DiagnosticEngine.hpp"
-#include "lexer/Lexer.hpp"
-#include "parser/Parser.hpp"
-#include "semantics/ModuleLoader.hpp"
-#include "semantics/SemanticAnalyzer.hpp"
+#include "semantics/Frontend.hpp"
 
 #include <algorithm>
 #include <cstdint>
@@ -91,12 +88,13 @@ std::string computeBuildHash(const std::string& entryPath,
 }
 
 int runRepl() {
-    std::cout << "Iyal v0.7.0 Interactive REPL (LLVM ORC JIT). Type ':quit' to exit, ':clear' to reset.\n";
+    std::cout << "Iyal v0.8.0 Interactive REPL (LLVM ORC JIT). Type ':quit' to exit, ':clear' to reset.\n";
     std::string accumulatedDefs;
     std::string line;
     std::string buffer;
     int braceDepth = 0;
 
+    iyal::ModuleCache replModCache;
     while (true) {
         std::cout << (braceDepth > 0 ? "...> " : "iyal> ") << std::flush;
         if (!std::getline(std::cin, line)) break;
@@ -144,29 +142,18 @@ int runRepl() {
         }
 
         iyal::DiagnosticEngine diag(progSrc);
-        iyal::Lexer lexer(progSrc, "<repl>");
-        auto tokens = lexer.tokenizeAll();
-        for (const auto& e : lexer.errors()) diag.reportError(e.loc, e.message);
-        iyal::Parser parser(std::move(tokens));
-        auto prog = parser.parseProgram();
-        for (const auto& e : parser.errors()) diag.reportError(e.loc, e.message, e.hint);
-        if (!diag.hasErrors()) {
-            iyal::ModuleLoader loader({fs::current_path().string()});
-            if (!loader.resolveImports(*prog, (fs::current_path() / "repl.iyal").string())) {
-                for (const auto& e : loader.errors()) diag.reportError(e.loc, e.message);
-            }
-        }
-        iyal::SemanticAnalyzer sema;
-        if (!diag.hasErrors()) {
-            sema.analyze(*prog);
-            for (const auto& e : sema.errors()) diag.reportError(e.loc, e.message, e.hint);
+        auto fe = iyal::runFrontendPipeline(
+            progSrc, (fs::current_path() / "repl.iyal").string(),
+            iyal::buildDefaultSearchDirs(), &replModCache, false);
+        for (const auto& d : fe.diagnostics) {
+            if (!d.isWarning) diag.reportError(d.loc, d.message, d.hint);
         }
         if (diag.hasErrors()) {
             diag.printAll(std::cerr);
             continue;
         }
-        iyal::CodeGen cg(sema, "repl_mod");
-        if (!cg.generate(*prog)) {
+        iyal::CodeGen cg(*fe.sema, "repl_mod");
+        if (!cg.generate(*fe.program)) {
             for (const auto& e : cg.errors()) std::cerr << "CodeGen error: " << e << "\n";
             continue;
         }
@@ -198,7 +185,8 @@ struct CompileOptions {
     iyal::OptLevel optLevel = iyal::OptLevel::O0;
 };
 
-int compileOrRunFile(const CompileOptions& opts, const fs::path& exeDir) {
+int compileOrRunFile(const CompileOptions& opts, const fs::path& exeDir,
+                     iyal::ModuleCache* modCache = nullptr) {
     bool ok = false;
     std::string source = readFile(opts.inputPath, ok);
     if (!ok) {
@@ -207,6 +195,7 @@ int compileOrRunFile(const CompileOptions& opts, const fs::path& exeDir) {
     }
 
     iyal::DiagnosticEngine diag(source);
+    auto searchDirs = iyal::buildDefaultSearchDirs(exeDir, opts.extraSearchDirs);
 
     iyal::Lexer lexer(source, opts.inputPath);
     auto tokens = lexer.tokenizeAll();
@@ -220,16 +209,7 @@ int compileOrRunFile(const CompileOptions& opts, const fs::path& exeDir) {
         diag.reportError(e.loc, e.message, e.hint);
     }
 
-    std::vector<std::string> stdSearchDirs{fs::current_path().string()};
-    for (const auto& d : opts.extraSearchDirs) {
-        if (!d.empty()) stdSearchDirs.push_back(d);
-    }
-    if (!exeDir.empty()) {
-        stdSearchDirs.push_back(exeDir.string());
-        stdSearchDirs.push_back(exeDir.parent_path().string());
-    }
-
-    iyal::ModuleLoader loader(stdSearchDirs);
+    iyal::ModuleLoader loader(searchDirs, modCache);
     if (!diag.hasErrors()) {
         if (!loader.resolveImports(*program, opts.inputPath)) {
             for (const auto& e : loader.errors()) {
@@ -416,7 +396,7 @@ int compileOrRunFile(const CompileOptions& opts, const fs::path& exeDir) {
 bool fileHasSothanaiTests(const std::string& path) {
     bool ok = false;
     std::string src = readFile(path, ok);
-    if (!ok) return false;
+    if (!ok || src.find("sothanai") == std::string::npos) return false;
     iyal::Lexer lex(src, path);
     auto toks = lex.tokenizeAll();
     for (const auto& t : toks) {
@@ -426,6 +406,7 @@ bool fileHasSothanaiTests(const std::string& path) {
 }
 
 int runTestTarget(const std::string& targetPath, CompileOptions baseOpts, const fs::path& exeDir) {
+    iyal::ModuleCache sharedModCache;
     std::error_code ec;
     fs::path p(targetPath);
     if (fs::is_regular_file(p, ec)) {
@@ -434,7 +415,7 @@ int runTestTarget(const std::string& targetPath, CompileOptions baseOpts, const 
         if (!baseOpts.emitLLVM && !baseOpts.emitObj && baseOpts.outputPath.empty()) {
             baseOpts.runJitMode = true;
         }
-        return compileOrRunFile(baseOpts, exeDir);
+        return compileOrRunFile(baseOpts, exeDir, &sharedModCache);
     }
 
     if (!fs::is_directory(p, ec)) {
@@ -470,7 +451,7 @@ int runTestTarget(const std::string& targetPath, CompileOptions baseOpts, const 
         fileOpts.inputPath = tf.string();
         fileOpts.testMode = true;
         fileOpts.runJitMode = true;
-        if (compileOrRunFile(fileOpts, exeDir) != 0) {
+        if (compileOrRunFile(fileOpts, exeDir, &sharedModCache) != 0) {
             ++failedFiles;
         }
     }

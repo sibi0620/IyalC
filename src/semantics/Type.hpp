@@ -1,5 +1,6 @@
 #pragma once
 
+#include "lexer/Token.hpp"
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -7,6 +8,8 @@
 #include <vector>
 
 namespace iyal {
+
+struct Expr;
 
 enum class TypeKind {
     EN,         // i64 (default signed int)
@@ -247,6 +250,31 @@ inline TypePtr slice(TypePtr elem) {
     t->kind = TypeKind::SLICE;
     t->elementType = std::move(elem);
     return t;
+}
+
+inline TypePtr fromTokenKind(TokenKind kind) {
+    switch (kind) {
+        case TokenKind::KW_EN: return en();
+        case TokenKind::KW_EN8: return en8();
+        case TokenKind::KW_EN16: return en16();
+        case TokenKind::KW_EN32: return en32();
+        case TokenKind::KW_EN64: return en64();
+        case TokenKind::KW_UEN: return uen();
+        case TokenKind::KW_UEN8: return uen8();
+        case TokenKind::KW_UEN16: return uen16();
+        case TokenKind::KW_UEN32: return uen32();
+        case TokenKind::KW_UEN64: return uen64();
+        case TokenKind::KW_THASAM: return thasam();
+        case TokenKind::KW_THASAM32: return thasam32();
+        case TokenKind::KW_THASAM64: return thasam64();
+        case TokenKind::KW_EZHUTHU: return ezhuthu();
+        case TokenKind::KW_SORGAL: return sorgal();
+        case TokenKind::KW_ALAVU: return alavu();
+        case TokenKind::KW_UALAVU: return ualavu();
+        case TokenKind::KW_BOOLIUM: return boolium();
+        case TokenKind::KW_INMAI: return inmai();
+        default: return nullptr;
+    }
 }
 } // namespace types
 

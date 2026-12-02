@@ -39,7 +39,6 @@ public:
     TypePtr lookupType(const std::string& name) const;
     TypePtr lookupValueType(const std::string& name) const;
     TypePtr lookupTypeNode(const TypeNode* node) const;
-    TypePtr resolveTypeNodePublic(const TypeNode* node) { return resolveTypeNode(node); }
     const std::vector<std::unique_ptr<Stmt>>& instantiatedDecls() const { return instantiatedDecls_; }
     std::string getResolvedGenericName(const Expr* e) const;
     TypePtr getTryReturnType(const Expr* e) const;
@@ -127,6 +126,7 @@ private:
     bool isLValueMutable(const Expr* expr, std::string& reasonOut) const;
     bool isAssignable(const TypePtr& target, const TypePtr& value) const;
     void resolveCallArguments(const CallExpr* call, const TypePtr& fnTy, bool isCtor = false);
+    void checkClassConstructorCall(const CallExpr* call, const TypePtr& clsTy);
     void checkTypeConstraints(const std::vector<std::string>& typeParams,
                               const std::unordered_map<std::string, std::vector<std::string>>& bounds,
                               const std::vector<TypePtr>& resolvedArgs,

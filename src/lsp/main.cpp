@@ -1,8 +1,4 @@
-#include "diagnostics/DiagnosticEngine.hpp"
-#include "lexer/Lexer.hpp"
-#include "parser/Parser.hpp"
-#include "semantics/ModuleLoader.hpp"
-#include "semantics/SemanticAnalyzer.hpp"
+#include "semantics/Frontend.hpp"
 
 #include <cctype>
 #include <cstdlib>
@@ -236,48 +232,23 @@ struct DiagItem {
 };
 
 void analyzeAndPublish(const std::string& uri, const std::string& text,
-                       std::unordered_map<std::string, DocState>& docs) {
+                       std::unordered_map<std::string, DocState>& docs,
+                       iyal::ModuleCache& modCache) {
     std::string filePath = uriToPath(uri);
     DocState state;
     state.text = text;
     state.path = filePath;
 
+    auto fe = iyal::runFrontendPipeline(
+        text, filePath, iyal::buildDefaultSearchDirs(), &modCache, true);
+    if (!fe.hasErrors && fe.sema) {
+        state.symbols = fe.sema->allDeclaredSymbols();
+    }
+
     std::vector<DiagItem> diags;
-    iyal::Lexer lex(text, filePath);
-    auto tokens = lex.tokenizeAll();
-    for (const auto& e : lex.errors()) {
-        diags.push_back({e.loc.line, e.loc.column, e.loc.length, e.message});
-    }
-
-    iyal::Parser parser(std::move(tokens));
-    auto prog = parser.parseProgram();
-    for (const auto& e : parser.errors()) {
-        diags.push_back({e.loc.line, e.loc.column, e.loc.length, e.message});
-    }
-
-    if (diags.empty()) {
-        iyal::ModuleLoader loader({fs::current_path().string()});
-        if (!loader.resolveImports(*prog, filePath)) {
-            for (const auto& e : loader.errors()) {
-                diags.push_back({e.loc.line, e.loc.column, e.loc.length, e.message});
-            }
-        }
-    }
-
-    iyal::SemanticAnalyzer sema;
-    if (diags.empty()) {
-        sema.analyze(*prog);
-        state.symbols = sema.allDeclaredSymbols();
-        for (const auto& e : sema.errors()) {
-            if (e.loc.filename == filePath || e.loc.filename == "<input>") {
-                diags.push_back({e.loc.line, e.loc.column, e.loc.length, e.message, 1});
-            }
-        }
-        for (const auto& w : sema.warnings()) {
-            if (w.loc.filename == filePath || w.loc.filename == "<input>") {
-                diags.push_back({w.loc.line, w.loc.column, w.loc.length, w.message, 2});
-            }
-        }
+    diags.reserve(fe.diagnostics.size());
+    for (const auto& d : fe.diagnostics) {
+        diags.push_back({d.loc.line, d.loc.column, d.loc.length, d.message, d.isWarning ? 2 : 1});
     }
     docs[uri] = std::move(state);
 
@@ -321,7 +292,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--version" || a == "-v") {
-            std::cout << "iyal-lsp 0.7.0\n";
+            std::cout << "iyal-lsp 0.8.0\n";
             return 0;
         }
     }
@@ -332,6 +303,7 @@ int main(int argc, char** argv) {
 #endif
 
     std::unordered_map<std::string, DocState> docs;
+    iyal::ModuleCache modCache;
     bool shutdownRequested = false;
 
     std::string body;
@@ -351,12 +323,12 @@ int main(int argc, char** argv) {
                                ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,"
                                "\"hoverProvider\":true,\"definitionProvider\":true,"
                                "\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]}},"
-                               "\"serverInfo\":{\"name\":\"iyal-lsp\",\"version\":\"0.7.0\"}}}";
+                               "\"serverInfo\":{\"name\":\"iyal-lsp\",\"version\":\"0.8.0\"}}}";
             sendLspMessage(resp);
         } else if (method == "textDocument/didOpen") {
             if (const JsonVal* params = msg.get("params")) {
                 if (const JsonVal* td = params->get("textDocument")) {
-                    analyzeAndPublish(td->getStr("uri"), td->getStr("text"), docs);
+                    analyzeAndPublish(td->getStr("uri"), td->getStr("text"), docs, modCache);
                 }
             }
         } else if (method == "textDocument/didChange") {
@@ -364,7 +336,7 @@ int main(int argc, char** argv) {
                 const JsonVal* td = params->get("textDocument");
                 const JsonVal* changes = params->get("contentChanges");
                 if (td && changes && changes->kind == JsonVal::J_ARR && !changes->arr.empty()) {
-                    analyzeAndPublish(td->getStr("uri"), changes->arr.back().getStr("text"), docs);
+                    analyzeAndPublish(td->getStr("uri"), changes->arr.back().getStr("text"), docs, modCache);
                 }
             }
         } else if (method == "textDocument/hover" && !idJson.empty()) {

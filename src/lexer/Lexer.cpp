@@ -1,79 +1,93 @@
 #include "lexer/Lexer.hpp"
 
+#include <algorithm>
+#include <array>
 #include <cctype>
 #include <cstdlib>
 #include <string_view>
-#include <unordered_map>
 
 namespace iyal {
 
 namespace {
-const std::unordered_map<std::string_view, TokenKind>& keywordMap() {
-    static const std::unordered_map<std::string_view, TokenKind> kMap = {
-        {"seyal", TokenKind::KW_SEYAL},
-        {"thodakkam", TokenKind::KW_THODAKKAM},
-        {"en", TokenKind::KW_EN},
-        {"en8", TokenKind::KW_EN8},
-        {"en16", TokenKind::KW_EN16},
-        {"en32", TokenKind::KW_EN32},
-        {"en64", TokenKind::KW_EN64},
-        {"uen", TokenKind::KW_UEN},
-        {"uen8", TokenKind::KW_UEN8},
-        {"uen16", TokenKind::KW_UEN16},
-        {"uen32", TokenKind::KW_UEN32},
-        {"uen64", TokenKind::KW_UEN64},
-        {"thasam", TokenKind::KW_THASAM},
-        {"thasam32", TokenKind::KW_THASAM32},
-        {"thasam64", TokenKind::KW_THASAM64},
-        {"ezhuthu", TokenKind::KW_EZHUTHU},
-        {"sorgal", TokenKind::KW_SORGAL},
-        {"alavu", TokenKind::KW_ALAVU},
-        {"ualavu", TokenKind::KW_UALAVU},
-        {"boolium", TokenKind::KW_BOOLIUM},
-        {"aam", TokenKind::KW_AAM},
-        {"illai", TokenKind::KW_ILLAI},
-        {"edu", TokenKind::KW_EDU},
-        {"maradha", TokenKind::KW_MARADHA},
-        {"maari", TokenKind::KW_MAARI},
-        {"pattiyal", TokenKind::KW_PATTIYAL},
-        {"kattamaippu", TokenKind::KW_KATTAMAIPPU},
-        {"sutri", TokenKind::KW_SUTRI},
-        {"ovvoru", TokenKind::KW_OVVORU},
-        {"ovvondraga", TokenKind::KW_OVVONDRAGA},
-        {"varai", TokenKind::KW_VARAI},
-        {"thodaru", TokenKind::KW_THODARU},
-        {"niruthu", TokenKind::KW_NIRUTHU},
-        {"poruthu", TokenKind::KW_PORUTHU},
-        {"nilai", TokenKind::KW_NILAI},
-        {"matravai", TokenKind::KW_MATRAVAI},
-        {"vaguppu", TokenKind::KW_VAGUPPU},
-        {"pothu", TokenKind::KW_POTHU},
-        {"thani", TokenKind::KW_THANI},
-        {"uruvakku", TokenKind::KW_URUVAKKU},
-        {"suya", TokenKind::KW_SUYA},
-        {"enil", TokenKind::KW_ENIL},
-        {"allathu", TokenKind::KW_ALLATHU},
-        {"illayanil", TokenKind::KW_ILLAYANIL},
-        {"sei", TokenKind::KW_SEI},
-        {"vagai", TokenKind::KW_VAGAI},
-        {"thiruppu", TokenKind::KW_THIRUPPU},
-        {"inmai", TokenKind::KW_INMAI},
-        {"veliyil", TokenKind::KW_VELIYIL},
-        {"ul", TokenKind::KW_UL},
-        {"aaga", TokenKind::KW_AAGA},
-        {"verumai", TokenKind::KW_VERUMAI},
-        {"ser", TokenKind::KW_SER},
-        {"seku", TokenKind::KW_SEKU},
-        {"serku", TokenKind::KW_SERKU},
-        {"ithai", TokenKind::KW_ITHAI},
-        {"aga", TokenKind::KW_AGA},
-        {"mudivil", TokenKind::KW_MUDIVIL},
-        {"alavu_of", TokenKind::KW_ALAVU_OF},
-        {"azhi", TokenKind::KW_AZHI},
-        {"oppu", TokenKind::KW_OPPU},
-        {"sothanai", TokenKind::KW_SOTHANAI},
-    };
-    return kMap;
+struct KeywordEntry {
+    std::string_view text;
+    TokenKind kind;
+};
+
+// Keep lexicographically sorted by text for zero-allocation binary search.
+constexpr std::array<KeywordEntry, 62> kSortedKeywords = {{
+    {"aaga", TokenKind::KW_AAGA},
+    {"aam", TokenKind::KW_AAM},
+    {"aga", TokenKind::KW_AGA},
+    {"alavu", TokenKind::KW_ALAVU},
+    {"alavu_of", TokenKind::KW_ALAVU_OF},
+    {"allathu", TokenKind::KW_ALLATHU},
+    {"azhi", TokenKind::KW_AZHI},
+    {"boolium", TokenKind::KW_BOOLIUM},
+    {"edu", TokenKind::KW_EDU},
+    {"en", TokenKind::KW_EN},
+    {"en16", TokenKind::KW_EN16},
+    {"en32", TokenKind::KW_EN32},
+    {"en64", TokenKind::KW_EN64},
+    {"en8", TokenKind::KW_EN8},
+    {"enil", TokenKind::KW_ENIL},
+    {"ezhuthu", TokenKind::KW_EZHUTHU},
+    {"illai", TokenKind::KW_ILLAI},
+    {"illayanil", TokenKind::KW_ILLAYANIL},
+    {"inmai", TokenKind::KW_INMAI},
+    {"ithai", TokenKind::KW_ITHAI},
+    {"kattamaippu", TokenKind::KW_KATTAMAIPPU},
+    {"maari", TokenKind::KW_MAARI},
+    {"maradha", TokenKind::KW_MARADHA},
+    {"matravai", TokenKind::KW_MATRAVAI},
+    {"mudivil", TokenKind::KW_MUDIVIL},
+    {"nilai", TokenKind::KW_NILAI},
+    {"niruthu", TokenKind::KW_NIRUTHU},
+    {"oppu", TokenKind::KW_OPPU},
+    {"ovvondraga", TokenKind::KW_OVVONDRAGA},
+    {"ovvoru", TokenKind::KW_OVVORU},
+    {"pattiyal", TokenKind::KW_PATTIYAL},
+    {"poruthu", TokenKind::KW_PORUTHU},
+    {"pothu", TokenKind::KW_POTHU},
+    {"sei", TokenKind::KW_SEI},
+    {"seku", TokenKind::KW_SEKU},
+    {"ser", TokenKind::KW_SER},
+    {"serku", TokenKind::KW_SERKU},
+    {"seyal", TokenKind::KW_SEYAL},
+    {"sorgal", TokenKind::KW_SORGAL},
+    {"sothanai", TokenKind::KW_SOTHANAI},
+    {"sutri", TokenKind::KW_SUTRI},
+    {"suya", TokenKind::KW_SUYA},
+    {"thani", TokenKind::KW_THANI},
+    {"thasam", TokenKind::KW_THASAM},
+    {"thasam32", TokenKind::KW_THASAM32},
+    {"thasam64", TokenKind::KW_THASAM64},
+    {"thiruppu", TokenKind::KW_THIRUPPU},
+    {"thodakkam", TokenKind::KW_THODAKKAM},
+    {"thodaru", TokenKind::KW_THODARU},
+    {"ualavu", TokenKind::KW_UALAVU},
+    {"uen", TokenKind::KW_UEN},
+    {"uen16", TokenKind::KW_UEN16},
+    {"uen32", TokenKind::KW_UEN32},
+    {"uen64", TokenKind::KW_UEN64},
+    {"uen8", TokenKind::KW_UEN8},
+    {"ul", TokenKind::KW_UL},
+    {"uruvakku", TokenKind::KW_URUVAKKU},
+    {"vagai", TokenKind::KW_VAGAI},
+    {"vaguppu", TokenKind::KW_VAGUPPU},
+    {"varai", TokenKind::KW_VARAI},
+    {"veliyil", TokenKind::KW_VELIYIL},
+    {"verumai", TokenKind::KW_VERUMAI},
+}};
+
+TokenKind lookupKeyword(std::string_view ident) {
+    auto it = std::lower_bound(
+        kSortedKeywords.begin(), kSortedKeywords.end(), ident,
+        [](const KeywordEntry& entry, std::string_view key) { return entry.text < key; });
+    if (it != kSortedKeywords.end() && it->text == ident) {
+        return it->kind;
+    }
+    return TokenKind::IDENT;
 }
 } // namespace
 
@@ -273,11 +287,7 @@ Token Lexer::lexIdentifierOrKeyword(size_t startOffset, uint32_t startLine, uint
         advance();
     }
     Token tok = makeToken(TokenKind::IDENT, startOffset, startLine, startCol);
-    const auto& kMap = keywordMap();
-    auto it = kMap.find(tok.lexeme);
-    if (it != kMap.end()) {
-        tok.kind = it->second;
-    }
+    tok.kind = lookupKeyword(tok.lexeme);
     return tok;
 }
 

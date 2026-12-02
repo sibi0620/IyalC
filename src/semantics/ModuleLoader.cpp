@@ -23,10 +23,17 @@ std::string getDeclName(const Stmt* s) {
 }
 } // namespace
 
-ModuleLoader::ModuleLoader(std::vector<std::string> searchDirs)
-    : searchDirs_(std::move(searchDirs)) {}
+ModuleLoader::ModuleLoader(std::vector<std::string> searchDirs, ModuleCache* cache)
+    : searchDirs_(std::move(searchDirs)), cache_(cache) {}
 
 std::string ModuleLoader::findModuleFile(const ImportDecl& imp, const std::string& baseDir) const {
+    std::string cacheKey;
+    if (cache_) {
+        cacheKey = baseDir + '\n' + (!imp.path.empty() ? ("P:" + imp.path) : ("L:" + std::string(imp.isDollarLib ? "$" : "") + imp.libName));
+        if (auto it = cache_->resolvedPaths.find(cacheKey); it != cache_->resolvedPaths.end()) {
+            return it->second;
+        }
+    }
     std::vector<fs::path> candidates;
     if (!imp.path.empty()) {
         candidates.push_back(fs::path(baseDir) / imp.path);
@@ -69,7 +76,9 @@ std::string ModuleLoader::findModuleFile(const ImportDecl& imp, const std::strin
     for (const auto& c : candidates) {
         std::error_code ec;
         if (fs::exists(c, ec) && fs::is_regular_file(c, ec)) {
-            return fs::weakly_canonical(c, ec).string();
+            std::string found = fs::weakly_canonical(c, ec).string();
+            if (cache_) cache_->resolvedPaths[cacheKey] = found;
+            return found;
         }
     }
     return "";
@@ -83,16 +92,26 @@ bool ModuleLoader::loadModuleRecursive(const std::string& filePath,
     }
     loadedFiles_.insert(filePath);
 
-    std::ifstream ifs(filePath, std::ios::binary);
-    if (!ifs) {
-        errors_.push_back({requester ? requester->loc : SourceLocation{},
-                           "Could not open module file '" + filePath + "'"});
-        return false;
+    std::string sourceText;
+    if (cache_) {
+        if (auto it = cache_->sourceFiles.find(filePath); it != cache_->sourceFiles.end()) {
+            sourceText = it->second;
+        }
     }
-    std::ostringstream oss;
-    oss << ifs.rdbuf();
+    if (sourceText.empty()) {
+        std::ifstream ifs(filePath, std::ios::binary);
+        if (!ifs) {
+            errors_.push_back({requester ? requester->loc : SourceLocation{},
+                               "Could not open module file '" + filePath + "'"});
+            return false;
+        }
+        std::ostringstream oss;
+        oss << ifs.rdbuf();
+        sourceText = oss.str();
+        if (cache_) cache_->sourceFiles[filePath] = sourceText;
+    }
 
-    Lexer lex(oss.str(), filePath);
+    Lexer lex(std::move(sourceText), filePath);
     auto tokens = lex.tokenizeAll();
     if (lex.hasErrors()) {
         for (const auto& e : lex.errors()) {

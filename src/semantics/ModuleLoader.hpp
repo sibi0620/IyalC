@@ -2,6 +2,7 @@
 
 #include "ast/AST.hpp"
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -12,9 +13,14 @@ struct ModuleError {
     std::string message;
 };
 
+struct ModuleCache {
+    std::unordered_map<std::string, std::string> sourceFiles;
+    std::unordered_map<std::string, std::string> resolvedPaths;
+};
+
 class ModuleLoader {
 public:
-    explicit ModuleLoader(std::vector<std::string> searchDirs = {});
+    explicit ModuleLoader(std::vector<std::string> searchDirs = {}, ModuleCache* cache = nullptr);
 
     bool resolveImports(Program& program, const std::string& entryFilePath);
 
@@ -24,6 +30,7 @@ public:
 
 private:
     std::vector<std::string> searchDirs_;
+    ModuleCache* cache_ = nullptr;
     std::unordered_set<std::string> loadedFiles_;
     std::vector<ModuleError> errors_;
 
