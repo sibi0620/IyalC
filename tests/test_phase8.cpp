@@ -48,10 +48,10 @@ IYAL_TEST(ffi_extern_c_variadic_and_native_exec) {
     IYAL_ASSERT(cg.emitObjectFile(objPath, err));
 
     std::string linkCmd = "clang \"" + objPath + "\" -o \"" + exePath + "\"";
-    int linkRc = std::system(linkCmd.c_str());
+    int linkRc = iyal_test::decodeExitCode(std::system(linkCmd.c_str()));
     IYAL_ASSERT_EQ(linkRc, 0);
 
-    int runRc = std::system(("\"" + exePath + "\"").c_str());
+    int runRc = iyal_test::runCommandExitCode("\"" + exePath + "\"");
     // "Vanakkam Iyal" has length 13 -> thodakkam returns 13
     IYAL_ASSERT_EQ(runRc, 13);
 

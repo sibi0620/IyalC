@@ -115,6 +115,10 @@ public:
         if (auto* te = dynamic_cast<const TryExpr*>(e)) {
             return std::make_unique<TryExpr>(te->loc, cloneExpr(te->expr.get()));
         }
+        if (auto* tern = dynamic_cast<const TernaryExpr*>(e)) {
+            return std::make_unique<TernaryExpr>(
+                tern->loc, cloneExpr(tern->cond.get()), cloneExpr(tern->thenExpr.get()), cloneExpr(tern->elseExpr.get()));
+        }
         if (auto* lam = dynamic_cast<const LambdaExpr*>(e)) {
             auto c = std::make_unique<LambdaExpr>();
             c->loc = lam->loc;

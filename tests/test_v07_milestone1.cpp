@@ -55,10 +55,10 @@ static int compileAndRun(const std::string& src, const std::string& cmdArgs = ""
 #else
     linkCmd += " -lpthread";
 #endif
-    IYAL_ASSERT_EQ(std::system(linkCmd.c_str()), 0);
+    IYAL_ASSERT_EQ(iyal_test::decodeExitCode(std::system(linkCmd.c_str())), 0);
     std::string runCmd = "\"" + exePath + "\"";
     if (!cmdArgs.empty()) runCmd += " " + cmdArgs;
-    int rc = std::system(runCmd.c_str());
+    int rc = iyal_test::runCommandExitCode(runCmd);
 
     std::filesystem::remove(srcPath);
     std::filesystem::remove(objPath);
@@ -492,6 +492,11 @@ IYAL_TEST(m8_jit_dwarf_cache_and_lsp) {
 #else
         std::string exe = name;
 #endif
+#ifdef IYAL_BUILD_BIN_DIR
+        if (std::filesystem::exists(std::filesystem::path(IYAL_BUILD_BIN_DIR) / exe)) {
+            return (std::filesystem::path(IYAL_BUILD_BIN_DIR) / exe).string();
+        }
+#endif
         for (const auto& p : {
                  std::filesystem::current_path() / "build" / exe,
                  std::filesystem::current_path() / exe,
@@ -499,14 +504,6 @@ IYAL_TEST(m8_jit_dwarf_cache_and_lsp) {
             if (std::filesystem::exists(p)) return p.string();
         }
         return "";
-    };
-
-    auto wrapSysCmd = [](const std::string& c) -> std::string {
-#ifdef _WIN32
-        return "\"" + c + "\"";
-#else
-        return c;
-#endif
     };
 
     std::string iyalcBin = findBin("iyalc");
@@ -523,19 +520,19 @@ IYAL_TEST(m8_jit_dwarf_cache_and_lsp) {
             std::fwrite(prog.data(), 1, prog.size(), f);
             std::fclose(f);
         }
-        int runRc = std::system(wrapSysCmd("\"" + iyalcBin + "\" --run \"" + fPath + "\"").c_str());
+        int runRc = iyal_test::runCommandExitCode("\"" + iyalcBin + "\" --run \"" + fPath + "\"");
         IYAL_ASSERT_EQ(runRc, 77);
 
         // Incremental cache miss -> populates cache, then second run hits cache
         std::string cacheCmd = "\"" + iyalcBin + "\" -c \"" + fPath + "\" -O2 -g --cache-dir \"" +
                                cDir + "\" -o \"" + outObj + "\"";
-        IYAL_ASSERT_EQ(std::system(wrapSysCmd(cacheCmd).c_str()), 0);
+        IYAL_ASSERT_EQ(iyal_test::runCommandExitCode(cacheCmd), 0);
         size_t cacheCount = 0;
         for (const auto& entry : std::filesystem::directory_iterator(cDir)) {
             if (entry.path().extension() == ".o") ++cacheCount;
         }
         IYAL_ASSERT_EQ(cacheCount, static_cast<size_t>(1));
-        IYAL_ASSERT_EQ(std::system(wrapSysCmd(cacheCmd).c_str()), 0);
+        IYAL_ASSERT_EQ(iyal_test::runCommandExitCode(cacheCmd), 0);
         std::filesystem::remove(fPath);
         std::filesystem::remove(outObj);
         std::filesystem::remove_all(cDir);
@@ -562,7 +559,7 @@ IYAL_TEST(m8_jit_dwarf_cache_and_lsp) {
             std::fwrite(payload.data(), 1, payload.size(), f);
             std::fclose(f);
         }
-        int lspRc = std::system(wrapSysCmd("\"" + lspBin + "\" < \"" + inFile + "\" > \"" + outFile + "\"").c_str());
+        int lspRc = iyal_test::runCommandExitCode("\"" + lspBin + "\" < \"" + inFile + "\" > \"" + outFile + "\"");
         IYAL_ASSERT_EQ(lspRc, 0);
         FILE* rf = std::fopen(outFile.c_str(), "rb");
         IYAL_ASSERT(rf != nullptr);

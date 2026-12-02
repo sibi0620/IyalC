@@ -67,13 +67,10 @@ static int compileAndRun(const std::string& src, const std::string& cmdArgs = ""
 #else
     linkCmd += " -lpthread";
 #endif
-    IYAL_ASSERT_EQ(std::system(linkCmd.c_str()), 0);
+    IYAL_ASSERT_EQ(iyal_test::decodeExitCode(std::system(linkCmd.c_str())), 0);
     std::string runCmd = "\"" + exePath + "\"";
     if (!cmdArgs.empty()) runCmd += " " + cmdArgs;
-#ifdef _WIN32
-    runCmd = "\"" + runCmd + "\"";
-#endif
-    int rc = std::system(runCmd.c_str());
+    int rc = iyal_test::runCommandExitCode(runCmd);
 
     std::filesystem::remove(srcPath);
     std::filesystem::remove(objPath);
@@ -247,12 +244,7 @@ IYAL_TEST(mB_warnings_const_eval_and_trait_objects) {
 }
 
 static int runShellCmd(const std::string& cmd) {
-#ifdef _WIN32
-    std::string wrapped = "\"" + cmd + "\"";
-    return std::system(wrapped.c_str());
-#else
-    return std::system(cmd.c_str());
-#endif
+    return iyal_test::runCommandExitCode(cmd);
 }
 
 static std::string getToolPath(const std::string& name) {
@@ -432,6 +424,91 @@ sothanai "dependency test" {
 
     fs::current_path(origCwd);
     fs::remove_all(tmpRoot, ec);
+}
+
+IYAL_TEST(mE_ternary_if) {
+    int rc = compileAndRun(R"(
+        seku sorgal { sorgal_samam }
+
+        vagai EvalResult pattiyal {
+            Ok(en),
+            Err(en)
+        }
+
+        vagai Pet oppu {
+            seyal speak() : en;
+        }
+
+        vagai Dog vaguppu : Pet {
+            pothu:
+                uruvakku() {}
+                seyal speak() : en { thiruppu 11; }
+        }
+
+        vagai Cat vaguppu : Pet {
+            pothu:
+                uruvakku() {}
+                seyal speak() : en { thiruppu 19; }
+        }
+
+        maradha ARR_SZ : en = (10 > 3) ? 3 : 7;
+
+        seyal bump(cnt : *en, val : en) : en {
+            *cnt = *cnt + 1;
+            thiruppu val;
+        }
+
+        seyal test_try_plus_ternary(okFlag : boolium) : EvalResult {
+            edu base := okFlag ? EvalResult.Ok(5) : EvalResult.Err(99);
+            // Postfix '?' mixed with ternary expressions & '-' operator
+            edu v1 : en = base? - 2; // 3
+            edu v2 : en = (v1 == 3) ? base? : 0; // 5
+            edu v3 : en = base? > 4 ? 10 : 20; // 10
+            thiruppu EvalResult.Ok(v1 + v2 + v3); // 18
+        }
+
+        seyal thodakkam() : en {
+            edu maari score : en = 0;
+
+            // Basic + nested ternary (right-associative)
+            edu x : en = -5;
+            edu sign : en = x > 0 ? 1 : x < 0 ? -1 : 0;
+            @(sign == -1) enil { score = score + 10; }
+
+            // Short-circuit check: else branch must NOT run when cond is true
+            edu maari callsA : en = 0;
+            edu maari callsB : en = 0;
+            edu chosen : en = aam ? bump(&callsA, 7) : bump(&callsB, 99);
+            @(chosen == 7 && callsA == 1 && callsB == 0) enil { score = score + 10; }
+
+            // Compile-time const-eval ternary for fixed array size
+            edu fixedArr : [en; ARR_SZ] = [4, 5, 6];
+            @(fixedArr[2] == 6) enil { score = score + 10; }
+
+            // String branches & trait object unification
+            edu label : sorgal = (2 + 2 == 4) ? "yes" : "no";
+            @(sorgal_samam(label, "yes")) enil { score = score + 10; }
+
+            edu pet : Pet = illai ? Dog() : Cat();
+            @(pet.speak() == 19) enil { score = score + 10; }
+
+            // Postfix try '?' interop
+            edu res := test_try_plus_ternary(aam);
+            poruthu res {
+                nilai EvalResult.Ok(v) {
+                    @(v == 18) enil { score = score + 10; }
+                }
+                nilai EvalResult.Err(_e) {}
+            }
+
+            // Inside print/expression arguments cleanly
+            edu mx : en = (12 > 20) ? 12 : 20;
+            @(mx == 20) enil { score = score + 10; }
+
+            thiruppu score; // Expect 70
+        }
+    )");
+    IYAL_ASSERT_EQ(rc, 70);
 }
 
 int main() {

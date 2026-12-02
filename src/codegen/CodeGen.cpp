@@ -2100,6 +2100,54 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
         llvm::Type* okPayTy = toLLVMType(innerTy->enumPayloads.at(okName));
         return builder_->CreateLoad(okPayTy, builder_->CreateStructGEP(innerLLVM, innerAlloca, 1), "try.val");
     }
+    if (auto* tern = dynamic_cast<const TernaryExpr*>(expr)) {
+        llvm::Function* fn = builder_->GetInsertBlock()->getParent();
+        llvm::Value* condVal = genExpr(tern->cond.get());
+
+        llvm::BasicBlock* thenBB = llvm::BasicBlock::Create(*ctx_, "tern.then", fn);
+        llvm::BasicBlock* elseBB = llvm::BasicBlock::Create(*ctx_, "tern.else", fn);
+        llvm::BasicBlock* mergeBB = llvm::BasicBlock::Create(*ctx_, "tern.merge", fn);
+        builder_->CreateCondBr(condVal, thenBB, elseBB);
+
+        llvm::Type* resLLVM = toLLVMType(ty);
+        bool isVoid = resLLVM->isVoidTy();
+
+        auto emitBranch = [&](const Expr* branchExpr, llvm::BasicBlock* bb,
+                              llvm::BasicBlock*& endBBOut) -> llvm::Value* {
+            builder_->SetInsertPoint(bb);
+            llvm::Value* v = genExpr(branchExpr);
+            if (!isVoid && v) {
+                v = coerceValue(v, sema_.getExprType(branchExpr), resLLVM, branchExpr, ty);
+            }
+            endBBOut = builder_->GetInsertBlock();
+            if (!endBBOut->hasTerminator()) {
+                builder_->CreateBr(mergeBB);
+                return v;
+            }
+            endBBOut = nullptr;
+            return nullptr;
+        };
+
+        llvm::BasicBlock* thenEndBB = nullptr;
+        llvm::Value* thenVal = emitBranch(tern->thenExpr.get(), thenBB, thenEndBB);
+        llvm::BasicBlock* elseEndBB = nullptr;
+        llvm::Value* elseVal = emitBranch(tern->elseExpr.get(), elseBB, elseEndBB);
+
+        builder_->SetInsertPoint(mergeBB);
+        if (!thenEndBB && !elseEndBB) {
+            builder_->CreateUnreachable();
+            return nullptr;
+        }
+        if (isVoid) return nullptr;
+
+        if (thenEndBB && elseEndBB) {
+            llvm::PHINode* phi = builder_->CreatePHI(resLLVM, 2, "tern.res");
+            if (thenVal) phi->addIncoming(thenVal, thenEndBB);
+            if (elseVal) phi->addIncoming(elseVal, elseEndBB);
+            return phi;
+        }
+        return thenEndBB ? thenVal : elseVal;
+    }
     if (auto* lam = dynamic_cast<const LambdaExpr*>(expr)) {
         const auto& captures = sema_.getLambdaCaptures(lam);
         llvm::StructType* envStructTy = nullptr;

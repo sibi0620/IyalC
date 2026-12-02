@@ -187,7 +187,8 @@ ContinueStmt   := "thodaru" ";" ;
 
 AssignOrExprStmt := Expr [ "=" Expr ] ";" ;
 
-Expr           := CastExpr ;
+Expr           := TernaryExpr ;
+TernaryExpr    := CastExpr [ "?" Expr ":" TernaryExpr ] ;
 CastExpr       := LogicalOr { "aaga" Type } ;
 LogicalOr      := LogicalAnd { "||" LogicalAnd } ;
 LogicalAnd     := Equality { "&&" Equality } ;
@@ -259,7 +260,8 @@ FieldInit      := IDENT ":" Expr ;
 ### 5.2 Dynamic Trait Objects (`oppu`)
 - An `oppu` interface value (`vagai Writer oppu { seyal write(s : sorgal) : en; }`) acts as both a static generic constraint `<T : Writer>` and a fat-pointer dynamic trait object `{ ptr data, ptr vtable }` supporting heterogeneous arrays `[Writer; N]` and runtime vtable dispatch.
 
-### 5.3 Slices, Ranges, Generic Enums, Propagation (`?`), & String Interpolation
+### 5.3 Slices, Ranges, Ternary `if`, Generic Enums, Propagation (`?`), & String Interpolation
+- **Ternary conditional (`cond ? thenExpr : elseExpr`):** Short-circuiting right-associative conditional expression (`boolium` condition, compatible branch types including `oppu` trait unification and compile-time `maradha` folding), disambiguated cleanly from postfix `?` propagation.
 - `[T]` slices carry `.alavu` (length) and bounds checks; `a..b` / `a..=b` range expressions work in `ovvondraga i ul 0..n` loops.
 - `Thervu<T>` (`Ulladhu`, `Illai`) and `Mudivu<T, E>` (`Sari`, `Thavaru`) support `?` early-return error propagation.
 - Double-quoted strings support inline `{expr}` interpolation (`\"x = {x}\"`).

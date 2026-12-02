@@ -168,6 +168,8 @@ if(IYAL_ENABLE_LLVM)
 
     add_executable(test_v07_milestone1 tests/test_v07_milestone1.cpp)
     target_link_libraries(test_v07_milestone1 PRIVATE iyal_codegen)
+    target_compile_definitions(test_v07_milestone1 PRIVATE IYAL_BUILD_BIN_DIR="$<TARGET_FILE_DIR:iyalc>")
+    add_dependencies(test_v07_milestone1 iyalc iyal-lsp)
     add_test(
         NAME V07_AllMilestones
         COMMAND test_v07_milestone1

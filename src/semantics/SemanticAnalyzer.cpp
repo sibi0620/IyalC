@@ -236,6 +236,45 @@ bool SemanticAnalyzer::evalConstInt(const Expr* e, int64_t& out) const {
             default: return false;
         }
     }
+    if (auto* tern = dynamic_cast<const TernaryExpr*>(e)) {
+        auto evalConstBool = [&](const Expr* be, bool& bOut, auto& self) -> bool {
+            if (!be) return false;
+            if (auto* bl = dynamic_cast<const BoolLitExpr*>(be)) {
+                bOut = bl->value;
+                return true;
+            }
+            if (auto* un = dynamic_cast<const UnaryExpr*>(be)) {
+                if (un->op == TokenKind::BANG && self(un->operand.get(), bOut, self)) {
+                    bOut = !bOut;
+                    return true;
+                }
+                return false;
+            }
+            if (auto* bin = dynamic_cast<const BinaryExpr*>(be)) {
+                if (bin->op == TokenKind::AMP_AMP || bin->op == TokenKind::PIPE_PIPE) {
+                    bool lb = false, rb = false;
+                    if (!self(bin->lhs.get(), lb, self) || !self(bin->rhs.get(), rb, self)) return false;
+                    bOut = (bin->op == TokenKind::AMP_AMP) ? (lb && rb) : (lb || rb);
+                    return true;
+                }
+                int64_t l = 0, r = 0;
+                if (!evalConstInt(bin->lhs.get(), l) || !evalConstInt(bin->rhs.get(), r)) return false;
+                switch (bin->op) {
+                    case TokenKind::EQ_EQ:   bOut = (l == r); return true;
+                    case TokenKind::BANG_EQ: bOut = (l != r); return true;
+                    case TokenKind::LT:      bOut = (l < r);  return true;
+                    case TokenKind::LT_EQ:   bOut = (l <= r); return true;
+                    case TokenKind::GT:      bOut = (l > r);  return true;
+                    case TokenKind::GT_EQ:   bOut = (l >= r); return true;
+                    default: return false;
+                }
+            }
+            return false;
+        };
+        bool condVal = false;
+        if (!evalConstBool(tern->cond.get(), condVal, evalConstBool)) return false;
+        return evalConstInt(condVal ? tern->thenExpr.get() : tern->elseExpr.get(), out);
+    }
     return false;
 }
 
@@ -1594,6 +1633,49 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
                     tryReturnTypes_[expr] = currentReturnType_;
                 }
                 result = innerTy->enumPayloads.at(okName);
+            }
+        }
+    } else if (auto* tern = dynamic_cast<const TernaryExpr*>(expr)) {
+        TypePtr condTy = checkExpr(tern->cond.get());
+        if (condTy->kind != TypeKind::BOOLIUM && condTy->kind != TypeKind::ERROR_TYPE) {
+            error(tern->cond->loc, "Ternary condition must be 'boolium', got '" + condTy->toString() + "'");
+        }
+        TypePtr thenTy = checkExpr(tern->thenExpr.get());
+        TypePtr elseTy = checkExpr(tern->elseExpr.get());
+        if (thenTy->kind == TypeKind::ERROR_TYPE) {
+            result = elseTy;
+        } else if (elseTy->kind == TypeKind::ERROR_TYPE) {
+            result = thenTy;
+        } else if (isAssignable(thenTy, elseTy)) {
+            if (thenTy->isInteger() && dynamic_cast<const IntLitExpr*>(tern->elseExpr.get())) {
+                exprTypes_[tern->elseExpr.get()] = thenTy;
+            } else if (thenTy->isFloat() && dynamic_cast<const FloatLitExpr*>(tern->elseExpr.get())) {
+                exprTypes_[tern->elseExpr.get()] = thenTy;
+            }
+            result = thenTy;
+        } else if (isAssignable(elseTy, thenTy)) {
+            if (elseTy->isInteger() && dynamic_cast<const IntLitExpr*>(tern->thenExpr.get())) {
+                exprTypes_[tern->thenExpr.get()] = elseTy;
+            } else if (elseTy->isFloat() && dynamic_cast<const FloatLitExpr*>(tern->thenExpr.get())) {
+                exprTypes_[tern->thenExpr.get()] = elseTy;
+            }
+            result = elseTy;
+        } else {
+            TypePtr commonIface;
+            if (thenTy->kind == TypeKind::CLASS && elseTy->kind == TypeKind::CLASS) {
+                for (const auto& ifaceName : thenTy->interfaces) {
+                    if (std::find(elseTy->interfaces.begin(), elseTy->interfaces.end(), ifaceName) !=
+                        elseTy->interfaces.end()) {
+                        commonIface = lookupType(ifaceName);
+                        break;
+                    }
+                }
+            }
+            if (commonIface) {
+                result = commonIface;
+            } else {
+                error(tern->loc, "Incompatible branch types in ternary expression: '" +
+                                     thenTy->toString() + "' vs '" + elseTy->toString() + "'");
             }
         }
     } else if (auto* lam = dynamic_cast<const LambdaExpr*>(expr)) {

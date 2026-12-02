@@ -41,8 +41,8 @@ static int compileAndRun(const std::string& src) {
     std::string exePath = (tmpDir / "iyal_v05_test.exe").string();
     std::string err;
     IYAL_ASSERT(cg.emitObjectFile(objPath, err));
-    IYAL_ASSERT_EQ(std::system(("clang \"" + objPath + "\" -o \"" + exePath + "\"").c_str()), 0);
-    int rc = std::system(("\"" + exePath + "\"").c_str());
+    IYAL_ASSERT_EQ(iyal_test::decodeExitCode(std::system(("clang \"" + objPath + "\" -o \"" + exePath + "\"").c_str())), 0);
+    int rc = iyal_test::runCommandExitCode("\"" + exePath + "\"");
 
     std::filesystem::remove(srcPath);
     std::filesystem::remove(objPath);

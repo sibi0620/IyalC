@@ -875,7 +875,80 @@ std::unique_ptr<Stmt> Parser::parseAssignOrExprStmt() {
 // Expressions
 // ============================================================================
 
-std::unique_ptr<Expr> Parser::parseExpr() { return parseCast(); }
+static bool canStartExprToken(TokenKind k) {
+    switch (k) {
+        case TokenKind::INT_LIT:
+        case TokenKind::FLOAT_LIT:
+        case TokenKind::CHAR_LIT:
+        case TokenKind::STRING_LIT:
+        case TokenKind::INTERP_START:
+        case TokenKind::KW_AAM:
+        case TokenKind::KW_ILLAI:
+        case TokenKind::KW_VERUMAI:
+        case TokenKind::KW_SUYA:
+        case TokenKind::KW_SORGAL:
+        case TokenKind::IDENT:
+        case TokenKind::KW_ALAVU_OF:
+        case TokenKind::LPAREN:
+        case TokenKind::LBRACKET:
+        case TokenKind::KW_SEYAL:
+        case TokenKind::BANG:
+        case TokenKind::MINUS:
+        case TokenKind::TILDE:
+        case TokenKind::AMP:
+        case TokenKind::STAR:
+            return true;
+        default:
+            return false;
+    }
+}
+
+bool Parser::hasTernaryColonAhead() const {
+    if (!canStartExprToken(peek(1).kind)) return false;
+    int braceDepth = 0;
+    for (size_t i = 1;; ++i) {
+        const Token& t = peek(i);
+        switch (t.kind) {
+            case TokenKind::END_OF_FILE:
+                return false;
+            case TokenKind::LPAREN:
+            case TokenKind::LBRACKET:
+            case TokenKind::LBRACE:
+                ++braceDepth;
+                break;
+            case TokenKind::RPAREN:
+            case TokenKind::RBRACKET:
+            case TokenKind::RBRACE:
+                if (braceDepth == 0) return false;
+                --braceDepth;
+                break;
+            case TokenKind::SEMICOLON:
+            case TokenKind::COMMA:
+            case TokenKind::EQ:
+                if (braceDepth == 0) return false;
+                break;
+            case TokenKind::COLON:
+                if (braceDepth == 0) return true;
+                break;
+            default:
+                break;
+        }
+    }
+}
+
+std::unique_ptr<Expr> Parser::parseExpr() { return parseTernary(); }
+
+std::unique_ptr<Expr> Parser::parseTernary() {
+    auto cond = parseCast();
+    if (match(TokenKind::QUESTION)) {
+        SourceLocation loc = previous().loc;
+        auto thenExpr = parseExpr();
+        expect(TokenKind::COLON, "Expected ':' in ternary expression");
+        auto elseExpr = parseTernary();
+        return std::make_unique<TernaryExpr>(loc, std::move(cond), std::move(thenExpr), std::move(elseExpr));
+    }
+    return cond;
+}
 
 std::unique_ptr<Expr> Parser::parseCast() {
     auto expr = parseLogicalOr();
@@ -1059,8 +1132,8 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
                 expect(TokenKind::RBRACKET, "Expected ']' after index");
                 expr = std::make_unique<IndexExpr>(loc, std::move(expr), std::move(startExpr));
             }
-        } else if (match(TokenKind::QUESTION)) {
-            SourceLocation loc = previous().loc;
+        } else if (check(TokenKind::QUESTION) && !hasTernaryColonAhead()) {
+            SourceLocation loc = advance().loc;
             expr = std::make_unique<TryExpr>(loc, std::move(expr));
         } else {
             break;

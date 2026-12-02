@@ -63,8 +63,8 @@ static int compileFileAndRun(const std::string& src, OptLevel opt = OptLevel::O2
 #ifdef _WIN32
     if (linkRt) cmd += " -lws2_32";
 #endif
-    IYAL_ASSERT_EQ(std::system(cmd.c_str()), 0);
-    int rc = std::system(("\"" + exePath + "\"").c_str());
+    IYAL_ASSERT_EQ(iyal_test::decodeExitCode(std::system(cmd.c_str())), 0);
+    int rc = iyal_test::runCommandExitCode("\"" + exePath + "\"");
 
     std::filesystem::remove(srcPath);
     std::filesystem::remove(objPath);

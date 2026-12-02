@@ -215,6 +215,14 @@ struct TryExpr : Expr {
         : expr(std::move(e)) { loc = std::move(l); }
 };
 
+struct TernaryExpr : Expr {
+    std::unique_ptr<Expr> cond;
+    std::unique_ptr<Expr> thenExpr;
+    std::unique_ptr<Expr> elseExpr;
+    TernaryExpr(SourceLocation l, std::unique_ptr<Expr> c, std::unique_ptr<Expr> t, std::unique_ptr<Expr> e)
+        : cond(std::move(c)), thenExpr(std::move(t)), elseExpr(std::move(e)) { loc = std::move(l); }
+};
+
 struct BlockStmt;
 struct Param;
 

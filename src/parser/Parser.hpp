@@ -75,7 +75,9 @@ private:
     std::unique_ptr<Stmt> parseAssignOrExprStmt();
 
     // Expressions
+    bool hasTernaryColonAhead() const;
     std::unique_ptr<Expr> parseExpr();
+    std::unique_ptr<Expr> parseTernary();
     std::unique_ptr<Expr> parseCast();
     std::unique_ptr<Expr> parseLogicalOr();
     std::unique_ptr<Expr> parseLogicalAnd();

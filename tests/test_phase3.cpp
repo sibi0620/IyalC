@@ -97,6 +97,31 @@ IYAL_TEST(sema_private_class_access_rejected) {
     IYAL_ASSERT(sema.hasErrors());
 }
 
+IYAL_TEST(sema_ternary_expression_types_and_const_eval) {
+    auto okProg = parseSource(R"(
+        maradha PICK : en = (3 > 1) ? 4 : 8;
+        seyal choose(flag : boolium, a : en, b : en) : en {
+            edu arr : [en; PICK] = [1, 2, 3, 4];
+            thiruppu flag ? a + arr[0] : (b > 0 ? b : -1);
+        }
+    )");
+    SemanticAnalyzer okSema;
+    okSema.analyze(*okProg);
+    IYAL_ASSERT(!okSema.hasErrors());
+
+    auto badProg = parseSource(R"(
+        seyal bad(n : en) : en {
+            edu a := n ? 1 : 2;
+            edu b := (n > 0) ? 1 : "nope";
+            thiruppu a;
+        }
+    )");
+    SemanticAnalyzer badSema;
+    badSema.analyze(*badProg);
+    IYAL_ASSERT(badSema.hasErrors());
+    IYAL_ASSERT_EQ(badSema.errors().size(), size_t(2));
+}
+
 int main() {
     return iyal_test::runAll();
 }
