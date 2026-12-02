@@ -44,6 +44,39 @@ seyal sorgal_kandu(s : sorgal, ch : ezhuthu) : en {
     thiruppu -1;
 }
 
+// Prefix check ("sorgal_thodakkam_ulladha")
+seyal sorgal_thodakkam_ulladha(s : sorgal, prefix : sorgal) : boolium {
+    @(prefix.alavu > s.alavu) enil { thiruppu illai; }
+    edu maari i : ualavu = 0;
+    @(i < prefix.alavu) varai {
+        @(s[i] != prefix[i]) enil { thiruppu illai; }
+        i += 1;
+    }
+    thiruppu aam;
+}
+
+// Substring search ("sorgal_ulladha")
+seyal sorgal_ulladha(haystack : sorgal, needle : sorgal) : boolium {
+    @(needle.alavu == 0) enil { thiruppu aam; }
+    @(needle.alavu > haystack.alavu) enil { thiruppu illai; }
+    edu limit : ualavu = haystack.alavu - needle.alavu;
+    edu maari i : ualavu = 0;
+    @(i <= limit) varai {
+        edu maari matched : boolium = aam;
+        edu maari j : ualavu = 0;
+        @(j < needle.alavu) varai {
+            @(haystack[i + j] != needle[j]) enil {
+                matched = illai;
+                niruthu;
+            }
+            j += 1;
+        }
+        @(matched) enil { thiruppu aam; }
+        i += 1;
+    }
+    thiruppu illai;
+}
+
 // Dynamic RAII string builder ("SorgalValar")
 vagai SorgalValar vaguppu {
     thani:

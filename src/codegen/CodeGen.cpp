@@ -54,6 +54,22 @@ int32_t iyal_fs_remove(const char* path);
 char* iyal_fs_read_file(const char* path, int64_t* out_len);
 int32_t iyal_fs_write_file(const char* path, const char* data, int64_t len, int32_t append);
 char* iyal_fs_list_dir(const char* path);
+int64_t iyal_time_now_ns(void);
+int64_t iyal_time_unix_ms(void);
+int32_t iyal_net_resolve_ipv4(const char* host, uint32_t* out_ip_be);
+int32_t iyal_net_set_nonblocking(int64_t sock, int32_t enabled);
+int32_t iyal_net_set_nodelay(int64_t sock, int32_t enabled);
+int32_t iyal_net_set_reuseaddr(int64_t sock, int32_t enabled);
+int32_t iyal_net_set_timeout_ms(int64_t sock, int32_t rx_ms, int32_t tx_ms);
+int32_t iyal_net_getsock_port(int64_t sock);
+int32_t iyal_net_sendto_ipv4(int64_t sock, const char* buf, int32_t len, uint32_t ip_be, uint16_t port_be);
+int32_t iyal_net_recvfrom_ipv4(int64_t sock, char* buf, int32_t len, uint32_t* out_ip_be, uint16_t* out_port_be);
+int32_t iyal_net_poll_read(int64_t sock, int32_t timeout_ms);
+int32_t iyal_env_set(const char* key, const char* val);
+char* iyal_os_cwd(void);
+char* iyal_exec_capture(const char* cmd, int32_t* out_exit_code);
+void* iyal_mmap_anon(int64_t bytes);
+int32_t iyal_munmap_anon(void* ptr, int64_t bytes);
 }
 
 namespace iyal {
@@ -86,18 +102,37 @@ const HostTargetInfo& getHostTargetInfo() {
 }
 } // namespace
 
-CodeGen::CodeGen(const SemanticAnalyzer& sema, const std::string& moduleName)
+CodeGen::CodeGen(const SemanticAnalyzer& sema, const std::string& moduleName,
+                 const std::string& targetTriple)
     : sema_(sema),
       ctx_(std::make_unique<llvm::LLVMContext>()),
       module_(std::make_unique<llvm::Module>(moduleName, *ctx_)),
       builder_(std::make_unique<llvm::IRBuilder<>>(*ctx_)) {
     const HostTargetInfo& host = getHostTargetInfo();
-    module_->setTargetTriple(host.triple);
-    if (host.target) {
-        llvm::TargetOptions opt;
-        targetMachine_.reset(host.target->createTargetMachine(
-            host.triple, "generic", "", opt, llvm::Reloc::PIC_));
-        module_->setDataLayout(host.layout);
+    if (targetTriple.empty() || targetTriple == host.triple.str()) {
+        module_->setTargetTriple(host.triple);
+        if (host.target) {
+            llvm::TargetOptions opt;
+            targetMachine_.reset(host.target->createTargetMachine(
+                host.triple, "generic", "", opt, llvm::Reloc::PIC_));
+            module_->setDataLayout(host.layout);
+        }
+    } else {
+        llvm::InitializeAllTargetInfos();
+        llvm::InitializeAllTargets();
+        llvm::InitializeAllTargetMCs();
+        llvm::InitializeAllAsmPrinters();
+        llvm::Triple customTriple(llvm::Triple::normalize(targetTriple));
+        module_->setTargetTriple(customTriple);
+        std::string lookupErr;
+        if (const llvm::Target* tgt = llvm::TargetRegistry::lookupTarget(customTriple, lookupErr)) {
+            llvm::TargetOptions opt;
+            targetMachine_.reset(tgt->createTargetMachine(
+                customTriple, "generic", "", opt, llvm::Reloc::PIC_));
+            if (targetMachine_) module_->setDataLayout(targetMachine_->createDataLayout());
+        } else {
+            errors_.push_back("Unknown target triple '" + targetTriple + "': " + lookupErr);
+        }
     }
 
     voidTy_ = llvm::Type::getVoidTy(*ctx_);
@@ -408,8 +443,24 @@ void CodeGen::appendCallArgs(std::vector<llvm::Value*>& args, const CallExpr* ca
     auto effArgs = getEffectiveCallArgs(call);
     for (size_t ai = 0; ai < effArgs.size(); ++ai) {
         const Expr* a = effArgs[ai];
-        llvm::Value* av = genExpr(a);
         TypePtr aTy = sema_.getExprType(a);
+        if (isExt && aTy && aTy->kind == TypeKind::FUNCTION) {
+            if (auto* id = dynamic_cast<const IdentExpr*>(a)) {
+                if (llvm::Function* rawFn = module_->getFunction(id->name)) {
+                    args.push_back(rawFn);
+                    continue;
+                }
+            }
+            if (auto* lam = dynamic_cast<const LambdaExpr*>(a)) {
+                if (sema_.getLambdaCaptures(lam).empty()) {
+                    args.push_back(genLambda(lam, true));
+                    continue;
+                }
+                errors_.push_back("Capturing lambda cannot be passed as a raw C callback to '" +
+                                  call->callee->loc.filename + "'");
+            }
+        }
+        llvm::Value* av = genExpr(a);
         if (isExt && aTy->kind == TypeKind::SORGAL) {
             av = builder_->CreateExtractValue(av, 0, "cstr");
         } else if (ai + paramOffset < fnTy->getNumParams()) {
@@ -633,6 +684,9 @@ void CodeGen::declareExtern(const ExternDecl* ext) {
     auto toExternTy = [&](const TypeNode* n) -> llvm::Type* {
         if (auto* p = dynamic_cast<const PrimitiveTypeNode*>(n)) {
             if (p->kind == TokenKind::KW_SORGAL) return ptrTy_;
+        }
+        if (dynamic_cast<const FuncTypeNode*>(n)) {
+            return ptrTy_; // Raw C function pointer
         }
         return typeNodeToLLVM(n);
     };
@@ -2053,6 +2107,67 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
             }
             return nullptr;
         }
+        if ((mc->name == "bit_ctpop" || mc->name == "bit_clz" ||
+             mc->name == "bit_ctz" || mc->name == "bit_bswap32" ||
+             mc->name == "bit_bswap64") && !mc->args.empty()) {
+            llvm::Value* v = genExpr(mc->args[0].get());
+            if (!v) return nullptr;
+            if (mc->name == "bit_bswap32") {
+                llvm::Value* v32 = (v->getType() == i32Ty_) ? v : builder_->CreateIntCast(v, i32Ty_, false);
+                llvm::Function* fn = llvm::Intrinsic::getOrInsertDeclaration(
+                    module_.get(), llvm::Intrinsic::bswap, {i32Ty_});
+                return builder_->CreateCall(fn, {v32}, "bswap32");
+            }
+            llvm::Value* v64 = (v->getType() == i64Ty_) ? v : builder_->CreateIntCast(v, i64Ty_, false);
+            if (mc->name == "bit_bswap64") {
+                llvm::Function* fn = llvm::Intrinsic::getOrInsertDeclaration(
+                    module_.get(), llvm::Intrinsic::bswap, {i64Ty_});
+                return builder_->CreateCall(fn, {v64}, "bswap64");
+            }
+            if (mc->name == "bit_ctpop") {
+                llvm::Function* fn = llvm::Intrinsic::getOrInsertDeclaration(
+                    module_.get(), llvm::Intrinsic::ctpop, {i64Ty_});
+                return builder_->CreateCall(fn, {v64}, "ctpop");
+            }
+            llvm::Intrinsic::ID id = (mc->name == "bit_clz") ? llvm::Intrinsic::ctlz : llvm::Intrinsic::cttz;
+            llvm::Function* fn = llvm::Intrinsic::getOrInsertDeclaration(module_.get(), id, {i64Ty_});
+            return builder_->CreateCall(fn, {v64, llvm::ConstantInt::get(i1Ty_, 0)}, "bitz");
+        }
+        if (mc->name == "atomic_load" && !mc->args.empty()) {
+            llvm::Value* p = genExpr(mc->args[0].get());
+            llvm::LoadInst* ld = builder_->CreateLoad(i64Ty_, p, "at.load");
+            ld->setAtomic(llvm::AtomicOrdering::SequentiallyConsistent);
+            ld->setAlignment(llvm::Align(8));
+            return ld;
+        }
+        if (mc->name == "atomic_store" && mc->args.size() >= 2) {
+            llvm::Value* p = genExpr(mc->args[0].get());
+            llvm::Value* v = genExpr(mc->args[1].get());
+            if (v->getType() != i64Ty_) v = builder_->CreateIntCast(v, i64Ty_, true);
+            llvm::StoreInst* st = builder_->CreateStore(v, p);
+            st->setAtomic(llvm::AtomicOrdering::SequentiallyConsistent);
+            st->setAlignment(llvm::Align(8));
+            return nullptr;
+        }
+        if (mc->name == "atomic_add" && mc->args.size() >= 2) {
+            llvm::Value* p = genExpr(mc->args[0].get());
+            llvm::Value* d = genExpr(mc->args[1].get());
+            if (d->getType() != i64Ty_) d = builder_->CreateIntCast(d, i64Ty_, true);
+            return builder_->CreateAtomicRMW(llvm::AtomicRMWInst::Add, p, d,
+                                             llvm::MaybeAlign(8), llvm::AtomicOrdering::SequentiallyConsistent);
+        }
+        if (mc->name == "atomic_cas" && mc->args.size() >= 3) {
+            llvm::Value* p = genExpr(mc->args[0].get());
+            llvm::Value* expV = genExpr(mc->args[1].get());
+            llvm::Value* desV = genExpr(mc->args[2].get());
+            if (expV->getType() != i64Ty_) expV = builder_->CreateIntCast(expV, i64Ty_, true);
+            if (desV->getType() != i64Ty_) desV = builder_->CreateIntCast(desV, i64Ty_, true);
+            auto* res = builder_->CreateAtomicCmpXchg(
+                p, expV, desV, llvm::MaybeAlign(8),
+                llvm::AtomicOrdering::SequentiallyConsistent,
+                llvm::AtomicOrdering::SequentiallyConsistent);
+            return builder_->CreateExtractValue(res, 1, "cas.ok");
+        }
     }
     if (auto* te = dynamic_cast<const TryExpr*>(expr)) {
         TypePtr innerTy = sema_.getExprType(te->expr.get());
@@ -2149,63 +2264,72 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
         return thenEndBB ? thenVal : elseVal;
     }
     if (auto* lam = dynamic_cast<const LambdaExpr*>(expr)) {
-        const auto& captures = sema_.getLambdaCaptures(lam);
-        llvm::StructType* envStructTy = nullptr;
-        llvm::Value* envPtr = llvm::ConstantPointerNull::get(ptrTy_);
-        std::vector<llvm::Type*> capLLVMTys;
-        if (!captures.empty()) {
-            for (const auto& c : captures) {
-                capLLVMTys.push_back(toLLVMType(c.type));
-            }
-            envStructTy = llvm::StructType::get(*ctx_, capLLVMTys);
-            uint64_t envBytes = module_->getDataLayout().getTypeAllocSize(envStructTy);
-            if (envBytes == 0) envBytes = 1;
-            envPtr = builder_->CreateCall(getMallocFn(), {llvm::ConstantInt::get(i64Ty_, envBytes)}, "closure.env");
-            for (size_t i = 0; i < captures.size(); ++i) {
-                VarSlot* slot = lookupVar(captures[i].name);
-                if (slot) {
-                    llvm::Value* cv = builder_->CreateLoad(slot->llvmType, slot->ptr, captures[i].name);
-                    llvm::Value* dst = builder_->CreateStructGEP(envStructTy, envPtr, static_cast<unsigned>(i));
-                    builder_->CreateStore(cv, dst);
-                }
+        return genLambda(lam, false);
+    }
+
+    return nullptr;
+}
+
+llvm::Value* CodeGen::genLambda(const LambdaExpr* lam, bool rawCFunction) {
+    TypePtr ty = sema_.getExprType(lam);
+    const auto& captures = sema_.getLambdaCaptures(lam);
+    llvm::StructType* envStructTy = nullptr;
+    llvm::Value* envPtr = llvm::ConstantPointerNull::get(ptrTy_);
+    std::vector<llvm::Type*> capLLVMTys;
+    if (!rawCFunction && !captures.empty()) {
+        for (const auto& c : captures) {
+            capLLVMTys.push_back(toLLVMType(c.type));
+        }
+        envStructTy = llvm::StructType::get(*ctx_, capLLVMTys);
+        uint64_t envBytes = module_->getDataLayout().getTypeAllocSize(envStructTy);
+        if (envBytes == 0) envBytes = 1;
+        envPtr = builder_->CreateCall(getMallocFn(), {llvm::ConstantInt::get(i64Ty_, envBytes)}, "closure.env");
+        for (size_t i = 0; i < captures.size(); ++i) {
+            VarSlot* slot = lookupVar(captures[i].name);
+            if (slot) {
+                llvm::Value* cv = builder_->CreateLoad(slot->llvmType, slot->ptr, captures[i].name);
+                llvm::Value* dst = builder_->CreateStructGEP(envStructTy, envPtr, static_cast<unsigned>(i));
+                builder_->CreateStore(cv, dst);
             }
         }
+    }
 
-        llvm::BasicBlock* savedBB = builder_->GetInsertBlock();
-        llvm::DIScope* prevDIScope = currentDIScope_;
-        llvm::DebugLoc savedDebugLoc = builder_->getCurrentDebugLocation();
-        TypePtr prevRetTy = currentReturnType_;
-        currentReturnType_ = sema_.lookupTypeNode(lam->returnType.get());
-        auto savedVars = std::move(namedValues_);
-        auto savedDefers = std::move(deferScopes_);
-        auto savedLoops = std::move(loopStack_);
-        namedValues_.clear();
-        deferScopes_.clear();
-        loopStack_.clear();
+    llvm::BasicBlock* savedBB = builder_->GetInsertBlock();
+    llvm::DIScope* prevDIScope = currentDIScope_;
+    llvm::DebugLoc savedDebugLoc = builder_->getCurrentDebugLocation();
+    TypePtr prevRetTy = currentReturnType_;
+    currentReturnType_ = sema_.lookupTypeNode(lam->returnType.get());
+    auto savedVars = std::move(namedValues_);
+    auto savedDefers = std::move(deferScopes_);
+    auto savedLoops = std::move(loopStack_);
+    namedValues_.clear();
+    deferScopes_.clear();
+    loopStack_.clear();
 
-        std::string lamName = "__iyal_lambda_" + std::to_string(lambdaCounter_++);
-        std::vector<llvm::Type*> pTys{ptrTy_};
-        for (const auto& p : lam->params) pTys.push_back(typeNodeToLLVM(p.second.get()));
-        llvm::Type* retTy = lam->returnType ? typeNodeToLLVM(lam->returnType.get()) : voidTy_;
-        auto* fnTy = llvm::FunctionType::get(retTy, pTys, false);
-        auto* lamFn = llvm::Function::Create(fnTy, llvm::Function::InternalLinkage, lamName, module_.get());
+    std::string lamName = (rawCFunction ? "__iyal_ccb_" : "__iyal_lambda_") + std::to_string(lambdaCounter_++);
+    std::vector<llvm::Type*> pTys;
+    if (!rawCFunction) pTys.push_back(ptrTy_);
+    for (const auto& p : lam->params) pTys.push_back(typeNodeToLLVM(p.second.get()));
+    llvm::Type* retTy = lam->returnType ? typeNodeToLLVM(lam->returnType.get()) : voidTy_;
+    auto* fnTy = llvm::FunctionType::get(retTy, pTys, false);
+    auto* lamFn = llvm::Function::Create(fnTy, llvm::Function::InternalLinkage, lamName, module_.get());
 
-        if (diBuilder_) {
-            currentDIScope_ = attachDebugFunction(lamFn, lamName, lam->loc.line);
-            setDebugLocation(lam->loc);
-        } else {
-            currentDIScope_ = nullptr;
-            builder_->SetCurrentDebugLocation(llvm::DebugLoc());
-        }
+    if (diBuilder_) {
+        currentDIScope_ = attachDebugFunction(lamFn, lamName, lam->loc.line);
+        setDebugLocation(lam->loc);
+    } else {
+        currentDIScope_ = nullptr;
+        builder_->SetCurrentDebugLocation(llvm::DebugLoc());
+    }
 
-        auto* entry = llvm::BasicBlock::Create(*ctx_, "entry", lamFn);
-        builder_->SetInsertPoint(entry);
-        pushScope();
-        auto argIt = lamFn->arg_begin();
+    auto* entry = llvm::BasicBlock::Create(*ctx_, "entry", lamFn);
+    builder_->SetInsertPoint(entry);
+    pushScope();
+    auto argIt = lamFn->arg_begin();
+    if (!rawCFunction) {
         argIt->setName("__env");
         llvm::Value* envArg = &*argIt;
         ++argIt;
-
         if (!captures.empty()) {
             for (size_t i = 0; i < captures.size(); ++i) {
                 llvm::Value* capPtr = builder_->CreateStructGEP(
@@ -2213,33 +2337,31 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
                 (*namedValues_.rbegin())[captures[i].name] = VarSlot{capPtr, capLLVMTys[i], captures[i].type};
             }
         }
-
-        for (size_t i = 0; i < lam->params.size(); ++i, ++argIt) {
-            argIt->setName(lam->params[i].first);
-            llvm::AllocaInst* alloca = createEntryAlloca(lamFn, argIt->getType(), lam->params[i].first);
-            builder_->CreateStore(&*argIt, alloca);
-            (*namedValues_.rbegin())[lam->params[i].first] =
-                VarSlot{alloca, argIt->getType(), ty && i < ty->paramTypes.size() ? ty->paramTypes[i] : types::en()};
-        }
-        genBlock(lam->body.get(), false);
-        if (!builder_->GetInsertBlock()->hasTerminator()) {
-            emitAllDefers();
-            if (retTy->isVoidTy()) builder_->CreateRetVoid();
-            else builder_->CreateRet(llvm::Constant::getNullValue(retTy));
-        }
-        popScope(false);
-
-        namedValues_ = std::move(savedVars);
-        deferScopes_ = std::move(savedDefers);
-        loopStack_ = std::move(savedLoops);
-        currentReturnType_ = prevRetTy;
-        currentDIScope_ = prevDIScope;
-        builder_->SetInsertPoint(savedBB);
-        builder_->SetCurrentDebugLocation(savedDebugLoc);
-        return packClosure(lamFn, envPtr);
     }
 
-    return nullptr;
+    for (size_t i = 0; i < lam->params.size(); ++i, ++argIt) {
+        argIt->setName(lam->params[i].first);
+        llvm::AllocaInst* alloca = createEntryAlloca(lamFn, argIt->getType(), lam->params[i].first);
+        builder_->CreateStore(&*argIt, alloca);
+        (*namedValues_.rbegin())[lam->params[i].first] =
+            VarSlot{alloca, argIt->getType(), ty && i < ty->paramTypes.size() ? ty->paramTypes[i] : types::en()};
+    }
+    genBlock(lam->body.get(), false);
+    if (!builder_->GetInsertBlock()->hasTerminator()) {
+        emitAllDefers();
+        if (retTy->isVoidTy()) builder_->CreateRetVoid();
+        else builder_->CreateRet(llvm::Constant::getNullValue(retTy));
+    }
+    popScope(false);
+
+    namedValues_ = std::move(savedVars);
+    deferScopes_ = std::move(savedDefers);
+    loopStack_ = std::move(savedLoops);
+    currentReturnType_ = prevRetTy;
+    currentDIScope_ = prevDIScope;
+    builder_->SetInsertPoint(savedBB);
+    builder_->SetCurrentDebugLocation(savedDebugLoc);
+    return rawCFunction ? static_cast<llvm::Value*>(lamFn) : packClosure(lamFn, envPtr);
 }
 
 std::string CodeGen::emitIRString() const {
@@ -2283,7 +2405,8 @@ bool CodeGen::emitObjectFile(const std::string& path, std::string& errOut) const
     return true;
 }
 
-int CodeGen::runJIT(const std::vector<std::string>& args, std::string& errOut) {
+int CodeGen::runJIT(const std::vector<std::string>& args, std::string& errOut,
+                    const std::vector<std::string>& extraLibs) {
     if (!module_ || !ctx_) {
         errOut = "No module available for JIT execution";
         return 1;
@@ -2304,6 +2427,29 @@ int CodeGen::runJIT(const std::vector<std::string>& args, std::string& errOut) {
         llvm::consumeError(procGen.takeError());
     }
 
+    for (const auto& lib : extraLibs) {
+        if (lib.empty()) continue;
+        std::vector<std::string> candidates{lib};
+#ifdef _WIN32
+        candidates.push_back(lib + ".dll");
+        candidates.push_back("lib" + lib + ".dll");
+#elif defined(__APPLE__)
+        candidates.push_back("lib" + lib + ".dylib");
+#else
+        candidates.push_back("lib" + lib + ".so");
+        candidates.push_back("lib" + lib + ".so.0");
+#endif
+        for (const auto& cand : candidates) {
+            auto libGen = llvm::orc::DynamicLibrarySearchGenerator::Load(
+                cand.c_str(), jit->getDataLayout().getGlobalPrefix());
+            if (libGen) {
+                jd.addGenerator(std::move(*libGen));
+                break;
+            }
+            llvm::consumeError(libGen.takeError());
+        }
+    }
+
     llvm::orc::SymbolMap rtSyms;
     auto bindSym = [&](const char* name, auto* fnPtr) {
         rtSyms[jit->mangleAndIntern(name)] = llvm::orc::ExecutorSymbolDef(
@@ -2320,14 +2466,26 @@ int CodeGen::runJIT(const std::vector<std::string>& args, std::string& errOut) {
     bindSym("putchar", &std::putchar);
     bindSym("system", &std::system);
     bindSym("getenv", &std::getenv);
+    bindSym("qsort", &std::qsort);
     bindSym("iyal_net_init", &iyal_net_init);
     bindSym("iyal_net_close", &iyal_net_close);
     bindSym("iyal_net_bind_ipv4", &iyal_net_bind_ipv4);
     bindSym("iyal_net_connect_ipv4", &iyal_net_connect_ipv4);
     bindSym("iyal_net_accept", &iyal_net_accept);
+    bindSym("iyal_net_resolve_ipv4", &iyal_net_resolve_ipv4);
+    bindSym("iyal_net_set_nonblocking", &iyal_net_set_nonblocking);
+    bindSym("iyal_net_set_nodelay", &iyal_net_set_nodelay);
+    bindSym("iyal_net_set_reuseaddr", &iyal_net_set_reuseaddr);
+    bindSym("iyal_net_set_timeout_ms", &iyal_net_set_timeout_ms);
+    bindSym("iyal_net_getsock_port", &iyal_net_getsock_port);
+    bindSym("iyal_net_sendto_ipv4", &iyal_net_sendto_ipv4);
+    bindSym("iyal_net_recvfrom_ipv4", &iyal_net_recvfrom_ipv4);
+    bindSym("iyal_net_poll_read", &iyal_net_poll_read);
     bindSym("iyal_thread_spawn_raw", &iyal_thread_spawn_raw);
     bindSym("iyal_thread_join", &iyal_thread_join);
     bindSym("iyal_sleep_ms", &iyal_sleep_ms);
+    bindSym("iyal_time_now_ns", &iyal_time_now_ns);
+    bindSym("iyal_time_unix_ms", &iyal_time_unix_ms);
     bindSym("iyal_mutex_new", &iyal_mutex_new);
     bindSym("iyal_mutex_lock", &iyal_mutex_lock);
     bindSym("iyal_mutex_unlock", &iyal_mutex_unlock);
@@ -2344,6 +2502,11 @@ int CodeGen::runJIT(const std::vector<std::string>& args, std::string& errOut) {
     bindSym("iyal_fs_read_file", &iyal_fs_read_file);
     bindSym("iyal_fs_write_file", &iyal_fs_write_file);
     bindSym("iyal_fs_list_dir", &iyal_fs_list_dir);
+    bindSym("iyal_env_set", &iyal_env_set);
+    bindSym("iyal_os_cwd", &iyal_os_cwd);
+    bindSym("iyal_exec_capture", &iyal_exec_capture);
+    bindSym("iyal_mmap_anon", &iyal_mmap_anon);
+    bindSym("iyal_munmap_anon", &iyal_munmap_anon);
 
     if (auto err = jd.define(llvm::orc::absoluteSymbols(std::move(rtSyms)))) {
         errOut = llvm::toString(std::move(err));

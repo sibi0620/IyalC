@@ -12,6 +12,15 @@ veliyil "C" seyal iyal_net_close(sock : en) : en32;
 veliyil "C" seyal iyal_net_bind_ipv4(sock : en, ip_be : uen32, port_be : uen16) : en32;
 veliyil "C" seyal iyal_net_connect_ipv4(sock : en, ip_be : uen32, port_be : uen16) : en32;
 veliyil "C" seyal iyal_net_accept(sock : en) : en;
+veliyil "C" seyal iyal_net_resolve_ipv4(host : *ezhuthu, out_ip_be : *uen32) : en32;
+veliyil "C" seyal iyal_net_set_nonblocking(sock : en, enabled : en32) : en32;
+veliyil "C" seyal iyal_net_set_nodelay(sock : en, enabled : en32) : en32;
+veliyil "C" seyal iyal_net_set_reuseaddr(sock : en, enabled : en32) : en32;
+veliyil "C" seyal iyal_net_set_timeout_ms(sock : en, rx_ms : en32, tx_ms : en32) : en32;
+veliyil "C" seyal iyal_net_getsock_port(sock : en) : en32;
+veliyil "C" seyal iyal_net_sendto_ipv4(sock : en, buf : *ezhuthu, len : en32, ip_be : uen32, port_be : uen16) : en32;
+veliyil "C" seyal iyal_net_recvfrom_ipv4(sock : en, buf : *ezhuthu, len : en32, out_ip_be : *uen32, out_port_be : *uen16) : en32;
+veliyil "C" seyal iyal_net_poll_read(sock : en, timeout_ms : en32) : en32;
 
 maradha AF_INET_IYAL     : en32 = 2;
 maradha SOCK_STREAM_IYAL : en32 = 1;
@@ -82,6 +91,39 @@ vagai ValaiThodarbu vaguppu {
             thiruppu iyal_net_connect_ipv4(suya.fd, addr, net_port) == 0;
         }
 
+        seyal inai_host(host : sorgal, port : uen16) : boolium {
+            edu maari addr : uen32 = 0;
+            @(iyal_net_resolve_ipv4(c_sorgal!(host), &addr) != 0) enil {
+                thiruppu illai;
+            }
+            edu net_port : uen16 = htons_iyal(port);
+            thiruppu iyal_net_connect_ipv4(suya.fd, addr, net_port) == 0;
+        }
+
+        seyal set_nonblocking(enabled : boolium) : boolium {
+            thiruppu iyal_net_set_nonblocking(suya.fd, enabled ? (1 aaga en32) : (0 aaga en32)) == 0;
+        }
+
+        seyal set_nodelay(enabled : boolium) : boolium {
+            thiruppu iyal_net_set_nodelay(suya.fd, enabled ? (1 aaga en32) : (0 aaga en32)) == 0;
+        }
+
+        seyal set_reuseaddr(enabled : boolium) : boolium {
+            thiruppu iyal_net_set_reuseaddr(suya.fd, enabled ? (1 aaga en32) : (0 aaga en32)) == 0;
+        }
+
+        seyal set_timeout_ms(rx_ms : en32, tx_ms : en32) : boolium {
+            thiruppu iyal_net_set_timeout_ms(suya.fd, rx_ms, tx_ms) == 0;
+        }
+
+        seyal port() : en32 {
+            thiruppu iyal_net_getsock_port(suya.fd);
+        }
+
+        seyal poll_read(timeout_ms : en32) : en32 {
+            thiruppu iyal_net_poll_read(suya.fd, timeout_ms);
+        }
+
         seyal kattupaduthu(ip : sorgal, port : uen16) : boolium {
             edu addr : uen32 = ipv4_parse(ip);
             edu net_port : uen16 = htons_iyal(port);
@@ -102,6 +144,83 @@ vagai ValaiThodarbu vaguppu {
 
         seyal peru(buf : *ezhuthu, max_len : en32) : en32 {
             thiruppu recv(suya.fd, buf, max_len, 0);
+        }
+
+        seyal moodu() : inmai {
+            @(suya.fd >= 0) enil {
+                iyal_net_close(suya.fd);
+                suya.fd = -1;
+            }
+        }
+
+        azhi() {
+            suya.moodu();
+        }
+}
+
+// Pure-Iyal DNS helper -> big-endian IPv4 (returns 0 on failure)
+seyal net_resolve_ipv4(host : sorgal) : uen32 {
+    iyal_net_init();
+    edu maari out_ip : uen32 = 0;
+    @(iyal_net_resolve_ipv4(c_sorgal!(host), &out_ip) != 0) enil {
+        thiruppu 0;
+    }
+    thiruppu out_ip;
+}
+
+// High-speed UDP datagram socket ("UdpThodarbu") for game netcode & telemetry
+vagai UdpThodarbu vaguppu {
+    pothu:
+        fd : en;
+
+        uruvakku() {
+            iyal_net_init();
+            suya.fd = socket(AF_INET_IYAL, SOCK_DGRAM_IYAL, 0);
+        }
+
+        seyal seriyadhaa() : boolium {
+            thiruppu suya.fd >= 0;
+        }
+
+        seyal kattupaduthu(ip : sorgal, port : uen16) : boolium {
+            edu addr : uen32 = ipv4_parse(ip);
+            edu net_port : uen16 = htons_iyal(port);
+            thiruppu iyal_net_bind_ipv4(suya.fd, addr, net_port) == 0;
+        }
+
+        seyal port() : en32 {
+            thiruppu iyal_net_getsock_port(suya.fd);
+        }
+
+        seyal set_nonblocking(enabled : boolium) : boolium {
+            thiruppu iyal_net_set_nonblocking(suya.fd, enabled ? (1 aaga en32) : (0 aaga en32)) == 0;
+        }
+
+        seyal set_timeout_ms(rx_ms : en32, tx_ms : en32) : boolium {
+            thiruppu iyal_net_set_timeout_ms(suya.fd, rx_ms, tx_ms) == 0;
+        }
+
+        seyal poll_read(timeout_ms : en32) : en32 {
+            thiruppu iyal_net_poll_read(suya.fd, timeout_ms);
+        }
+
+        seyal anuppu_to(ip : sorgal, port : uen16, buf : *ezhuthu, len : en32) : en32 {
+            edu addr : uen32 = ipv4_parse(ip);
+            edu net_port : uen16 = htons_iyal(port);
+            thiruppu iyal_net_sendto_ipv4(suya.fd, buf, len, addr, net_port);
+        }
+
+        seyal anuppu_sorgal_to(ip : sorgal, port : uen16, data : sorgal) : en32 {
+            thiruppu suya.anuppu_to(ip, port, c_sorgal!(data), data.alavu aaga en32);
+        }
+
+        seyal peru_from(buf : *ezhuthu, max_len : en32, out_ip_be : *uen32, out_port_host : *uen16) : en32 {
+            edu maari raw_port : uen16 = 0;
+            edu n : en32 = iyal_net_recvfrom_ipv4(suya.fd, buf, max_len, out_ip_be, &raw_port);
+            @(n >= 0 && out_port_host != verumai) enil {
+                *out_port_host = ntohs_iyal(raw_port);
+            }
+            thiruppu n;
         }
 
         seyal moodu() : inmai {

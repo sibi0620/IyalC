@@ -186,6 +186,16 @@ if(IYAL_ENABLE_LLVM)
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
 
+    add_executable(test_v09_features tests/test_v09_features.cpp)
+    target_link_libraries(test_v09_features PRIVATE iyal_codegen)
+    target_compile_definitions(test_v09_features PRIVATE IYAL_BUILD_BIN_DIR="$<TARGET_FILE_DIR:iyalc>")
+    add_dependencies(test_v09_features iyalc iyal-fmt iyal-lsp)
+    add_test(
+        NAME V09_GameSystemsNetApp
+        COMMAND test_v09_features
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+
     install(TARGETS iyalc RUNTIME DESTINATION bin)
 endif()
 

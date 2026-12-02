@@ -1,4 +1,10 @@
-/* Minimal portable socket, threading, & filesystem ABI bridge for Iyal across Windows, Linux, and macOS. */
+/* Minimal portable socket, threading, timing, process & filesystem ABI bridge for Iyal across Windows, Linux, and macOS. */
+#ifndef _WIN32
+#ifndef _POSIX_C_SOURCE
+#define _POSIX_C_SOURCE 200809L
+#endif
+#endif
+
 #include <stdint.h>
 #include <stdio.h>
 #include <stdlib.h>
@@ -19,10 +25,18 @@ int32_t iyal_net_close(int64_t sock) {
 #else
 #include <arpa/inet.h>
 #include <dirent.h>
+#include <fcntl.h>
+#include <netdb.h>
 #include <netinet/in.h>
+#include <netinet/tcp.h>
+#include <poll.h>
 #include <pthread.h>
+#include <sys/mman.h>
 #include <sys/socket.h>
 #include <sys/stat.h>
+#include <sys/time.h>
+#include <sys/wait.h>
+#include <time.h>
 #include <unistd.h>
 int32_t iyal_net_init(void) { return 0; }
 int32_t iyal_net_close(int64_t sock) { return (int32_t)close((int)sock); }
@@ -177,7 +191,12 @@ int32_t iyal_thread_join(int64_t handle) {
 }
 
 void iyal_sleep_ms(int64_t ms) {
-    if (ms > 0) usleep((useconds_t)(ms * 1000));
+    if (ms > 0) {
+        struct timespec req;
+        req.tv_sec = (time_t)(ms / 1000);
+        req.tv_nsec = (long)((ms % 1000) * 1000000LL);
+        nanosleep(&req, NULL);
+    }
 }
 
 void* iyal_mutex_new(void) {
@@ -357,4 +376,278 @@ char* iyal_fs_list_dir(const char* path) {
     closedir(d);
 #endif
     return out;
+}
+
+/* ---------------- Monotonic & Wall Timing ---------------- */
+
+int64_t iyal_time_now_ns(void) {
+#ifdef _WIN32
+    LARGE_INTEGER freq, counter;
+    QueryPerformanceFrequency(&freq);
+    QueryPerformanceCounter(&counter);
+    if (freq.QuadPart == 0) return 0;
+    int64_t sec = counter.QuadPart / freq.QuadPart;
+    int64_t rem = counter.QuadPart % freq.QuadPart;
+    return sec * 1000000000LL + (rem * 1000000000LL) / freq.QuadPart;
+#else
+    struct timespec ts;
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) != 0) return 0;
+    return (int64_t)ts.tv_sec * 1000000000LL + (int64_t)ts.tv_nsec;
+#endif
+}
+
+int64_t iyal_time_unix_ms(void) {
+#ifdef _WIN32
+    FILETIME ft;
+    ULARGE_INTEGER uli;
+    GetSystemTimeAsFileTime(&ft);
+    uli.LowPart = ft.dwLowDateTime;
+    uli.HighPart = ft.dwHighDateTime;
+    return (int64_t)((uli.QuadPart - 116444736000000000ULL) / 10000ULL);
+#else
+    struct timespec ts;
+    if (clock_gettime(CLOCK_REALTIME, &ts) != 0) return 0;
+    return (int64_t)ts.tv_sec * 1000LL + (int64_t)(ts.tv_nsec / 1000000LL);
+#endif
+}
+
+/* ---------------- Extended Networking (DNS, UDP, Non-blocking, Poll) ---------------- */
+
+int32_t iyal_net_resolve_ipv4(const char* host, uint32_t* out_ip_be) {
+    if (!host || !out_ip_be) return -1;
+    struct addrinfo hints;
+    memset(&hints, 0, sizeof(hints));
+    hints.ai_family = AF_INET;
+    struct addrinfo* res = NULL;
+    if (getaddrinfo(host, NULL, &hints, &res) != 0 || !res) {
+        return -1;
+    }
+    const struct sockaddr_in* sin = (const struct sockaddr_in*)res->ai_addr;
+    *out_ip_be = sin->sin_addr.s_addr;
+    freeaddrinfo(res);
+    return 0;
+}
+
+int32_t iyal_net_set_nonblocking(int64_t sock, int32_t enabled) {
+#ifdef _WIN32
+    u_long mode = enabled ? 1UL : 0UL;
+    return (int32_t)ioctlsocket((SOCKET)sock, FIONBIO, &mode);
+#else
+    int flags = fcntl((int)sock, F_GETFL, 0);
+    if (flags < 0) return -1;
+    if (enabled) flags |= O_NONBLOCK;
+    else flags &= ~O_NONBLOCK;
+    return (int32_t)fcntl((int)sock, F_SETFL, flags);
+#endif
+}
+
+int32_t iyal_net_set_nodelay(int64_t sock, int32_t enabled) {
+    int flag = enabled ? 1 : 0;
+#ifdef _WIN32
+    return (int32_t)setsockopt((SOCKET)sock, IPPROTO_TCP, TCP_NODELAY, (const char*)&flag, (int)sizeof(flag));
+#else
+    return (int32_t)setsockopt((int)sock, IPPROTO_TCP, TCP_NODELAY, &flag, (socklen_t)sizeof(flag));
+#endif
+}
+
+int32_t iyal_net_set_reuseaddr(int64_t sock, int32_t enabled) {
+    int flag = enabled ? 1 : 0;
+#ifdef _WIN32
+    return (int32_t)setsockopt((SOCKET)sock, SOL_SOCKET, SO_REUSEADDR, (const char*)&flag, (int)sizeof(flag));
+#else
+    return (int32_t)setsockopt((int)sock, SOL_SOCKET, SO_REUSEADDR, &flag, (socklen_t)sizeof(flag));
+#endif
+}
+
+int32_t iyal_net_set_timeout_ms(int64_t sock, int32_t rx_ms, int32_t tx_ms) {
+#ifdef _WIN32
+    if (rx_ms >= 0) {
+        DWORD tv = (DWORD)rx_ms;
+        if (setsockopt((SOCKET)sock, SOL_SOCKET, SO_RCVTIMEO, (const char*)&tv, (int)sizeof(tv)) != 0) return -1;
+    }
+    if (tx_ms >= 0) {
+        DWORD tv = (DWORD)tx_ms;
+        if (setsockopt((SOCKET)sock, SOL_SOCKET, SO_SNDTIMEO, (const char*)&tv, (int)sizeof(tv)) != 0) return -1;
+    }
+    return 0;
+#else
+    if (rx_ms >= 0) {
+        struct timeval tv;
+        tv.tv_sec = rx_ms / 1000;
+        tv.tv_usec = (suseconds_t)((rx_ms % 1000) * 1000);
+        if (setsockopt((int)sock, SOL_SOCKET, SO_RCVTIMEO, &tv, (socklen_t)sizeof(tv)) != 0) return -1;
+    }
+    if (tx_ms >= 0) {
+        struct timeval tv;
+        tv.tv_sec = tx_ms / 1000;
+        tv.tv_usec = (suseconds_t)((tx_ms % 1000) * 1000);
+        if (setsockopt((int)sock, SOL_SOCKET, SO_SNDTIMEO, &tv, (socklen_t)sizeof(tv)) != 0) return -1;
+    }
+    return 0;
+#endif
+}
+
+int32_t iyal_net_getsock_port(int64_t sock) {
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+#ifdef _WIN32
+    int len = (int)sizeof(addr);
+    if (getsockname((SOCKET)sock, (struct sockaddr*)&addr, &len) != 0) return -1;
+#else
+    socklen_t len = (socklen_t)sizeof(addr);
+    if (getsockname((int)sock, (struct sockaddr*)&addr, &len) != 0) return -1;
+#endif
+    return (int32_t)ntohs(addr.sin_port);
+}
+
+int32_t iyal_net_sendto_ipv4(int64_t sock, const char* buf, int32_t len, uint32_t ip_be, uint16_t port_be) {
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+    addr.sin_family = AF_INET;
+    addr.sin_addr.s_addr = ip_be;
+    addr.sin_port = port_be;
+#ifdef _WIN32
+    return (int32_t)sendto((SOCKET)sock, buf, len, 0, (const struct sockaddr*)&addr, (int)sizeof(addr));
+#else
+    return (int32_t)sendto((int)sock, buf, (size_t)len, 0, (const struct sockaddr*)&addr, (socklen_t)sizeof(addr));
+#endif
+}
+
+int32_t iyal_net_recvfrom_ipv4(int64_t sock, char* buf, int32_t len, uint32_t* out_ip_be, uint16_t* out_port_be) {
+    struct sockaddr_in addr;
+    memset(&addr, 0, sizeof(addr));
+#ifdef _WIN32
+    int alen = (int)sizeof(addr);
+    int32_t n = (int32_t)recvfrom((SOCKET)sock, buf, len, 0, (struct sockaddr*)&addr, &alen);
+#else
+    socklen_t alen = (socklen_t)sizeof(addr);
+    int32_t n = (int32_t)recvfrom((int)sock, buf, (size_t)len, 0, (struct sockaddr*)&addr, &alen);
+#endif
+    if (n >= 0) {
+        if (out_ip_be) *out_ip_be = addr.sin_addr.s_addr;
+        if (out_port_be) *out_port_be = addr.sin_port;
+    }
+    return n;
+}
+
+int32_t iyal_net_poll_read(int64_t sock, int32_t timeout_ms) {
+#ifdef _WIN32
+    WSAPOLLFD pfd;
+    pfd.fd = (SOCKET)sock;
+    pfd.events = POLLRDNORM;
+    pfd.revents = 0;
+    int r = WSAPoll(&pfd, 1, timeout_ms);
+    if (r <= 0) return r;
+    return (pfd.revents & (POLLRDNORM | POLLHUP | POLLERR)) ? 1 : 0;
+#else
+    struct pollfd pfd;
+    pfd.fd = (int)sock;
+    pfd.events = POLLIN;
+    pfd.revents = 0;
+    int r = poll(&pfd, 1, timeout_ms);
+    if (r <= 0) return r;
+    return (pfd.revents & (POLLIN | POLLHUP | POLLERR)) ? 1 : 0;
+#endif
+}
+
+/* ---------------- Process, Environment, & Virtual Memory ---------------- */
+
+int32_t iyal_env_set(const char* key, const char* val) {
+    if (!key) return -1;
+#ifdef _WIN32
+    return (int32_t)_putenv_s(key, val ? val : "");
+#else
+    if (!val) return (int32_t)unsetenv(key);
+    return (int32_t)setenv(key, val, 1);
+#endif
+}
+
+char* iyal_os_cwd(void) {
+    char buf[4096];
+#ifdef _WIN32
+    if (!_getcwd(buf, (int)sizeof(buf))) return NULL;
+#else
+    if (!getcwd(buf, sizeof(buf))) return NULL;
+#endif
+    size_t len = strlen(buf);
+    char* out = (char*)malloc(len + 1);
+    if (!out) return NULL;
+    memcpy(out, buf, len + 1);
+    return out;
+}
+
+char* iyal_exec_capture(const char* cmd, int32_t* out_exit_code) {
+    if (!cmd) return NULL;
+#ifdef _WIN32
+    FILE* pipe = _popen(cmd, "r");
+#else
+    FILE* pipe = popen(cmd, "r");
+#endif
+    if (!pipe) {
+        if (out_exit_code) *out_exit_code = -1;
+        return NULL;
+    }
+    size_t cap = 256;
+    size_t used = 0;
+    char* out = (char*)malloc(cap);
+    if (!out) {
+#ifdef _WIN32
+        _pclose(pipe);
+#else
+        pclose(pipe);
+#endif
+        return NULL;
+    }
+    out[0] = '\0';
+    char chunk[256];
+    size_t n = 0;
+    while ((n = fread(chunk, 1, sizeof(chunk), pipe)) > 0) {
+        if (used + n + 1 > cap) {
+            while (used + n + 1 > cap) cap *= 2;
+            char* nb = (char*)realloc(out, cap);
+            if (!nb) {
+                free(out);
+#ifdef _WIN32
+                _pclose(pipe);
+#else
+                pclose(pipe);
+#endif
+                return NULL;
+            }
+            out = nb;
+        }
+        memcpy(out + used, chunk, n);
+        used += n;
+        out[used] = '\0';
+    }
+#ifdef _WIN32
+    int status = _pclose(pipe);
+    if (out_exit_code) *out_exit_code = (int32_t)status;
+#else
+    int status = pclose(pipe);
+    if (out_exit_code) {
+        *out_exit_code = WIFEXITED(status) ? (int32_t)WEXITSTATUS(status) : (int32_t)status;
+    }
+#endif
+    return out;
+}
+
+void* iyal_mmap_anon(int64_t bytes) {
+    if (bytes <= 0) return NULL;
+#ifdef _WIN32
+    return VirtualAlloc(NULL, (SIZE_T)bytes, MEM_COMMIT | MEM_RESERVE, PAGE_READWRITE);
+#else
+    void* p = mmap(NULL, (size_t)bytes, PROT_READ | PROT_WRITE, MAP_PRIVATE | MAP_ANONYMOUS, -1, 0);
+    return (p == MAP_FAILED) ? NULL : p;
+#endif
+}
+
+int32_t iyal_munmap_anon(void* ptr, int64_t bytes) {
+    if (!ptr) return 0;
+#ifdef _WIN32
+    (void)bytes;
+    return VirtualFree(ptr, 0, MEM_RELEASE) ? 0 : -1;
+#else
+    return (int32_t)munmap(ptr, (size_t)bytes);
+#endif
 }

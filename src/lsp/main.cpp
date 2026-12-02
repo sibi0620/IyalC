@@ -410,7 +410,12 @@ int main(int argc, char** argv) {
                             if (!first) oss << ",";
                             first = false;
                             int kind = sym.second.isType ? 7 : 6;
-                            oss << "{\"label\":\"" << jsonEscape(sym.first) << "\",\"kind\":" << kind << "}";
+                            std::string detail = sym.second.type ? sym.second.type->toString() : "";
+                            oss << "{\"label\":\"" << jsonEscape(sym.first) << "\",\"kind\":" << kind;
+                            if (!detail.empty()) {
+                                oss << ",\"detail\":\"" << jsonEscape(detail) << "\"";
+                            }
+                            oss << "}";
                         }
                     }
                 }

@@ -40,6 +40,12 @@ seyal max_thasam(a : thasam, b : thasam) : thasam {
     thiruppu b;
 }
 
+seyal clamp_thasam(v : thasam, lo : thasam, hi : thasam) : thasam {
+    @(v < lo) enil { thiruppu lo; }
+    ^(v > hi) allathu enil { thiruppu hi; }
+    thiruppu v;
+}
+
 seyal pow_en(base : en, exp : en) : en {
     @(exp < 0) enil { thiruppu 0; }
     edu maari res : en = 1;
@@ -137,4 +143,191 @@ vagai Xorshift64 vaguppu {
             edu r : uen64 = suya.adutha();
             thiruppu (r % (max_val aaga uen64)) aaga en;
         }
+}
+
+// Hardware bit manipulation helpers
+seyal bit_count(x : en) : en { thiruppu bit_ctpop!(x); }
+seyal bit_clz(x : en) : en { thiruppu bit_clz!(x); }
+seyal bit_ctz(x : en) : en { thiruppu bit_ctz!(x); }
+seyal bswap32(x : en32) : en32 { thiruppu bit_bswap32!(x); }
+seyal bswap64(x : en) : en { thiruppu bit_bswap64!(x); }
+
+// Extended trigonometry & interpolation for games
+seyal tan_thasam(rad : thasam) : thasam {
+    edu c : thasam = cos_thasam(rad);
+    @(abs_thasam(c) < 0.000000001) enil { thiruppu 0.0; }
+    thiruppu sin_thasam(rad) / c;
+}
+
+seyal atan_thasam(z : thasam) : thasam {
+    edu neg : boolium = z < 0.0;
+    edu maari x : thasam = abs_thasam(z);
+    edu invert : boolium = x > 1.0;
+    @(invert) enil { x = 1.0 / x; }
+    // Minimax rational approximation accurate to ~1e-7 on [0, 1]
+    edu x2 : thasam = x * x;
+    edu maari term : thasam = x;
+    edu maari sum : thasam = x;
+    edu maari k : en = 1;
+    @(x > 0.7) enil {
+        // Argument reduction around tan(pi/6) = 1/sqrt(3)
+        edu inv_sqrt3 : thasam = 0.5773502691896257;
+        edu y : thasam = (x - inv_sqrt3) / (1.0 + x * inv_sqrt3);
+        edu y2 : thasam = y * y;
+        term = y;
+        sum = y;
+        k = 1;
+        @(k <= 10) varai {
+            term = (0.0 - term) * y2;
+            sum += term / ((2 * k + 1) aaga thasam);
+            k += 1;
+        }
+        sum += KANITHAM_PI / 6.0;
+    } illayanil {
+        @(k <= 12) varai {
+            term = (0.0 - term) * x2;
+            sum += term / ((2 * k + 1) aaga thasam);
+            k += 1;
+        }
+    }
+    @(invert) enil { sum = KANITHAM_PI * 0.5 - sum; }
+    thiruppu neg ? (0.0 - sum) : sum;
+}
+
+seyal atan2_thasam(y : thasam, x : thasam) : thasam {
+    @(x > 0.0) enil { thiruppu atan_thasam(y / x); }
+    @(x < 0.0 && y >= 0.0) enil { thiruppu atan_thasam(y / x) + KANITHAM_PI; }
+    @(x < 0.0 && y < 0.0) enil { thiruppu atan_thasam(y / x) - KANITHAM_PI; }
+    @(y > 0.0) enil { thiruppu KANITHAM_PI * 0.5; }
+    @(y < 0.0) enil { thiruppu 0.0 - KANITHAM_PI * 0.5; }
+    thiruppu 0.0;
+}
+
+seyal asin_thasam(x : thasam) : thasam {
+    edu c : thasam = clamp_thasam(x, -1.0, 1.0);
+    edu denom : thasam = sqrt_thasam(1.0 - c * c);
+    thiruppu atan2_thasam(c, denom);
+}
+
+seyal acos_thasam(x : thasam) : thasam {
+    thiruppu KANITHAM_PI * 0.5 - asin_thasam(x);
+}
+
+seyal lerp_thasam(a : thasam, b : thasam, t : thasam) : thasam {
+    thiruppu a + (b - a) * t;
+}
+
+seyal smoothstep_thasam(edge0 : thasam, edge1 : thasam, x : thasam) : thasam {
+    @(edge1 <= edge0) enil { thiruppu 0.0; }
+    edu t : thasam = clamp_thasam((x - edge0) / (edge1 - edge0), 0.0, 1.0);
+    thiruppu t * t * (3.0 - 2.0 * t);
+}
+
+// 2D / 3D / 4D Vectors & 4x4 Homogeneous Matrix for Game Engines
+vagai Vec2 kattamaippu {
+    x : thasam;
+    y : thasam;
+}
+
+vagai Vec3 kattamaippu {
+    x : thasam;
+    y : thasam;
+    z : thasam;
+}
+
+vagai Vec4 kattamaippu {
+    x : thasam;
+    y : thasam;
+    z : thasam;
+    w : thasam;
+}
+
+vagai Mat4 kattamaippu {
+    m : [thasam; 16]; // row-major 4x4
+}
+
+seyal vec2_add(a : Vec2, b : Vec2) : Vec2 { thiruppu Vec2 { x: a.x + b.x, y: a.y + b.y }; }
+seyal vec2_sub(a : Vec2, b : Vec2) : Vec2 { thiruppu Vec2 { x: a.x - b.x, y: a.y - b.y }; }
+seyal vec2_scale(v : Vec2, s : thasam) : Vec2 { thiruppu Vec2 { x: v.x * s, y: v.y * s }; }
+seyal vec2_dot(a : Vec2, b : Vec2) : thasam { thiruppu a.x * b.x + a.y * b.y; }
+seyal vec2_len(v : Vec2) : thasam { thiruppu sqrt_thasam(vec2_dot(v, v)); }
+
+seyal vec3_add(a : Vec3, b : Vec3) : Vec3 { thiruppu Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }; }
+seyal vec3_sub(a : Vec3, b : Vec3) : Vec3 { thiruppu Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; }
+seyal vec3_scale(v : Vec3, s : thasam) : Vec3 { thiruppu Vec3 { x: v.x * s, y: v.y * s, z: v.z * s }; }
+seyal vec3_dot(a : Vec3, b : Vec3) : thasam { thiruppu a.x * b.x + a.y * b.y + a.z * b.z; }
+seyal vec3_len(v : Vec3) : thasam { thiruppu sqrt_thasam(vec3_dot(v, v)); }
+
+seyal vec3_cross(a : Vec3, b : Vec3) : Vec3 {
+    thiruppu Vec3 {
+        x: a.y * b.z - a.z * b.y,
+        y: a.z * b.x - a.x * b.z,
+        z: a.x * b.y - a.y * b.x
+    };
+}
+
+seyal vec3_norm(v : Vec3) : Vec3 {
+    edu l : thasam = vec3_len(v);
+    @(l <= 0.0) enil { thiruppu Vec3 { x: 0.0, y: 0.0, z: 0.0 }; }
+    thiruppu vec3_scale(v, 1.0 / l);
+}
+
+seyal mat4_identity() : Mat4 {
+    thiruppu Mat4 {
+        m: [
+            1.0, 0.0, 0.0, 0.0,
+            0.0, 1.0, 0.0, 0.0,
+            0.0, 0.0, 1.0, 0.0,
+            0.0, 0.0, 0.0, 1.0
+        ]
+    };
+}
+
+seyal mat4_translate(tx : thasam, ty : thasam, tz : thasam) : Mat4 {
+    thiruppu Mat4 {
+        m: [
+            1.0, 0.0, 0.0, tx,
+            0.0, 1.0, 0.0, ty,
+            0.0, 0.0, 1.0, tz,
+            0.0, 0.0, 0.0, 1.0
+        ]
+    };
+}
+
+seyal mat4_scale(sx : thasam, sy : thasam, sz : thasam) : Mat4 {
+    thiruppu Mat4 {
+        m: [
+            sx,  0.0, 0.0, 0.0,
+            0.0, sy,  0.0, 0.0,
+            0.0, 0.0, sz,  0.0,
+            0.0, 0.0, 0.0, 1.0
+        ]
+    };
+}
+
+seyal mat4_mul_vec4(mat : Mat4, v : Vec4) : Vec4 {
+    thiruppu Vec4 {
+        x: mat.m[0]  * v.x + mat.m[1]  * v.y + mat.m[2]  * v.z + mat.m[3]  * v.w,
+        y: mat.m[4]  * v.x + mat.m[5]  * v.y + mat.m[6]  * v.z + mat.m[7]  * v.w,
+        z: mat.m[8]  * v.x + mat.m[9]  * v.y + mat.m[10] * v.z + mat.m[11] * v.w,
+        w: mat.m[12] * v.x + mat.m[13] * v.y + mat.m[14] * v.z + mat.m[15] * v.w
+    };
+}
+
+seyal mat4_mul(a : Mat4, b : Mat4) : Mat4 {
+    edu maari out : Mat4 = mat4_identity();
+    edu maari r : en = 0;
+    @(r < 4) varai {
+        edu maari c : en = 0;
+        @(c < 4) varai {
+            out.m[r * 4 + c] =
+                a.m[r * 4 + 0] * b.m[0 + c] +
+                a.m[r * 4 + 1] * b.m[4 + c] +
+                a.m[r * 4 + 2] * b.m[8 + c] +
+                a.m[r * 4 + 3] * b.m[12 + c];
+            c += 1;
+        }
+        r += 1;
+    }
+    thiruppu out;
 }

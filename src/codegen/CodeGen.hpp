@@ -29,7 +29,8 @@ enum class OptLevel {
 
 class CodeGen {
 public:
-    CodeGen(const SemanticAnalyzer& sema, const std::string& moduleName = "iyal_module");
+    CodeGen(const SemanticAnalyzer& sema, const std::string& moduleName = "iyal_module",
+            const std::string& targetTriple = "");
     ~CodeGen();
 
     bool generate(const Program& program, bool emitDebugInfo = false, const std::string& sourceFile = "",
@@ -41,7 +42,8 @@ public:
     std::string emitIRString() const;
     bool emitIRFile(const std::string& path, std::string& errOut) const;
     bool emitObjectFile(const std::string& path, std::string& errOut) const;
-    int runJIT(const std::vector<std::string>& args, std::string& errOut);
+    int runJIT(const std::vector<std::string>& args, std::string& errOut,
+               const std::vector<std::string>& extraLibs = {});
 
     llvm::Module* module() { return module_.get(); }
     const std::vector<std::string>& errors() const { return errors_; }
@@ -175,6 +177,7 @@ private:
     void genMatch(const MatchStmt* stmt);
 
     llvm::Value* genExpr(const Expr* expr);
+    llvm::Value* genLambda(const LambdaExpr* lam, bool rawCFunction = false);
     llvm::Value* genLValuePtr(const Expr* expr, TypePtr* outType = nullptr);
 };
 

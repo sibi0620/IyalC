@@ -6,6 +6,10 @@ veliyil "C" seyal system(cmd : *ezhuthu) : en32;
 veliyil "C" seyal exit(code : en32) : inmai;
 veliyil "C" seyal clock() : en;
 veliyil "C" seyal time(tloc : *en) : en;
+veliyil "C" seyal iyal_env_set(key : *ezhuthu, val : *ezhuthu) : en32;
+veliyil "C" seyal iyal_os_cwd() : *ezhuthu;
+veliyil "C" seyal iyal_exec_capture(cmd : *ezhuthu, out_exit_code : *en32) : *ezhuthu;
+veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
 
 // Read environment variable safely ("soozhal_madhippu")
 seyal soozhal_madhippu(name : sorgal) : sorgal {
@@ -39,4 +43,31 @@ seyal neram_sec() : en {
 // CPU ticks ("iyakku_clock")
 seyal iyakku_clock() : en {
     thiruppu clock();
+}
+
+// Set environment variable ("soozhal_amaippu")
+seyal soozhal_amaippu(name : sorgal, val : sorgal) : boolium {
+    thiruppu iyal_env_set(c_sorgal!(name), c_sorgal!(val)) == 0;
+}
+
+// Get current working directory ("nadappu_idam")
+seyal nadappu_idam() : sorgal {
+    edu p : *ezhuthu = iyal_os_cwd();
+    @(p == verumai) enil { thiruppu ""; }
+    thiruppu sorgal!(p);
+}
+
+// Run subprocess and capture stdout + exit code ("KattalaiResult")
+vagai KattalaiResult kattamaippu {
+    exit_code : en32;
+    stdout : sorgal;
+}
+
+seyal kattalai_veliyidu(cmd : sorgal) : KattalaiResult {
+    edu maari rc : en32 = -1 aaga en32;
+    edu raw : *ezhuthu = iyal_exec_capture(c_sorgal!(cmd), &rc);
+    @(raw == verumai) enil {
+        thiruppu KattalaiResult { exit_code: rc, stdout: "" };
+    }
+    thiruppu KattalaiResult { exit_code: rc, stdout: sorgal!(raw) };
 }

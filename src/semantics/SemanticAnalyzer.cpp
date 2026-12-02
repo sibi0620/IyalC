@@ -909,6 +909,8 @@ void SemanticAnalyzer::checkStmt(const Stmt* stmt) {
             error(rs->loc,
                   "Return type mismatch: expected '" + currentReturnType_->toString() +
                       "', got '" + retTy->toString() + "'");
+        } else if (litOk && rs->value) {
+            exprTypes_[rs->value.get()] = currentReturnType_;
         }
     } else if (auto* br = dynamic_cast<const BreakStmt*>(stmt)) {
         if (loopDepth_ == 0) {
@@ -1610,6 +1612,41 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
                 }
             }
             result = types::inmai();
+        } else if (mc->name == "bit_ctpop" || mc->name == "bit_clz" ||
+                   mc->name == "bit_ctz" || mc->name == "bit_bswap32" ||
+                   mc->name == "bit_bswap64") {
+            bool is32 = (mc->name == "bit_bswap32");
+            if (mc->args.size() != 1) {
+                error(mc->loc, "'" + mc->name + "!' expects 1 integer argument");
+            } else {
+                TypePtr argTy = checkExpr(mc->args[0].get());
+                if (!argTy->isInteger() && argTy->kind != TypeKind::ERROR_TYPE) {
+                    error(mc->args[0]->loc, "'" + mc->name + "!' expects integer, got '" + argTy->toString() + "'");
+                }
+            }
+            result = is32 ? types::en32() : types::en();
+        } else if (mc->name == "atomic_load" || mc->name == "atomic_store" ||
+                   mc->name == "atomic_add" || mc->name == "atomic_cas") {
+            size_t expectedArgs = (mc->name == "atomic_load") ? 1
+                                : (mc->name == "atomic_cas")  ? 3
+                                                              : 2;
+            if (mc->args.size() != expectedArgs) {
+                error(mc->loc, "'" + mc->name + "!' expects " + std::to_string(expectedArgs) + " arguments");
+            } else {
+                TypePtr ptrArg = checkExpr(mc->args[0].get());
+                if (ptrArg->kind != TypeKind::POINTER && ptrArg->kind != TypeKind::ERROR_TYPE) {
+                    error(mc->args[0]->loc, "'" + mc->name + "!' first argument must be '*en'");
+                }
+                for (size_t i = 1; i < expectedArgs; ++i) {
+                    TypePtr vt = checkExpr(mc->args[i].get());
+                    if (!vt->isInteger() && vt->kind != TypeKind::ERROR_TYPE) {
+                        error(mc->args[i]->loc, "'" + mc->name + "!' value argument must be integer");
+                    }
+                }
+            }
+            result = (mc->name == "atomic_store") ? types::inmai()
+                   : (mc->name == "atomic_cas")   ? types::boolium()
+                                                  : types::en();
         } else {
             error(mc->loc, "Unknown macro '" + mc->name + "!'");
         }

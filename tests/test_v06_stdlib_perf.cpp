@@ -11,7 +11,7 @@
 
 using namespace iyal;
 
-static int compileFileAndRun(const std::string& src, OptLevel opt = OptLevel::O2, bool linkRt = false) {
+static int compileFileAndRun(const std::string& src, OptLevel opt = OptLevel::O2, bool linkRt = true) {
     auto tmpDir = std::filesystem::temp_directory_path();
     std::string srcPath = (tmpDir / "iyal_v06_entry.iyal").string();
     {

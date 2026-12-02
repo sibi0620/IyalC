@@ -274,8 +274,9 @@ FieldInit      := IDENT ":" Expr ;
 - Semantic analysis emits non-fatal warnings (`echarikkai`) in `iyalc` and `iyal-lsp` for non-exhaustive `poruthu` matches over `pattiyal` enums, unused local variables (silenced with `_name`), and unreachable statements after `thiruppu`/`niruthu`/`thodaru`.
 
 ### 5.6 Project Manifest (`iyal.toml`) & Tooling
-- `iyalc init [name]`, `iyalc build`, `iyalc run`, and `iyalc test` read `[package]` (`name`, `version`, `entry`, `opt`) and local `[dependencies]` (`dep = { path = "..." }`) from `iyal.toml`.
-- `iyal-fmt [-w|--check] <file|dir>` formats `.iyal` code consistently, and `iyal-lsp` provides diagnostics/hover/definitions.
+- `iyalc init [name]`, `iyalc build`, `iyalc run`, `iyalc test`, `iyalc clean`, and `iyalc fmt` read `[package]` (`name`, `version`, `entry`, `opt`, `target`, `libs`, `lib_dirs`), `[link]` (`libs`, `lib_dirs`), and local `[dependencies]` (`dep = { path = "..." }`) from `iyal.toml`, plus `-l`, `-L`, and `--target <triple>` flags.
+- `iyal-fmt [-w|--check] <file|dir>` formats `.iyal` code consistently, and `iyal-lsp` provides diagnostics/hover/definitions/completions.
 
-### 5.7 Standard Library Modules (`std/`)
-`io`, `sorgal`, `ninaivu`, `pattiyal`, `adukku`, `attavanai`, `mudivu`, `nool`, `json`, `kanitham`, `path`, `fs`, `http`, `os`, `syscalls`, and `net`.
+### 5.7 Intrinsics & Standard Library Modules (`std/`)
+- Built-in intrinsics: `bit_ctpop!`, `bit_clz!`, `bit_ctz!`, `bit_bswap32!`, `bit_bswap64!`, `atomic_load!`, `atomic_store!`, `atomic_add!`, `atomic_cas!`.
+- Standard modules: `io`, `sorgal`, `ninaivu`, `pattiyal`, `adukku`, `attavanai`, `mudivu`, `nool`, `atomics`, `neram`, `json`, `kanitham` (`Vec2`/`Vec3`/`Vec4`/`Mat4`), `path`, `fs`, `http`, `packet`, `cli`, `os`, `syscalls` (`ninaivu_map`/`ninaivu_unmap`), and `net` (`ValaiThodarbu`/`UdpThodarbu`, DNS, non-blocking, `poll_read`).

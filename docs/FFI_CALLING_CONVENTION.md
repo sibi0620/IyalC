@@ -27,8 +27,10 @@ The ABI string `"C"` is optional and defaults to `"C"` (the platform C calling c
 | `*T` | `T*` | `ptr` | Opaque pointer |
 | `inmai` | `void` | `void` | Unit / void return |
 
-## 3. Calling Convention & Name Mangling
+## 3. Calling Convention, Callbacks & Linking
 - **Free functions & `veliyil "C"`:** Unmangled C linkage (`ExternalLinkage`).
 - **Entry point:** `seyal thodakkam() : en` is emitted as `@__iyal_thodakkam` with a generated C ABI `@main() -> i32` wrapper.
 - **OOP methods (`vaguppu`):** Lowered to `ClassName__method(suya : *ClassName, ...)` using C struct layout (`%ClassName = type { ... }`), making it straightforward to pass Iyal struct/class pointers across C FFI boundaries.
 - **Variadic C functions:** Supported via `...` in `veliyil` parameter lists (e.g. `printf`).
+- **C Callbacks (`seyal(...)` parameters on `veliyil`):** Function parameters in `veliyil "C"` declarations lower to raw C function pointers (`ptr`). Passing a named Iyal `seyal` function or captureless inline lambda passes the native C-ABI entry point directly (compatible with `qsort`, SDL/Raylib callbacks, etc.).
+- **Linking external libraries:** Pass `-l<lib>` / `-L<dir>` (and optional `--target <triple>`) on the `iyalc` CLI or set `libs = [...]`, `lib_dirs = [...]`, and `target = "..."` in `iyal.toml`.

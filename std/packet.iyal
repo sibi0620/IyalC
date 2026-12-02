@@ -1,0 +1,172 @@
+// Iyal Standard Library: Binary Packet Buffer (std/packet.iyal)
+// Pure-Iyal cursor reader/writer for big-endian & little-endian binary protocols and game netcode.
+
+veliyil "C" seyal malloc(bytes : ualavu) : *ezhuthu;
+veliyil "C" seyal realloc(ptr : *ezhuthu, bytes : ualavu) : *ezhuthu;
+veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
+
+vagai PacketBuf vaguppu {
+    thani:
+        buf : *ezhuthu;
+        len : en;
+        cap : en;
+        rpos : en;
+        read_ok : boolium;
+
+        seyal ensure_cap(need : en) : inmai {
+            @(need <= suya.cap) enil { thiruppu; }
+            edu maari new_cap : en = suya.cap;
+            @(new_cap <= 0) enil { new_cap = 64; }
+            @(new_cap < need) varai { new_cap *= 2; }
+            suya.buf = realloc(suya.buf, new_cap aaga ualavu);
+            suya.cap = new_cap;
+        }
+
+    pothu:
+        uruvakku(initial_cap : en = 128) {
+            suya.cap = initial_cap > 0 ? initial_cap : 64;
+            suya.len = 0;
+            suya.rpos = 0;
+            suya.read_ok = aam;
+            suya.buf = malloc(suya.cap aaga ualavu);
+        }
+
+        seyal from_bytes(ptr : *ezhuthu, byte_len : en) : inmai {
+            suya.len = 0;
+            suya.rpos = 0;
+            suya.read_ok = aam;
+            @(byte_len > 0 && ptr != verumai) enil {
+                suya.ensure_cap(byte_len);
+                edu maari i : en = 0;
+                @(i < byte_len) varai {
+                    suya.buf[i] = ptr[i];
+                    i += 1;
+                }
+                suya.len = byte_len;
+            }
+        }
+
+        seyal data_ptr() : *ezhuthu { thiruppu suya.buf; }
+        seyal neelam() : en { thiruppu suya.len; }
+        seyal meedham() : en { thiruppu suya.len - suya.rpos; }
+        seyal seriyadhaa() : boolium { thiruppu suya.read_ok; }
+        seyal meettamai() : inmai { suya.len = 0; suya.rpos = 0; suya.read_ok = aam; }
+        seyal rewind() : inmai { suya.rpos = 0; suya.read_ok = aam; }
+
+        seyal write_u8(v : uen8) : inmai {
+            suya.ensure_cap(suya.len + 1);
+            suya.buf[suya.len] = v aaga ezhuthu;
+            suya.len += 1;
+        }
+
+        seyal write_u16_be(v : uen16) : inmai {
+            suya.write_u8(((v >> 8) & 255) aaga uen8);
+            suya.write_u8((v & 255) aaga uen8);
+        }
+
+        seyal write_u32_be(v : uen32) : inmai {
+            suya.write_u8(((v >> 24) & 255) aaga uen8);
+            suya.write_u8(((v >> 16) & 255) aaga uen8);
+            suya.write_u8(((v >> 8) & 255) aaga uen8);
+            suya.write_u8((v & 255) aaga uen8);
+        }
+
+        seyal write_u32_le(v : uen32) : inmai {
+            suya.write_u8((v & 255) aaga uen8);
+            suya.write_u8(((v >> 8) & 255) aaga uen8);
+            suya.write_u8(((v >> 16) & 255) aaga uen8);
+            suya.write_u8(((v >> 24) & 255) aaga uen8);
+        }
+
+        seyal write_u64_be(v : uen64) : inmai {
+            suya.write_u32_be(((v >> 32) & 4294967295) aaga uen32);
+            suya.write_u32_be((v & 4294967295) aaga uen32);
+        }
+
+        seyal write_sorgal(s : sorgal) : inmai {
+            edu slen : en = s.alavu aaga en;
+            suya.write_u32_be(slen aaga uen32);
+            suya.ensure_cap(suya.len + slen);
+            edu raw : *ezhuthu = c_sorgal!(s);
+            edu maari i : en = 0;
+            @(i < slen) varai {
+                suya.buf[suya.len + i] = raw[i];
+                i += 1;
+            }
+            suya.len += slen;
+        }
+
+        seyal read_u8() : uen8 {
+            @(suya.rpos + 1 > suya.len) enil {
+                suya.read_ok = illai;
+                thiruppu 0;
+            }
+            edu b : uen8 = (suya.buf[suya.rpos] aaga uen8) & 255;
+            suya.rpos += 1;
+            thiruppu b;
+        }
+
+        seyal read_u16_be() : uen16 {
+            @(suya.rpos + 2 > suya.len) enil {
+                suya.read_ok = illai;
+                thiruppu 0;
+            }
+            edu b0 : uen16 = (suya.read_u8() aaga uen16) << 8;
+            edu b1 : uen16 = suya.read_u8() aaga uen16;
+            thiruppu b0 | b1;
+        }
+
+        seyal read_u32_be() : uen32 {
+            @(suya.rpos + 4 > suya.len) enil {
+                suya.read_ok = illai;
+                thiruppu 0;
+            }
+            edu b0 : uen32 = (suya.read_u8() aaga uen32) << 24;
+            edu b1 : uen32 = (suya.read_u8() aaga uen32) << 16;
+            edu b2 : uen32 = (suya.read_u8() aaga uen32) << 8;
+            edu b3 : uen32 = suya.read_u8() aaga uen32;
+            thiruppu b0 | b1 | b2 | b3;
+        }
+
+        seyal read_u32_le() : uen32 {
+            @(suya.rpos + 4 > suya.len) enil {
+                suya.read_ok = illai;
+                thiruppu 0;
+            }
+            edu b0 : uen32 = suya.read_u8() aaga uen32;
+            edu b1 : uen32 = (suya.read_u8() aaga uen32) << 8;
+            edu b2 : uen32 = (suya.read_u8() aaga uen32) << 16;
+            edu b3 : uen32 = (suya.read_u8() aaga uen32) << 24;
+            thiruppu b0 | b1 | b2 | b3;
+        }
+
+        seyal read_u64_be() : uen64 {
+            edu hi : uen64 = (suya.read_u32_be() aaga uen64) << 32;
+            edu lo : uen64 = suya.read_u32_be() aaga uen64;
+            thiruppu hi | lo;
+        }
+
+        seyal read_sorgal() : sorgal {
+            edu slen : en = suya.read_u32_be() aaga en;
+            @(!suya.read_ok || slen < 0 || suya.rpos + slen > suya.len) enil {
+                suya.read_ok = illai;
+                thiruppu "";
+            }
+            edu out_buf : *ezhuthu = malloc((slen + 1) aaga ualavu);
+            edu maari i : en = 0;
+            @(i < slen) varai {
+                out_buf[i] = suya.buf[suya.rpos + i];
+                i += 1;
+            }
+            out_buf[slen] = '\0';
+            suya.rpos += slen;
+            thiruppu sorgal!(out_buf);
+        }
+
+        azhi() {
+            @(suya.buf != verumai) enil {
+                free(suya.buf);
+                suya.buf = verumai;
+            }
+        }
+}

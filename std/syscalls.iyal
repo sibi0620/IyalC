@@ -63,3 +63,15 @@ seyal amaippu_nagar(fd : en32, offset : en32, whence : en32) : en32 {
 seyal seyal_id() : en32 {
     thiruppu getpid();
 }
+
+// Virtual memory mapping ("ninaivu_map" / "ninaivu_unmap")
+veliyil "C" seyal iyal_mmap_anon(bytes : en) : *ezhuthu;
+veliyil "C" seyal iyal_munmap_anon(ptr : *ezhuthu, bytes : en) : en32;
+
+seyal ninaivu_map(bytes : en) : *ezhuthu {
+    thiruppu iyal_mmap_anon(bytes);
+}
+
+seyal ninaivu_unmap(ptr : *ezhuthu, bytes : en) : boolium {
+    thiruppu iyal_munmap_anon(ptr, bytes) == 0;
+}
