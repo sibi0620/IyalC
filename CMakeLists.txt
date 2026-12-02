@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(IyalC VERSION 0.7.0 LANGUAGES C CXX)
+project(IyalC VERSION 0.8.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -115,6 +115,9 @@ add_test(NAME Phase7_Diagnostics COMMAND test_phase7)
 add_executable(iyal-lsp src/lsp/main.cpp)
 target_link_libraries(iyal-lsp PRIVATE iyal_semantics iyal_diagnostics)
 
+# Code Formatter (iyal-fmt)
+add_executable(iyal-fmt src/fmt/main.cpp)
+
 # Phase 8: Driver & FFI
 if(IYAL_ENABLE_LLVM)
     add_executable(iyalc src/driver/main.cpp)
@@ -170,6 +173,21 @@ if(IYAL_ENABLE_LLVM)
         COMMAND test_v07_milestone1
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
+
+    add_executable(test_v08_features tests/test_v08_features.cpp)
+    target_link_libraries(test_v08_features PRIVATE iyal_codegen)
+    target_compile_definitions(test_v08_features PRIVATE IYAL_BUILD_BIN_DIR="$<TARGET_FILE_DIR:iyalc>")
+    add_dependencies(test_v08_features iyalc iyal-fmt)
+    add_test(
+        NAME V08_Features
+        COMMAND test_v08_features
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+
+    install(TARGETS iyalc RUNTIME DESTINATION bin)
 endif()
+
+install(TARGETS iyal-lsp iyal-fmt RUNTIME DESTINATION bin)
+install(DIRECTORY std runtime DESTINATION .)
 
 enable_testing()

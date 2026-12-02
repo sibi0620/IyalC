@@ -20,7 +20,7 @@ syn match   iyalFloat   "\<\d\+\.\d\+\([eE][+-]\?\d\+\)\?\>"
 
 " Keywords
 syn keyword iyalControl     enil allathu illayanil varai sei sutri ovvoru ovvondraga ul thodaru niruthu poruthu nilai matravai thiruppu mudivil
-syn keyword iyalDecl        seyal edu maradha maari vagai pattiyal kattamaippu vaguppu oppu uruvakku azhi
+syn keyword iyalDecl        seyal edu maradha maari vagai pattiyal kattamaippu vaguppu oppu uruvakku azhi sothanai
 syn keyword iyalImport      ser seku serku ithai aga aaga veliyil alavu_of
 syn keyword iyalModifier    pothu thani
 syn keyword iyalThis        suya

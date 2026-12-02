@@ -232,6 +232,7 @@ struct DiagItem {
     uint32_t col = 1;
     size_t len = 1;
     std::string msg;
+    int severity = 1;
 };
 
 void analyzeAndPublish(const std::string& uri, const std::string& text,
@@ -269,7 +270,12 @@ void analyzeAndPublish(const std::string& uri, const std::string& text,
         state.symbols = sema.allDeclaredSymbols();
         for (const auto& e : sema.errors()) {
             if (e.loc.filename == filePath || e.loc.filename == "<input>") {
-                diags.push_back({e.loc.line, e.loc.column, e.loc.length, e.message});
+                diags.push_back({e.loc.line, e.loc.column, e.loc.length, e.message, 1});
+            }
+        }
+        for (const auto& w : sema.warnings()) {
+            if (w.loc.filename == filePath || w.loc.filename == "<input>") {
+                diags.push_back({w.loc.line, w.loc.column, w.loc.length, w.message, 2});
             }
         }
     }
@@ -285,7 +291,7 @@ void analyzeAndPublish(const std::string& uri, const std::string& text,
         size_t c1 = c0 + (diags[i].len > 0 ? diags[i].len : 1);
         oss << "{\"range\":{\"start\":{\"line\":" << l0 << ",\"character\":" << c0
             << "},\"end\":{\"line\":" << l0 << ",\"character\":" << c1
-            << "}},\"severity\":1,\"source\":\"iyalc\",\"message\":\""
+            << "}},\"severity\":" << diags[i].severity << ",\"source\":\"iyalc\",\"message\":\""
             << jsonEscape(diags[i].msg) << "\"}";
     }
     oss << "]}}";

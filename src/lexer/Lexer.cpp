@@ -71,6 +71,7 @@ const std::unordered_map<std::string_view, TokenKind>& keywordMap() {
         {"alavu_of", TokenKind::KW_ALAVU_OF},
         {"azhi", TokenKind::KW_AZHI},
         {"oppu", TokenKind::KW_OPPU},
+        {"sothanai", TokenKind::KW_SOTHANAI},
     };
     return kMap;
 }
@@ -149,6 +150,7 @@ const char* tokenKindToString(TokenKind kind) {
         case TokenKind::KW_ALAVU_OF: return "alavu_of";
         case TokenKind::KW_AZHI: return "azhi";
         case TokenKind::KW_OPPU: return "oppu";
+        case TokenKind::KW_SOTHANAI: return "sothanai";
         case TokenKind::LPAREN: return "(";
         case TokenKind::RPAREN: return ")";
         case TokenKind::LBRACE: return "{";

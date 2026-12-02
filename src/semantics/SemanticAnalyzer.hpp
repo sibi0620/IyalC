@@ -21,6 +21,8 @@ struct Symbol {
     bool isConst = false;
     bool isType = false;
     SourceLocation loc;
+    bool isLocalVar = false;
+    mutable bool isUsed = false;
 };
 
 class SemanticAnalyzer {
@@ -29,6 +31,8 @@ public:
 
     const std::vector<SemanticError>& errors() const { return errors_; }
     bool hasErrors() const { return !errors_.empty(); }
+    const std::vector<SemanticError>& warnings() const { return warnings_; }
+    bool evalConstIntPublic(const Expr* e, int64_t& out) const { return evalConstInt(e, out); }
 
     TypePtr getExprType(const Expr* e) const;
     TypePtr getVarType(const VarDeclStmt* v) const;
@@ -55,9 +59,12 @@ private:
     };
     std::vector<std::unordered_map<std::string, Symbol>> scopes_;
     std::vector<SemanticError> errors_;
+    std::vector<SemanticError> warnings_;
 
     std::unordered_map<const Expr*, TypePtr> exprTypes_;
     std::unordered_map<const VarDeclStmt*, TypePtr> varTypes_;
+    std::unordered_map<const TypeNode*, TypePtr> typeNodeTypes_;
+    std::unordered_map<std::string, int64_t> constIntValues_;
     std::unordered_map<const Expr*, std::string> resolvedGenericNames_;
     std::unordered_map<const Expr*, TypePtr> tryReturnTypes_;
     std::unordered_map<const LambdaExpr*, std::vector<CapturedVar>> lambdaCaptures_;
@@ -94,6 +101,8 @@ private:
     void recordCaptureIfNeeded(const std::string& name, const TypePtr& type, size_t symDepth);
 
     void error(const SourceLocation& loc, const std::string& msg, const std::string& hint = "");
+    void warn(const SourceLocation& loc, const std::string& msg, const std::string& hint = "");
+    bool evalConstInt(const Expr* e, int64_t& out) const;
 
     TypePtr resolveTypeNode(const TypeNode* node);
     void predeclareTopLevel(const Stmt* stmt);

@@ -32,7 +32,8 @@ public:
     CodeGen(const SemanticAnalyzer& sema, const std::string& moduleName = "iyal_module");
     ~CodeGen();
 
-    bool generate(const Program& program, bool emitDebugInfo = false, const std::string& sourceFile = "");
+    bool generate(const Program& program, bool emitDebugInfo = false, const std::string& sourceFile = "",
+                  bool testMode = false);
 
     // Phase 5: Optimization pipeline
     void optimize(OptLevel level, bool enableIyalPasses = true);
@@ -90,12 +91,17 @@ private:
     llvm::StructType* sorgalStructType_ = nullptr;
     llvm::StructType* sliceStructType_ = nullptr;
     llvm::StructType* closureStructType_ = nullptr;
+    llvm::StructType* traitObjStructType_ = nullptr;
     std::unordered_map<std::string, llvm::Function*> fnThunkCache_;
+    std::unordered_map<std::string, llvm::GlobalVariable*> vtableCache_;
     std::vector<LoopTarget> loopStack_;
     std::vector<std::string> errors_;
     TypePtr currentClass_;
     TypePtr currentReturnType_;
     size_t lambdaCounter_ = 0;
+    bool testMode_ = false;
+    llvm::GlobalVariable* testFailGlobal_ = nullptr;
+    std::vector<std::pair<std::string, llvm::Function*>> testFuncs_;
 
     std::unique_ptr<llvm::DIBuilder> diBuilder_;
     llvm::DICompileUnit* diCU_ = nullptr;
@@ -115,13 +121,18 @@ private:
     llvm::Value* packSlice(llvm::Value* ptrVal, llvm::Value* lenVal);
     llvm::StructType* getClosureType();
     llvm::Value* packClosure(llvm::Value* fnPtr, llvm::Value* envPtr);
+    llvm::StructType* getTraitObjType();
+    llvm::Value* packTraitObj(llvm::Value* dataPtr, llvm::Value* vtablePtr);
+    llvm::GlobalVariable* getOrCreateVTable(const TypePtr& clsTy, const TypePtr& ifaceTy);
     llvm::Function* getOrCreateFnThunk(llvm::Function* rawFn);
     llvm::Value* emitClosureCall(llvm::Value* closureVal, const TypePtr& fnType,
                                  const std::vector<const Expr*>& argExprs);
     std::vector<const Expr*> getEffectiveCallArgs(const CallExpr* call) const;
     void appendCallArgs(std::vector<llvm::Value*>& args, const CallExpr* call,
-                        llvm::FunctionType* fnTy, size_t paramOffset, bool isExt = false);
-    llvm::Value* coerceValue(llvm::Value* val, const TypePtr& srcTy, llvm::Type* dstLLVM, const Expr* srcExpr = nullptr);
+                        llvm::FunctionType* fnTy, size_t paramOffset, bool isExt = false,
+                        const TypePtr& calleeIyalFnTy = nullptr);
+    llvm::Value* coerceValue(llvm::Value* val, const TypePtr& srcTy, llvm::Type* dstLLVM,
+                             const Expr* srcExpr = nullptr, const TypePtr& dstTy = nullptr);
     void emitBoundsCheck(llvm::Value* idxVal, llvm::Value* lenVal);
     void emitSliceBoundsCheck(llvm::Value* startVal, llvm::Value* endVal, llvm::Value* totalLenVal, bool checkUpper);
 

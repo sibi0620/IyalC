@@ -91,6 +91,7 @@ enum class TokenKind {
     KW_ALAVU_OF,    // sizeof
     KW_AZHI,        // destructor ("destroy")
     KW_OPPU,        // interface/trait ("contract")
+    KW_SOTHANAI,    // unit test block ("test")
 
     // Punctuation & Delimiters
     LPAREN,         // (

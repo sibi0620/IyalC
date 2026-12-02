@@ -1,14 +1,18 @@
 {
   "name": "iyal-language",
   "displayName": "Iyal Language Support & Theme",
-  "description": "Syntax highlighting and Iyal Dark color theme for the Iyal programming language (.iyal)",
-  "version": "0.3.0",
+  "description": "Syntax highlighting, snippets, formatter/LSP settings, and Iyal Dark color theme for the Iyal programming language (.iyal)",
+  "version": "0.8.0",
   "engines": {
     "vscode": "^1.75.0"
   },
   "categories": [
     "Programming Languages",
-    "Themes"
+    "Themes",
+    "Snippets"
+  ],
+  "activationEvents": [
+    "onLanguage:iyal"
   ],
   "contributes": {
     "languages": [
@@ -26,6 +30,32 @@
         "path": "./syntaxes/iyal.tmLanguage.json"
       }
     ],
+    "snippets": [
+      {
+        "language": "iyal",
+        "path": "./snippets/iyal.code-snippets"
+      }
+    ],
+    "configuration": {
+      "title": "Iyal",
+      "properties": {
+        "iyal.lsp.path": {
+          "type": "string",
+          "default": "iyal-lsp",
+          "description": "Path to the Iyal Language Server executable (iyal-lsp)"
+        },
+        "iyal.fmt.path": {
+          "type": "string",
+          "default": "iyal-fmt",
+          "description": "Path to the Iyal source formatter executable (iyal-fmt)"
+        },
+        "iyal.compiler.path": {
+          "type": "string",
+          "default": "iyalc",
+          "description": "Path to the Iyal compiler CLI (iyalc)"
+        }
+      }
+    },
     "themes": [
       {
         "label": "Iyal Dark",

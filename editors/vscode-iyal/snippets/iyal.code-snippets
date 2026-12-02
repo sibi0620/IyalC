@@ -1,0 +1,64 @@
+{
+  "Main Entry Point": {
+    "prefix": "thodakkam",
+    "body": [
+      "seku io { achidu }",
+      "",
+      "seyal thodakkam() : en {",
+      "    $0",
+      "    thiruppu 0;",
+      "}"
+    ],
+    "description": "Create an Iyal program entry point"
+  },
+  "Function Declaration": {
+    "prefix": "seyal",
+    "body": [
+      "seyal ${1:name}(${2:params}) : ${3:en} {",
+      "    $0",
+      "}"
+    ],
+    "description": "Define a function (seyal)"
+  },
+  "Unit Test Block": {
+    "prefix": "sothanai",
+    "body": [
+      "sothanai \"${1:test name}\" {",
+      "    urudhi!(${2:condition});",
+      "}"
+    ],
+    "description": "Create a sothanai unit test block"
+  },
+  "Trait / Interface": {
+    "prefix": "oppu",
+    "body": [
+      "vagai ${1:TraitName} oppu {",
+      "    seyal ${2:method}(${3:params}) : ${4:en};",
+      "}"
+    ],
+    "description": "Define an oppu trait/interface"
+  },
+  "Class": {
+    "prefix": "vaguppu",
+    "body": [
+      "vagai ${1:ClassName} vaguppu {",
+      "    pothu:",
+      "        uruvakku(${2:params}) {",
+      "            $0",
+      "        }",
+      "}"
+    ],
+    "description": "Define a class (vaguppu)"
+  },
+  "If / Else Conditional": {
+    "prefix": "enil",
+    "body": [
+      "@(${1:cond}) enil {",
+      "    $2",
+      "} illayanil {",
+      "    $0",
+      "}"
+    ],
+    "description": "Conditional enil / illayanil block"
+  }
+}

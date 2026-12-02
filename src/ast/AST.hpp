@@ -13,6 +13,8 @@ namespace iyal {
 // Type AST Nodes
 // ============================================================================
 
+struct Expr;
+
 struct TypeNode {
     SourceLocation loc;
     virtual ~TypeNode() = default;
@@ -39,8 +41,10 @@ struct PointerTypeNode : TypeNode {
 struct ArrayTypeNode : TypeNode {
     std::unique_ptr<TypeNode> elementType;
     uint64_t size = 0;
-    ArrayTypeNode(SourceLocation l, std::unique_ptr<TypeNode> elem, uint64_t sz)
-        : elementType(std::move(elem)), size(sz) { loc = std::move(l); }
+    std::unique_ptr<Expr> sizeExpr;
+    ArrayTypeNode(SourceLocation l, std::unique_ptr<TypeNode> elem, uint64_t sz,
+                  std::unique_ptr<Expr> se = nullptr);
+    ~ArrayTypeNode() override;
 };
 
 struct SliceTypeNode : TypeNode {
@@ -66,6 +70,11 @@ struct Expr {
     SourceLocation loc;
     virtual ~Expr() = default;
 };
+
+inline ArrayTypeNode::ArrayTypeNode(SourceLocation l, std::unique_ptr<TypeNode> elem, uint64_t sz,
+                                    std::unique_ptr<Expr> se)
+    : elementType(std::move(elem)), size(sz), sizeExpr(std::move(se)) { loc = std::move(l); }
+inline ArrayTypeNode::~ArrayTypeNode() = default;
 
 struct IntLitExpr : Expr {
     uint64_t value;
@@ -402,6 +411,11 @@ struct InterfaceDecl : Decl {
     std::vector<std::string> typeParams;
     std::unordered_map<std::string, std::vector<std::string>> typeParamBounds;
     std::vector<std::unique_ptr<FuncDecl>> methods;
+};
+
+struct TestDecl : Decl {
+    std::string name;
+    std::unique_ptr<BlockStmt> body;
 };
 
 struct TypeAliasDecl : Decl {

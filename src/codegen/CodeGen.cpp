@@ -23,6 +23,7 @@
 #include <llvm/Target/TargetOptions.h>
 #include <llvm/TargetParser/Host.h>
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <cstring>
@@ -46,6 +47,13 @@ void iyal_cond_wait(void* c, void* m);
 void iyal_cond_signal(void* c);
 void iyal_cond_broadcast(void* c);
 void iyal_cond_free(void* c);
+int32_t iyal_fs_exists(const char* path);
+int32_t iyal_fs_is_dir(const char* path);
+int32_t iyal_fs_mkdir(const char* path);
+int32_t iyal_fs_remove(const char* path);
+char* iyal_fs_read_file(const char* path, int64_t* out_len);
+int32_t iyal_fs_write_file(const char* path, const char* data, int64_t len, int32_t append);
+char* iyal_fs_list_dir(const char* path);
 }
 
 namespace iyal {
@@ -313,11 +321,50 @@ llvm::Value* CodeGen::emitClosureCall(llvm::Value* closureVal, const TypePtr& fn
     for (size_t i = 0; i < argExprs.size(); ++i) {
         llvm::Value* av = genExpr(argExprs[i]);
         if (i + 1 < pTys.size()) {
-            av = coerceValue(av, sema_.getExprType(argExprs[i]), pTys[i + 1], argExprs[i]);
+            TypePtr dstParamTy = (i < fnType->paramTypes.size()) ? fnType->paramTypes[i] : nullptr;
+            av = coerceValue(av, sema_.getExprType(argExprs[i]), pTys[i + 1], argExprs[i], dstParamTy);
         }
         args.push_back(av);
     }
     return builder_->CreateCall(fnTy, fnPtr, args);
+}
+
+llvm::StructType* CodeGen::getTraitObjType() {
+    if (!traitObjStructType_) {
+        traitObjStructType_ = llvm::StructType::create(*ctx_, {ptrTy_, ptrTy_}, "iyal.traitobj");
+    }
+    return traitObjStructType_;
+}
+
+llvm::Value* CodeGen::packTraitObj(llvm::Value* dataPtr, llvm::Value* vtablePtr) {
+    llvm::Value* agg = llvm::UndefValue::get(getTraitObjType());
+    agg = builder_->CreateInsertValue(agg, dataPtr, 0);
+    agg = builder_->CreateInsertValue(agg, vtablePtr, 1);
+    return agg;
+}
+
+llvm::GlobalVariable* CodeGen::getOrCreateVTable(const TypePtr& clsTy, const TypePtr& ifaceTy) {
+    std::string key = clsTy->name + "__" + ifaceTy->name;
+    if (auto it = vtableCache_.find(key); it != vtableCache_.end()) {
+        return it->second;
+    }
+    std::vector<std::string> methodNames;
+    methodNames.reserve(ifaceTy->methods.size());
+    for (const auto& kv : ifaceTy->methods) methodNames.push_back(kv.first);
+    std::sort(methodNames.begin(), methodNames.end());
+
+    std::vector<llvm::Constant*> entries;
+    for (const auto& mName : methodNames) {
+        llvm::Function* mFn = module_->getFunction(clsTy->name + "__" + mName);
+        entries.push_back(mFn ? static_cast<llvm::Constant*>(mFn)
+                              : static_cast<llvm::Constant*>(llvm::ConstantPointerNull::get(ptrTy_)));
+    }
+    auto* arrTy = llvm::ArrayType::get(ptrTy_, entries.size());
+    auto* init = llvm::ConstantArray::get(arrTy, entries);
+    auto* gv = new llvm::GlobalVariable(
+        *module_, arrTy, true, llvm::GlobalValue::InternalLinkage, init, "__vtable_" + key);
+    vtableCache_[key] = gv;
+    return gv;
 }
 
 std::vector<const Expr*> CodeGen::getEffectiveCallArgs(const CallExpr* call) const {
@@ -330,7 +377,8 @@ std::vector<const Expr*> CodeGen::getEffectiveCallArgs(const CallExpr* call) con
 }
 
 void CodeGen::appendCallArgs(std::vector<llvm::Value*>& args, const CallExpr* call,
-                             llvm::FunctionType* fnTy, size_t paramOffset, bool isExt) {
+                             llvm::FunctionType* fnTy, size_t paramOffset, bool isExt,
+                             const TypePtr& calleeIyalFnTy) {
     auto effArgs = getEffectiveCallArgs(call);
     for (size_t ai = 0; ai < effArgs.size(); ++ai) {
         const Expr* a = effArgs[ai];
@@ -339,13 +387,17 @@ void CodeGen::appendCallArgs(std::vector<llvm::Value*>& args, const CallExpr* ca
         if (isExt && aTy->kind == TypeKind::SORGAL) {
             av = builder_->CreateExtractValue(av, 0, "cstr");
         } else if (ai + paramOffset < fnTy->getNumParams()) {
-            av = coerceValue(av, aTy, fnTy->getParamType(ai + paramOffset), a);
+            TypePtr dstParamTy = (calleeIyalFnTy && ai < calleeIyalFnTy->paramTypes.size())
+                                     ? calleeIyalFnTy->paramTypes[ai]
+                                     : nullptr;
+            av = coerceValue(av, aTy, fnTy->getParamType(ai + paramOffset), a, dstParamTy);
         }
         args.push_back(av);
     }
 }
 
-llvm::Value* CodeGen::coerceValue(llvm::Value* val, const TypePtr& srcTy, llvm::Type* dstLLVM, const Expr* srcExpr) {
+llvm::Value* CodeGen::coerceValue(llvm::Value* val, const TypePtr& srcTy, llvm::Type* dstLLVM,
+                                  const Expr* srcExpr, const TypePtr& dstTy) {
     if (dstLLVM == getSliceType() && srcTy && srcTy->kind == TypeKind::ARRAY) {
         llvm::Value* arrPtr = srcExpr ? genLValuePtr(srcExpr) : nullptr;
         if (!arrPtr && val) {
@@ -355,6 +407,21 @@ llvm::Value* CodeGen::coerceValue(llvm::Value* val, const TypePtr& srcTy, llvm::
             arrPtr = tmp;
         }
         return arrPtr ? packSlice(arrPtr, llvm::ConstantInt::get(i64Ty_, srcTy->arraySize)) : val;
+    }
+    if (dstTy && dstTy->kind == TypeKind::INTERFACE && srcTy && srcTy->kind != TypeKind::INTERFACE) {
+        TypePtr clsTy = (srcTy->kind == TypeKind::POINTER && srcTy->elementType) ? srcTy->elementType : srcTy;
+        if (clsTy && clsTy->kind == TypeKind::CLASS) {
+            llvm::Value* dataPtr = val;
+            if (srcTy->kind != TypeKind::POINTER) {
+                llvm::Type* clsLLVM = toLLVMType(clsTy);
+                uint64_t bytes = module_->getDataLayout().getTypeAllocSize(clsLLVM);
+                if (bytes == 0) bytes = 1;
+                dataPtr = builder_->CreateCall(getMallocFn(), {llvm::ConstantInt::get(i64Ty_, bytes)}, "trait.box");
+                builder_->CreateStore(val, dataPtr);
+            }
+            llvm::GlobalVariable* vt = getOrCreateVTable(clsTy, dstTy);
+            return packTraitObj(dataPtr, vt);
+        }
     }
     return val;
 }
@@ -449,6 +516,8 @@ llvm::Type* CodeGen::toLLVMType(const TypePtr& type) {
             return getSorgalType();
         case TypeKind::SLICE:
             return getSliceType();
+        case TypeKind::INTERFACE:
+            return getTraitObjType();
         case TypeKind::FUNCTION:
             return getClosureType();
         case TypeKind::POINTER:
@@ -539,6 +608,8 @@ llvm::Type* CodeGen::typeNodeToLLVM(const TypeNode* node) {
         return getClosureType();
     }
     if (auto* arr = dynamic_cast<const ArrayTypeNode*>(node)) {
+        TypePtr resolved = sema_.lookupTypeNode(node);
+        if (resolved && resolved->kind == TypeKind::ARRAY) return toLLVMType(resolved);
         return llvm::ArrayType::get(typeNodeToLLVM(arr->elementType.get()), arr->size);
     }
     if (dynamic_cast<const SliceTypeNode*>(node)) {
@@ -603,9 +674,13 @@ void CodeGen::setDebugLocation(const SourceLocation& loc) {
     builder_->SetCurrentDebugLocation(llvm::DILocation::get(*ctx_, l, c, currentDIScope_));
 }
 
-bool CodeGen::generate(const Program& program, bool emitDebugInfo, const std::string& sourceFile) {
+bool CodeGen::generate(const Program& program, bool emitDebugInfo, const std::string& sourceFile,
+                       bool testMode) {
     errors_.clear();
     namedValues_.clear();
+    testFuncs_.clear();
+    testFailGlobal_ = nullptr;
+    testMode_ = testMode;
     pushScope();
 
     if (emitDebugInfo) {
@@ -657,7 +732,10 @@ bool CodeGen::generate(const Program& program, bool emitDebugInfo, const std::st
             TypePtr ty = sema_.getVarType(vd);
             llvm::Type* llvmTy = toLLVMType(ty);
             llvm::Constant* initConst = llvm::Constant::getNullValue(llvmTy);
-            if (auto* il = dynamic_cast<const IntLitExpr*>(vd->initializer.get())) {
+            int64_t foldedInt = 0;
+            if (ty && ty->isInteger() && sema_.evalConstIntPublic(vd->initializer.get(), foldedInt)) {
+                initConst = llvm::ConstantInt::get(llvmTy, static_cast<uint64_t>(foldedInt));
+            } else if (auto* il = dynamic_cast<const IntLitExpr*>(vd->initializer.get())) {
                 initConst = llvm::ConstantInt::get(llvmTy, il->value);
             } else if (auto* fl = dynamic_cast<const FloatLitExpr*>(vd->initializer.get())) {
                 initConst = llvm::ConstantFP::get(llvmTy, fl->value);
@@ -672,6 +750,21 @@ bool CodeGen::generate(const Program& program, bool emitDebugInfo, const std::st
         }
     };
 
+    if (testMode_) {
+        testFailGlobal_ = new llvm::GlobalVariable(
+            *module_, i64Ty_, false, llvm::GlobalValue::InternalLinkage,
+            llvm::ConstantInt::get(i64Ty_, 0), "__iyal_test_failed");
+        size_t testIdx = 0;
+        for (const auto& decl : program.declarations) {
+            if (auto* td = dynamic_cast<const TestDecl*>(decl.get())) {
+                std::string tName = "__iyal_test_" + std::to_string(testIdx++);
+                auto* tFnTy = llvm::FunctionType::get(voidTy_, false);
+                auto* tFn = llvm::Function::Create(tFnTy, llvm::Function::InternalLinkage, tName, module_.get());
+                testFuncs_.push_back({td->name, tFn});
+            }
+        }
+    }
+
     // Pass 1: register types & declare functions (including monomorphized generics)
     for (const auto& decl : program.declarations) processPass1(decl.get());
     for (const auto& decl : sema_.instantiatedDecls()) processPass1(decl.get());
@@ -680,11 +773,90 @@ bool CodeGen::generate(const Program& program, bool emitDebugInfo, const std::st
     for (const auto& decl : program.declarations) genTopLevel(decl.get());
     for (const auto& decl : sema_.instantiatedDecls()) genTopLevel(decl.get());
 
+    if (testMode_) {
+        size_t testIdx = 0;
+        for (const auto& decl : program.declarations) {
+            if (auto* td = dynamic_cast<const TestDecl*>(decl.get())) {
+                if (testIdx < testFuncs_.size()) {
+                    llvm::Function* tFn = testFuncs_[testIdx++].second;
+                    llvm::DIScope* prevDIScope = currentDIScope_;
+                    if (diBuilder_) {
+                        currentDIScope_ = attachDebugFunction(tFn, tFn->getName().str(), td->loc.line);
+                        setDebugLocation(td->loc);
+                    }
+                    auto* entry = llvm::BasicBlock::Create(*ctx_, "entry", tFn);
+                    builder_->SetInsertPoint(entry);
+                    pushScope();
+                    genBlock(td->body.get(), false);
+                    if (!builder_->GetInsertBlock()->hasTerminator()) {
+                        emitAllDefers();
+                        builder_->CreateRetVoid();
+                    }
+                    currentDIScope_ = prevDIScope;
+                    builder_->SetCurrentDebugLocation(llvm::DebugLoc());
+                    popScope(false);
+                }
+            }
+        }
+    }
+
     currentDIScope_ = nullptr;
     builder_->SetCurrentDebugLocation(llvm::DebugLoc());
 
-    // Generate C ABI 'main' wrapper if __iyal_thodakkam exists
-    if (llvm::Function* thodakkamFn = module_->getFunction("__iyal_thodakkam")) {
+    if (testMode_) {
+        llvm::Function* printfFn = module_->getFunction("printf");
+        if (!printfFn) {
+            auto* pTy = llvm::FunctionType::get(i32Ty_, {ptrTy_}, true);
+            printfFn = llvm::Function::Create(pTy, llvm::Function::ExternalLinkage, "printf", module_.get());
+        }
+        auto* mainTy = llvm::FunctionType::get(i32Ty_, {i32Ty_, ptrTy_}, false);
+        auto* mainFn = llvm::Function::Create(mainTy, llvm::Function::ExternalLinkage, "main", module_.get());
+        auto* entry = llvm::BasicBlock::Create(*ctx_, "entry", mainFn);
+        builder_->SetInsertPoint(entry);
+
+        llvm::Value* passedAlloca = createEntryAlloca(mainFn, i64Ty_, "passed.cnt");
+        llvm::Value* failedAlloca = createEntryAlloca(mainFn, i64Ty_, "failed.cnt");
+        builder_->CreateStore(llvm::ConstantInt::get(i64Ty_, 0), passedAlloca);
+        builder_->CreateStore(llvm::ConstantInt::get(i64Ty_, 0), failedAlloca);
+
+        llvm::Value* passFmt = builder_->CreateGlobalString("[PASS] %s\n", "test.pass.fmt");
+        llvm::Value* failFmt = builder_->CreateGlobalString("[FAIL] %s\n", "test.fail.fmt");
+        for (const auto& tf : testFuncs_) {
+            llvm::Value* before = builder_->CreateLoad(i64Ty_, testFailGlobal_);
+            builder_->CreateCall(tf.second, {});
+            llvm::Value* after = builder_->CreateLoad(i64Ty_, testFailGlobal_);
+            llvm::Value* ok = builder_->CreateICmpEQ(before, after);
+            llvm::Value* tStr = builder_->CreateGlobalString(tf.first, "test.name");
+
+            llvm::BasicBlock* pBB = llvm::BasicBlock::Create(*ctx_, "t.pass", mainFn);
+            llvm::BasicBlock* fBB = llvm::BasicBlock::Create(*ctx_, "t.fail", mainFn);
+            llvm::BasicBlock* nBB = llvm::BasicBlock::Create(*ctx_, "t.next", mainFn);
+            builder_->CreateCondBr(ok, pBB, fBB);
+
+            builder_->SetInsertPoint(pBB);
+            builder_->CreateCall(printfFn, {passFmt, tStr});
+            builder_->CreateStore(builder_->CreateAdd(builder_->CreateLoad(i64Ty_, passedAlloca),
+                                                      llvm::ConstantInt::get(i64Ty_, 1)),
+                                  passedAlloca);
+            builder_->CreateBr(nBB);
+
+            builder_->SetInsertPoint(fBB);
+            builder_->CreateCall(printfFn, {failFmt, tStr});
+            builder_->CreateStore(builder_->CreateAdd(builder_->CreateLoad(i64Ty_, failedAlloca),
+                                                      llvm::ConstantInt::get(i64Ty_, 1)),
+                                  failedAlloca);
+            builder_->CreateBr(nBB);
+
+            builder_->SetInsertPoint(nBB);
+        }
+        llvm::Value* pTotal = builder_->CreateLoad(i64Ty_, passedAlloca);
+        llvm::Value* fTotal = builder_->CreateLoad(i64Ty_, failedAlloca);
+        llvm::Value* sumFmt = builder_->CreateGlobalString("Summary: %lld passed, %lld failed.\n", "test.sum.fmt");
+        builder_->CreateCall(printfFn, {sumFmt, pTotal, fTotal});
+        llvm::Value* hasFail = builder_->CreateICmpSGT(fTotal, llvm::ConstantInt::get(i64Ty_, 0));
+        builder_->CreateRet(builder_->CreateSelect(hasFail, llvm::ConstantInt::get(i32Ty_, 1),
+                                                   llvm::ConstantInt::get(i32Ty_, 0)));
+    } else if (llvm::Function* thodakkamFn = module_->getFunction("__iyal_thodakkam")) {
         bool takesArgs = (thodakkamFn->arg_size() == 1 &&
                           thodakkamFn->getFunctionType()->getParamType(0) == getSliceType());
         std::vector<llvm::Type*> mainParams;
@@ -974,7 +1146,8 @@ void CodeGen::genStmt(const Stmt* stmt) {
         llvm::Value* v = rs->value ? genExpr(rs->value.get()) : nullptr;
         if (v && rs->value) {
             llvm::Function* curFn = builder_->GetInsertBlock()->getParent();
-            v = coerceValue(v, sema_.getExprType(rs->value.get()), curFn->getReturnType(), rs->value.get());
+            v = coerceValue(v, sema_.getExprType(rs->value.get()), curFn->getReturnType(),
+                            rs->value.get(), currentReturnType_);
         }
         emitAllDefers(skipObjPtr);
         if (v) {
@@ -1001,7 +1174,8 @@ void CodeGen::genVarDecl(const VarDeclStmt* decl) {
 
     llvm::Value* initVal = genExpr(decl->initializer.get());
     if (initVal) {
-        initVal = coerceValue(initVal, sema_.getExprType(decl->initializer.get()), llvmTy, decl->initializer.get());
+        initVal = coerceValue(initVal, sema_.getExprType(decl->initializer.get()),
+                              llvmTy, decl->initializer.get(), ty);
         builder_->CreateStore(initVal, alloca);
     }
     (*namedValues_.rbegin())[decl->name] = VarSlot{alloca, llvmTy, ty};
@@ -1022,7 +1196,7 @@ void CodeGen::genAssign(const AssignStmt* stmt) {
 
     if (stmt->op == TokenKind::EQ) {
         TypePtr dstTy = sema_.getExprType(stmt->target.get());
-        val = coerceValue(val, sema_.getExprType(stmt->value.get()), toLLVMType(dstTy), stmt->value.get());
+        val = coerceValue(val, sema_.getExprType(stmt->value.get()), toLLVMType(dstTy), stmt->value.get(), dstTy);
         builder_->CreateStore(val, ptr);
         return;
     }
@@ -1727,7 +1901,8 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
                 llvm::Function* ctorFn = module_->getFunction(targetName + "__uruvakku_0");
                 if (ctorFn) {
                     std::vector<llvm::Value*> args{tmp};
-                    appendCallArgs(args, call, ctorFn->getFunctionType(), 1);
+                    TypePtr ctorIyalTy = (!ty->constructorTypes.empty()) ? ty->constructorTypes[0] : nullptr;
+                    appendCallArgs(args, call, ctorFn->getFunctionType(), 1, false, ctorIyalTy);
                     builder_->CreateCall(ctorFn, args);
                 }
                 return builder_->CreateLoad(clsLLVM, tmp);
@@ -1736,7 +1911,8 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
             if (calleeFn) {
                 bool isExt = externFuncs_.count(targetName) > 0;
                 std::vector<llvm::Value*> args;
-                appendCallArgs(args, call, calleeFn->getFunctionType(), 0, isExt);
+                TypePtr calleeIyalTy = sema_.getExprType(call->callee.get());
+                appendCallArgs(args, call, calleeFn->getFunctionType(), 0, isExt, calleeIyalTy);
                 return builder_->CreateCall(calleeFn, args);
             }
             // Indirect call through closure variable
@@ -1769,10 +1945,38 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
                 llvm::Function* modFn = module_->getFunction(mem->member);
                 if (!modFn) return nullptr;
                 std::vector<llvm::Value*> args;
-                appendCallArgs(args, call, modFn->getFunctionType(), 0);
+                appendCallArgs(args, call, modFn->getFunctionType(), 0, false, sema_.getExprType(call->callee.get()));
                 return builder_->CreateCall(modFn, args);
             }
             TypePtr baseTy = (objTy->kind == TypeKind::POINTER) ? objTy->elementType : objTy;
+            // Dynamic dispatch through oppu interface trait object { data_ptr, vtable_ptr }
+            if (baseTy && baseTy->kind == TypeKind::INTERFACE && baseTy->methods.count(mem->member)) {
+                llvm::Value* traitVal = (objTy->kind == TypeKind::POINTER)
+                                            ? builder_->CreateLoad(getTraitObjType(), genExpr(mem->object.get()))
+                                            : genExpr(mem->object.get());
+                llvm::Value* dataPtr = builder_->CreateExtractValue(traitVal, 0, "trait.data");
+                llvm::Value* vtablePtr = builder_->CreateExtractValue(traitVal, 1, "trait.vt");
+
+                std::vector<std::string> methodNames;
+                methodNames.reserve(baseTy->methods.size());
+                for (const auto& kv : baseTy->methods) methodNames.push_back(kv.first);
+                std::sort(methodNames.begin(), methodNames.end());
+                size_t slotIdx = 0;
+                for (; slotIdx < methodNames.size(); ++slotIdx) {
+                    if (methodNames[slotIdx] == mem->member) break;
+                }
+                llvm::Value* slotPtr = builder_->CreateGEP(ptrTy_, vtablePtr, llvm::ConstantInt::get(i64Ty_, slotIdx));
+                llvm::Value* fnPtr = builder_->CreateLoad(ptrTy_, slotPtr, mem->member + ".vfn");
+
+                TypePtr mFnIyalTy = baseTy->methods.at(mem->member).funcType;
+                std::vector<llvm::Type*> pTys{ptrTy_};
+                for (const auto& pt : mFnIyalTy->paramTypes) pTys.push_back(toLLVMType(pt));
+                auto* fnTy = llvm::FunctionType::get(toLLVMType(mFnIyalTy->returnType), pTys, false);
+
+                std::vector<llvm::Value*> args{dataPtr};
+                appendCallArgs(args, call, fnTy, 1, false, mFnIyalTy);
+                return builder_->CreateCall(fnTy, fnPtr, args);
+            }
             // Closure field on struct/class: obj.fn_field(args...)
             if (baseTy && baseTy->fieldIndex.count(mem->member)) {
                 TypePtr fTy = baseTy->fields[baseTy->fieldIndex.at(mem->member)].type;
@@ -1798,7 +2002,7 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
                 }
             }
             std::vector<llvm::Value*> args{selfPtr};
-            appendCallArgs(args, call, methodFn->getFunctionType(), 1);
+            appendCallArgs(args, call, methodFn->getFunctionType(), 1, false, sema_.getExprType(call->callee.get()));
             return builder_->CreateCall(methodFn, args);
         }
         // Arbitrary callable expression returning a closure (e.g. make_adder(5)(10) or arr[0](x))
@@ -1813,12 +2017,15 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
         llvm::Function* fn = builder_->GetInsertBlock()->getParent();
         llvm::Type* arrTy = toLLVMType(ty);
         llvm::AllocaInst* tmp = createEntryAlloca(fn, arrTy, "arr.lit");
+        llvm::Type* elemLLVM = toLLVMType(ty->elementType);
         for (size_t i = 0; i < al->elements.size(); ++i) {
             llvm::Value* elemPtr = builder_->CreateGEP(
                 arrTy, tmp,
-                {llvm::ConstantInt::get(llvm::Type::getInt64Ty(*ctx_), 0),
-                 llvm::ConstantInt::get(llvm::Type::getInt64Ty(*ctx_), i)});
-            builder_->CreateStore(genExpr(al->elements[i].get()), elemPtr);
+                {llvm::ConstantInt::get(i64Ty_, 0), llvm::ConstantInt::get(i64Ty_, i)});
+            llvm::Value* ev = genExpr(al->elements[i].get());
+            ev = coerceValue(ev, sema_.getExprType(al->elements[i].get()),
+                             elemLLVM, al->elements[i].get(), ty->elementType);
+            builder_->CreateStore(ev, elemPtr);
         }
         return builder_->CreateLoad(arrTy, tmp);
     }
@@ -1851,6 +2058,32 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
             }
             llvm::Value* len = builder_->CreateCall(strlenFn, {v}, "len");
             return packSorgal(v, len);
+        }
+        if (mc->name == "urudhi" && !mc->args.empty()) {
+            llvm::Value* cond = genExpr(mc->args[0].get());
+            if (cond && testMode_ && testFailGlobal_) {
+                llvm::Function* fn = builder_->GetInsertBlock()->getParent();
+                llvm::BasicBlock* okBB = llvm::BasicBlock::Create(*ctx_, "urudhi.ok", fn);
+                llvm::BasicBlock* failBB = llvm::BasicBlock::Create(*ctx_, "urudhi.fail", fn);
+                builder_->CreateCondBr(cond, okBB, failBB);
+
+                builder_->SetInsertPoint(failBB);
+                builder_->CreateStore(builder_->CreateAdd(builder_->CreateLoad(i64Ty_, testFailGlobal_),
+                                                          llvm::ConstantInt::get(i64Ty_, 1)),
+                                      testFailGlobal_);
+                llvm::Function* printfFn = module_->getFunction("printf");
+                if (!printfFn) {
+                    auto* pTy = llvm::FunctionType::get(i32Ty_, {ptrTy_}, true);
+                    printfFn = llvm::Function::Create(pTy, llvm::Function::ExternalLinkage, "printf", module_.get());
+                }
+                llvm::Value* fmt = builder_->CreateGlobalString("  FAIL urudhi! at %s:%u\n", "urudhi.fmt");
+                llvm::Value* fileStr = builder_->CreateGlobalString(mc->loc.filename, "urudhi.file");
+                builder_->CreateCall(printfFn, {fmt, fileStr, llvm::ConstantInt::get(i32Ty_, mc->loc.line)});
+                builder_->CreateBr(okBB);
+
+                builder_->SetInsertPoint(okBB);
+            }
+            return nullptr;
         }
     }
     if (auto* te = dynamic_cast<const TryExpr*>(expr)) {
@@ -1930,6 +2163,8 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
         llvm::BasicBlock* savedBB = builder_->GetInsertBlock();
         llvm::DIScope* prevDIScope = currentDIScope_;
         llvm::DebugLoc savedDebugLoc = builder_->getCurrentDebugLocation();
+        TypePtr prevRetTy = currentReturnType_;
+        currentReturnType_ = sema_.lookupTypeNode(lam->returnType.get());
         auto savedVars = std::move(namedValues_);
         auto savedDefers = std::move(deferScopes_);
         auto savedLoops = std::move(loopStack_);
@@ -1986,6 +2221,7 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
         namedValues_ = std::move(savedVars);
         deferScopes_ = std::move(savedDefers);
         loopStack_ = std::move(savedLoops);
+        currentReturnType_ = prevRetTy;
         currentDIScope_ = prevDIScope;
         builder_->SetInsertPoint(savedBB);
         builder_->SetCurrentDebugLocation(savedDebugLoc);
@@ -2090,6 +2326,13 @@ int CodeGen::runJIT(const std::vector<std::string>& args, std::string& errOut) {
     bindSym("iyal_cond_signal", &iyal_cond_signal);
     bindSym("iyal_cond_broadcast", &iyal_cond_broadcast);
     bindSym("iyal_cond_free", &iyal_cond_free);
+    bindSym("iyal_fs_exists", &iyal_fs_exists);
+    bindSym("iyal_fs_is_dir", &iyal_fs_is_dir);
+    bindSym("iyal_fs_mkdir", &iyal_fs_mkdir);
+    bindSym("iyal_fs_remove", &iyal_fs_remove);
+    bindSym("iyal_fs_read_file", &iyal_fs_read_file);
+    bindSym("iyal_fs_write_file", &iyal_fs_write_file);
+    bindSym("iyal_fs_list_dir", &iyal_fs_list_dir);
 
     if (auto err = jd.define(llvm::orc::absoluteSymbols(std::move(rtSyms)))) {
         errOut = llvm::toString(std::move(err));

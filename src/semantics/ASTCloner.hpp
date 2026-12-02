@@ -31,7 +31,8 @@ public:
             return std::make_unique<PointerTypeNode>(ptr->loc, cloneType(ptr->pointee.get()));
         }
         if (auto* arr = dynamic_cast<const ArrayTypeNode*>(n)) {
-            return std::make_unique<ArrayTypeNode>(arr->loc, cloneType(arr->elementType.get()), arr->size);
+            return std::make_unique<ArrayTypeNode>(arr->loc, cloneType(arr->elementType.get()),
+                                                   arr->size, cloneExpr(arr->sizeExpr.get()));
         }
         if (auto* sl = dynamic_cast<const SliceTypeNode*>(n)) {
             return std::make_unique<SliceTypeNode>(sl->loc, cloneType(sl->elementType.get()));

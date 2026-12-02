@@ -9,7 +9,17 @@ void SemanticAnalyzer::pushScope() {
 }
 
 void SemanticAnalyzer::popScope() {
-    if (!scopes_.empty()) scopes_.pop_back();
+    if (scopes_.empty()) return;
+    if (scopes_.size() > 1) {
+        for (const auto& kv : scopes_.back()) {
+            const Symbol& s = kv.second;
+            if (s.isLocalVar && !s.isUsed && !s.name.empty() && s.name[0] != '_' &&
+                !(s.type && s.type->hasDestructor)) {
+                warn(s.loc, "Unused variable '" + s.name + "'", "Prefix with '_' to silence");
+            }
+        }
+    }
+    scopes_.pop_back();
 }
 
 bool SemanticAnalyzer::declareSymbol(const Symbol& sym) {
@@ -180,6 +190,55 @@ void SemanticAnalyzer::error(const SourceLocation& loc, const std::string& msg, 
     errors_.push_back(SemanticError{loc, msg, hint});
 }
 
+void SemanticAnalyzer::warn(const SourceLocation& loc, const std::string& msg, const std::string& hint) {
+    warnings_.push_back(SemanticError{loc, msg, hint});
+}
+
+bool SemanticAnalyzer::evalConstInt(const Expr* e, int64_t& out) const {
+    if (!e) return false;
+    if (auto* il = dynamic_cast<const IntLitExpr*>(e)) {
+        out = static_cast<int64_t>(il->value);
+        return true;
+    }
+    if (auto* cl = dynamic_cast<const CharLitExpr*>(e)) {
+        out = static_cast<int64_t>(static_cast<unsigned char>(cl->value));
+        return true;
+    }
+    if (auto* id = dynamic_cast<const IdentExpr*>(e)) {
+        auto it = constIntValues_.find(id->name);
+        if (it != constIntValues_.end()) {
+            out = it->second;
+            return true;
+        }
+        return false;
+    }
+    if (auto* un = dynamic_cast<const UnaryExpr*>(e)) {
+        int64_t v = 0;
+        if (!evalConstInt(un->operand.get(), v)) return false;
+        if (un->op == TokenKind::MINUS) { out = -v; return true; }
+        if (un->op == TokenKind::TILDE) { out = ~v; return true; }
+        return false;
+    }
+    if (auto* bin = dynamic_cast<const BinaryExpr*>(e)) {
+        int64_t l = 0, r = 0;
+        if (!evalConstInt(bin->lhs.get(), l) || !evalConstInt(bin->rhs.get(), r)) return false;
+        switch (bin->op) {
+            case TokenKind::PLUS:    out = l + r; return true;
+            case TokenKind::MINUS:   out = l - r; return true;
+            case TokenKind::STAR:    out = l * r; return true;
+            case TokenKind::SLASH:   if (r == 0) return false; out = l / r; return true;
+            case TokenKind::PERCENT: if (r == 0) return false; out = l % r; return true;
+            case TokenKind::SHL:     out = l << r; return true;
+            case TokenKind::SHR:     out = l >> r; return true;
+            case TokenKind::AMP:     out = l & r; return true;
+            case TokenKind::PIPE:    out = l | r; return true;
+            case TokenKind::CARET:   out = l ^ r; return true;
+            default: return false;
+        }
+    }
+    return false;
+}
+
 TypePtr SemanticAnalyzer::getExprType(const Expr* e) const {
     auto it = exprTypes_.find(e);
     return it != exprTypes_.end() ? it->second : types::error();
@@ -248,6 +307,9 @@ TypePtr SemanticAnalyzer::lookupTypeNode(const TypeNode* node) const {
         return types::pointer(lookupTypeNode(ptr->pointee.get()));
     }
     if (auto* arr = dynamic_cast<const ArrayTypeNode*>(node)) {
+        if (auto it = typeNodeTypes_.find(node); it != typeNodeTypes_.end()) {
+            return it->second;
+        }
         return types::array(lookupTypeNode(arr->elementType.get()), arr->size);
     }
     if (auto* sl = dynamic_cast<const SliceTypeNode*>(node)) {
@@ -441,7 +503,18 @@ TypePtr SemanticAnalyzer::resolveTypeNode(const TypeNode* node) {
         return types::pointer(resolveTypeNode(ptr->pointee.get()));
     }
     if (auto* arr = dynamic_cast<const ArrayTypeNode*>(node)) {
-        return types::array(resolveTypeNode(arr->elementType.get()), arr->size);
+        uint64_t sz = arr->size;
+        if (arr->sizeExpr) {
+            int64_t evalVal = 0;
+            if (!evalConstInt(arr->sizeExpr.get(), evalVal) || evalVal < 0) {
+                error(arr->loc, "Array size must be a non-negative compile-time integer constant");
+            } else {
+                sz = static_cast<uint64_t>(evalVal);
+            }
+        }
+        TypePtr res = types::array(resolveTypeNode(arr->elementType.get()), sz);
+        typeNodeTypes_[node] = res;
+        return res;
     }
     if (auto* sl = dynamic_cast<const SliceTypeNode*>(node)) {
         return types::slice(resolveTypeNode(sl->elementType.get()));
@@ -461,10 +534,16 @@ TypePtr SemanticAnalyzer::resolveTypeNode(const TypeNode* node) {
 void SemanticAnalyzer::analyze(const Program& program) {
     scopes_.clear();
     errors_.clear();
+    warnings_.clear();
     exprTypes_.clear();
     varTypes_.clear();
+    typeNodeTypes_.clear();
+    constIntValues_.clear();
     resolvedGenericNames_.clear();
     tryReturnTypes_.clear();
+    lambdaCaptures_.clear();
+    resolvedCallArgs_.clear();
+    allDeclaredSymbols_.clear();
     genericStructs_.clear();
     genericEnums_.clear();
     genericClasses_.clear();
@@ -677,6 +756,11 @@ void SemanticAnalyzer::checkTopLevelDecl(const Stmt* stmt) {
     } else if (auto* cls = dynamic_cast<const ClassDecl*>(stmt)) {
         if (!cls->typeParams.empty()) return;
         checkClassDecl(cls);
+    } else if (auto* td = dynamic_cast<const TestDecl*>(stmt)) {
+        TypePtr prevRet = currentReturnType_;
+        currentReturnType_ = types::inmai();
+        checkBlock(td->body.get(), true);
+        currentReturnType_ = prevRet;
     }
 }
 
@@ -802,8 +886,19 @@ void SemanticAnalyzer::checkClassDecl(const ClassDecl* cls) {
 void SemanticAnalyzer::checkBlock(const BlockStmt* block, bool createScope) {
     if (!block) return;
     if (createScope) pushScope();
+    bool terminated = false;
+    bool warnedUnreachable = false;
     for (const auto& s : block->statements) {
+        if (terminated && !warnedUnreachable) {
+            warn(s->loc, "Unreachable statement after control-flow transfer");
+            warnedUnreachable = true;
+        }
         checkStmt(s.get());
+        if (dynamic_cast<const ReturnStmt*>(s.get()) ||
+            dynamic_cast<const BreakStmt*>(s.get()) ||
+            dynamic_cast<const ContinueStmt*>(s.get())) {
+            terminated = true;
+        }
     }
     if (createScope) popScope();
 }
@@ -866,8 +961,28 @@ void SemanticAnalyzer::checkStmt(const Stmt* stmt) {
 }
 
 void SemanticAnalyzer::checkVarDecl(const VarDeclStmt* decl) {
-    TypePtr initTy = checkExpr(decl->initializer.get());
-    TypePtr varTy = decl->typeAnnotation ? resolveTypeNode(decl->typeAnnotation.get()) : initTy;
+    TypePtr varTy = decl->typeAnnotation ? resolveTypeNode(decl->typeAnnotation.get()) : nullptr;
+    TypePtr initTy;
+    if (varTy && varTy->kind == TypeKind::ARRAY && varTy->elementType &&
+        varTy->elementType->kind == TypeKind::INTERFACE) {
+        if (auto* al = dynamic_cast<const ArrayLitExpr*>(decl->initializer.get())) {
+            bool allOk = (al->elements.size() == varTy->arraySize);
+            for (const auto& el : al->elements) {
+                TypePtr et = checkExpr(el.get());
+                if (!isAssignable(varTy->elementType, et)) {
+                    error(el->loc, "Array literal element '" + et->toString() +
+                                       "' does not implement '" + varTy->elementType->toString() + "'");
+                    allOk = false;
+                }
+            }
+            if (allOk) exprTypes_[al] = varTy;
+            initTy = varTy;
+        }
+    }
+    if (!initTy) {
+        initTy = checkExpr(decl->initializer.get());
+        if (!varTy) varTy = initTy;
+    }
 
     bool litOk = (dynamic_cast<const IntLitExpr*>(decl->initializer.get()) && varTy->isInteger()) ||
                  (dynamic_cast<const FloatLitExpr*>(decl->initializer.get()) && varTy->isFloat());
@@ -907,7 +1022,14 @@ void SemanticAnalyzer::checkVarDecl(const VarDeclStmt* decl) {
     }
 
     varTypes_[decl] = varTy;
-    if (!declareSymbol({decl->name, varTy, decl->isMutable, decl->isConst, false, decl->loc})) {
+    if (decl->isConst && varTy && varTy->isInteger()) {
+        int64_t cv = 0;
+        if (evalConstInt(decl->initializer.get(), cv)) {
+            constIntValues_[decl->name] = cv;
+        }
+    }
+    bool isLocal = scopes_.size() > 1;
+    if (!declareSymbol({decl->name, varTy, decl->isMutable, decl->isConst, false, decl->loc, isLocal, false})) {
         error(decl->loc, "Redeclaration of '" + decl->name + "' in the same scope");
     }
 }
@@ -1068,7 +1190,17 @@ void SemanticAnalyzer::checkBlockWithExtraVar(const BlockStmt* block,
 
 void SemanticAnalyzer::checkMatch(const MatchStmt* stmt) {
     TypePtr scrTy = checkExpr(stmt->scrutinee.get());
+    std::unordered_map<std::string, bool> coveredVariants;
     for (const auto& arm : stmt->arms) {
+        if (scrTy->kind == TypeKind::ENUM) {
+            if (auto* call = dynamic_cast<const CallExpr*>(arm.pattern.get())) {
+                if (auto* mem = dynamic_cast<const MemberExpr*>(call->callee.get())) {
+                    coveredVariants[mem->member] = true;
+                }
+            } else if (auto* mem = dynamic_cast<const MemberExpr*>(arm.pattern.get())) {
+                coveredVariants[mem->member] = true;
+            }
+        }
         // Tagged union pattern: nilai Enum.Variant(binding) { ... }
         if (scrTy->kind == TypeKind::ENUM && scrTy->isTaggedUnion()) {
             if (auto* call = dynamic_cast<const CallExpr*>(arm.pattern.get())) {
@@ -1098,6 +1230,22 @@ void SemanticAnalyzer::checkMatch(const MatchStmt* stmt) {
     }
     if (stmt->defaultArm) {
         checkBlock(stmt->defaultArm.get(), true);
+    } else if (scrTy->kind == TypeKind::ENUM) {
+        std::vector<std::string> missing;
+        for (const auto& kv : scrTy->enumVariants) {
+            if (!coveredVariants.count(kv.first)) {
+                missing.push_back(kv.first);
+            }
+        }
+        if (!missing.empty()) {
+            std::sort(missing.begin(), missing.end());
+            std::string msg = "Non-exhaustive 'poruthu' match on '" + scrTy->name + "'; missing variant(s): ";
+            for (size_t i = 0; i < missing.size(); ++i) {
+                if (i > 0) msg += ", ";
+                msg += missing[i];
+            }
+            warn(stmt->loc, msg, "Add the missing 'nilai' cases or a 'matravai' fallback");
+        }
     }
 }
 
@@ -1143,6 +1291,7 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
             if (!sym) {
                 error(id->loc, "Undeclared identifier '" + id->name + "'");
             } else {
+                sym->isUsed = true;
                 if (!sym->isType) {
                     recordCaptureIfNeeded(id->name, sym->type, depth);
                 }
@@ -1300,6 +1449,13 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
             } else {
                 error(mem->loc, "'" + baseTy->name + "' has no member '" + mem->member + "'");
             }
+        } else if (baseTy->kind == TypeKind::INTERFACE) {
+            auto mIt = baseTy->methods.find(mem->member);
+            if (mIt != baseTy->methods.end()) {
+                result = mIt->second.funcType;
+            } else {
+                error(mem->loc, "'oppu " + baseTy->name + "' has no method '" + mem->member + "'");
+            }
         } else if (baseTy->kind == TypeKind::SORGAL || baseTy->kind == TypeKind::SLICE ||
                    baseTy->kind == TypeKind::ARRAY) {
             if (mem->member == "alavu") {
@@ -1424,8 +1580,23 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
                 if (litOk) {
                     exprTypes_[al->elements[i].get()] = elemTy;
                 } else if (!isAssignable(elemTy, et)) {
-                    error(al->elements[i]->loc, "Array literal element type mismatch: expected '" +
-                                                     elemTy->toString() + "', got '" + et->toString() + "'");
+                    // Check if elemTy and et share a common oppu interface
+                    TypePtr commonIface;
+                    if (elemTy->kind == TypeKind::CLASS && et->kind == TypeKind::CLASS) {
+                        for (const auto& ifaceName : elemTy->interfaces) {
+                            if (std::find(et->interfaces.begin(), et->interfaces.end(), ifaceName) !=
+                                et->interfaces.end()) {
+                                commonIface = lookupType(ifaceName);
+                                break;
+                            }
+                        }
+                    }
+                    if (commonIface) {
+                        elemTy = commonIface;
+                    } else {
+                        error(al->elements[i]->loc, "Array literal element type mismatch: expected '" +
+                                                         elemTy->toString() + "', got '" + et->toString() + "'");
+                    }
                 }
             }
             result = types::array(elemTy, al->elements.size());
@@ -1460,6 +1631,16 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
                 }
             }
             result = types::sorgal();
+        } else if (mc->name == "urudhi") {
+            if (mc->args.size() != 1) {
+                error(mc->loc, "'urudhi!' expects 1 'boolium' argument");
+            } else {
+                TypePtr argTy = checkExpr(mc->args[0].get());
+                if (argTy->kind != TypeKind::BOOLIUM && argTy->kind != TypeKind::ERROR_TYPE) {
+                    error(mc->args[0]->loc, "'urudhi!' condition must be 'boolium', got '" + argTy->toString() + "'");
+                }
+            }
+            result = types::inmai();
         } else {
             error(mc->loc, "Unknown macro '" + mc->name + "!'");
         }
@@ -1528,6 +1709,13 @@ bool SemanticAnalyzer::isAssignable(const TypePtr& target, const TypePtr& value)
         target->elementType && value->elementType &&
         target->elementType->equals(*value->elementType)) {
         return true;
+    }
+    if (target->kind == TypeKind::INTERFACE) {
+        TypePtr baseVal = (value->kind == TypeKind::POINTER && value->elementType) ? value->elementType : value;
+        if (baseVal && baseVal->kind == TypeKind::CLASS) {
+            return std::find(baseVal->interfaces.begin(), baseVal->interfaces.end(), target->name) !=
+                   baseVal->interfaces.end();
+        }
     }
     if (value->kind == TypeKind::NULL_TYPE &&
         (target->kind == TypeKind::POINTER || target->kind == TypeKind::SORGAL)) {

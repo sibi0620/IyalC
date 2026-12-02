@@ -1,0 +1,66 @@
+name: IyalC CI
+
+on:
+  push:
+    branches: [ main, master ]
+  pull_request:
+    branches: [ main, master ]
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain & LLVM
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake ninja-build clang llvm-dev
+      - name: Configure
+        run: cmake -B build -G Ninja -DIYAL_ENABLE_LLVM=ON
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure
+
+  macos:
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install toolchain & LLVM
+        run: |
+          brew install cmake ninja llvm
+      - name: Configure
+        run: |
+          LLVM_PREFIX=$(brew --prefix llvm)
+          cmake -B build -G Ninja -DIYAL_ENABLE_LLVM=ON -DLLVM_DIR="$LLVM_PREFIX/lib/cmake/llvm"
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: |
+          LLVM_PREFIX=$(brew --prefix llvm)
+          export PATH="$LLVM_PREFIX/bin:$PATH"
+          ctest --test-dir build --output-on-failure
+
+  windows-msys2:
+    runs-on: windows-latest
+    defaults:
+      run:
+        shell: msys2 {0}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: msys2/setup-msys2@v2
+        with:
+          msystem: MINGW64
+          update: true
+          install: >-
+            mingw-w64-x86_64-gcc
+            mingw-w64-x86_64-clang
+            mingw-w64-x86_64-llvm
+            mingw-w64-x86_64-cmake
+            mingw-w64-x86_64-ninja
+      - name: Configure
+        run: cmake -B build -G Ninja -DIYAL_ENABLE_LLVM=ON
+      - name: Build
+        run: cmake --build build
+      - name: Test
+        run: ctest --test-dir build --output-on-failure

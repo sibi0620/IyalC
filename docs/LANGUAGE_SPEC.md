@@ -1,4 +1,4 @@
-# Iyal Programming Language Specification (v0.6)
+# Iyal Programming Language Specification (v0.8)
 
 Iyal (**இயல்** — "nature / chapter / treatise") is a statically typed, compiled systems and application language with a **Tanglish** (Tamil-transliterated + English) vocabulary, compiled to native executables via **LLVM IR** (`llvm::IRBuilder`, targeting LLVM 17+).
 
@@ -74,6 +74,9 @@ Iyal (**இயல்** — "nature / chapter / treatise") is a statically typed,
 | `import` | `ser` | *Ser* ("join / include") — module/header inclusion (`ser "std/io.iyal";`). |
 | `defer` | `mudivil` | *Mudivil* ("at the end") — LIFO scope/return cleanup (`mudivil free(p);`). |
 | `sizeof` | `alavu_of` | Compile-time byte size of a type (`alavu_of(en32)` → `ualavu`). |
+| `interface` | `oppu` | *Oppu* ("contract/trait") — behavioral interface used as generic bounds or dynamic trait objects (`{ ptr data, ptr vtable }`). |
+| `destructor` | `azhi` | *Azhi* ("destroy") — RAII scope destructor on `vaguppu` classes. |
+| `test` | `sothanai` | *Sothanai* ("test") — built-in unit test block (`sothanai "name" { urudhi!(cond); }`) executed via `iyalc test` / `--test`. |
 
 ---
 
@@ -245,3 +248,32 @@ FieldInit      := IDENT ":" Expr ;
 - **Shadowing:** Inner scopes may shadow outer `edu`/`maradha` bindings; redeclaring the same name in the *same* scope is a semantic error.
 - **Top-level visibility:** Top-level `seyal`, `veliyil seyal`, `vagai`, and `maradha` declarations are visible across the entire translation unit (order-independent for functions and types).
 - **Class scope:** Inside `vaguppu` methods and `uruvakku` constructors, `suya` is implicitly bound to `*ClassName` (mutable inside non-const methods and constructors), and `thani` members are accessible only within the same class.
+
+---
+
+## 5. v0.7–v0.8 Extensions
+
+### 5.1 Compile-Time Constant Folding & Fixed Arrays
+- Integer expressions declared with `maradha` (`+`, `-`, `*`, `/`, `%`, bitwise ops, shifts) are folded at compile time and can size fixed stack arrays directly: `[en; BUF_SIZE]`.
+
+### 5.2 Dynamic Trait Objects (`oppu`)
+- An `oppu` interface value (`vagai Writer oppu { seyal write(s : sorgal) : en; }`) acts as both a static generic constraint `<T : Writer>` and a fat-pointer dynamic trait object `{ ptr data, ptr vtable }` supporting heterogeneous arrays `[Writer; N]` and runtime vtable dispatch.
+
+### 5.3 Slices, Ranges, Generic Enums, Propagation (`?`), & String Interpolation
+- `[T]` slices carry `.alavu` (length) and bounds checks; `a..b` / `a..=b` range expressions work in `ovvondraga i ul 0..n` loops.
+- `Thervu<T>` (`Ulladhu`, `Illai`) and `Mudivu<T, E>` (`Sari`, `Thavaru`) support `?` early-return error propagation.
+- Double-quoted strings support inline `{expr}` interpolation (`\"x = {x}\"`).
+
+### 5.4 Built-In Unit Tests (`sothanai`) & `urudhi!`
+- Top-level `sothanai "test description" { ... }` blocks are skipped in normal binary builds and discovered/executed by `iyalc test [file|dir]` or `iyalc <file> --test`.
+- The built-in `urudhi!(cond)` macro checks boolean invariants inside tests and records failures with source location.
+
+### 5.5 Static Diagnostics & Warnings
+- Semantic analysis emits non-fatal warnings (`echarikkai`) in `iyalc` and `iyal-lsp` for non-exhaustive `poruthu` matches over `pattiyal` enums, unused local variables (silenced with `_name`), and unreachable statements after `thiruppu`/`niruthu`/`thodaru`.
+
+### 5.6 Project Manifest (`iyal.toml`) & Tooling
+- `iyalc init [name]`, `iyalc build`, `iyalc run`, and `iyalc test` read `[package]` (`name`, `version`, `entry`, `opt`) and local `[dependencies]` (`dep = { path = "..." }`) from `iyal.toml`.
+- `iyal-fmt [-w|--check] <file|dir>` formats `.iyal` code consistently, and `iyal-lsp` provides diagnostics/hover/definitions.
+
+### 5.7 Standard Library Modules (`std/`)
+`io`, `sorgal`, `ninaivu`, `pattiyal`, `adukku`, `attavanai`, `mudivu`, `nool`, `json`, `kanitham`, `path`, `fs`, `http`, `os`, `syscalls`, and `net`.

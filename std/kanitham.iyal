@@ -1,0 +1,140 @@
+// Iyal Standard Library: Math & PRNG (std/kanitham.iyal)
+// Pure-Iyal mathematical constants, functions, and Xorshift64 random generator.
+
+maradha KANITHAM_PI : thasam = 3.14159265358979323846;
+maradha KANITHAM_E  : thasam = 2.71828182845904523536;
+
+seyal abs_en(x : en) : en {
+    @(x < 0) enil { thiruppu 0 - x; }
+    thiruppu x;
+}
+
+seyal abs_thasam(x : thasam) : thasam {
+    @(x < 0.0) enil { thiruppu 0.0 - x; }
+    thiruppu x;
+}
+
+seyal min_en(a : en, b : en) : en {
+    @(a < b) enil { thiruppu a; }
+    thiruppu b;
+}
+
+seyal max_en(a : en, b : en) : en {
+    @(a > b) enil { thiruppu a; }
+    thiruppu b;
+}
+
+seyal clamp_en(v : en, lo : en, hi : en) : en {
+    @(v < lo) enil { thiruppu lo; }
+    ^(v > hi) allathu enil { thiruppu hi; }
+    thiruppu v;
+}
+
+seyal min_thasam(a : thasam, b : thasam) : thasam {
+    @(a < b) enil { thiruppu a; }
+    thiruppu b;
+}
+
+seyal max_thasam(a : thasam, b : thasam) : thasam {
+    @(a > b) enil { thiruppu a; }
+    thiruppu b;
+}
+
+seyal pow_en(base : en, exp : en) : en {
+    @(exp < 0) enil { thiruppu 0; }
+    edu maari res : en = 1;
+    edu maari b : en = base;
+    edu maari e : en = exp;
+    @(e > 0) varai {
+        @((e & 1) == 1) enil { res *= b; }
+        b *= b;
+        e = e >> 1;
+    }
+    thiruppu res;
+}
+
+seyal sqrt_thasam(x : thasam) : thasam {
+    @(x <= 0.0) enil { thiruppu 0.0; }
+    edu maari guess : thasam = x;
+    @(guess < 1.0) enil { guess = 1.0; }
+    edu maari i : en = 0;
+    @(i < 24) varai {
+        guess = 0.5 * (guess + x / guess);
+        i += 1;
+    }
+    thiruppu guess;
+}
+
+seyal floor_thasam(x : thasam) : en {
+    edu iv : en = x aaga en;
+    @((iv aaga thasam) > x) enil { thiruppu iv - 1; }
+    thiruppu iv;
+}
+
+seyal ceil_thasam(x : thasam) : en {
+    edu iv : en = x aaga en;
+    @((iv aaga thasam) < x) enil { thiruppu iv + 1; }
+    thiruppu iv;
+}
+
+seyal deg_to_rad(deg : thasam) : thasam {
+    thiruppu deg * (KANITHAM_PI / 180.0);
+}
+
+seyal rad_to_deg(rad : thasam) : thasam {
+    thiruppu rad * (180.0 / KANITHAM_PI);
+}
+
+seyal sin_thasam(rad : thasam) : thasam {
+    // Range reduce to [-PI, PI]
+    edu maari x : thasam = rad;
+    edu two_pi : thasam = 2.0 * KANITHAM_PI;
+    @(x > KANITHAM_PI) varai { x -= two_pi; }
+    @(x < (0.0 - KANITHAM_PI)) varai { x += two_pi; }
+    edu x2 : thasam = x * x;
+    edu maari term : thasam = x;
+    edu maari sum : thasam = x;
+    edu maari n : en = 1;
+    @(n <= 9) varai {
+        edu d1 : thasam = (2 * n) aaga thasam;
+        edu d2 : thasam = (2 * n + 1) aaga thasam;
+        term = (0.0 - term) * x2 / (d1 * d2);
+        sum += term;
+        n += 1;
+    }
+    thiruppu sum;
+}
+
+seyal cos_thasam(rad : thasam) : thasam {
+    thiruppu sin_thasam(rad + KANITHAM_PI * 0.5);
+}
+
+// Fast Xorshift64 PRNG ("Xorshift64")
+vagai Xorshift64 vaguppu {
+    thani:
+        state : uen64;
+
+    pothu:
+        uruvakku(seed : uen64 = 88172645463325252) {
+            @(seed == 0) enil {
+                suya.state = 88172645463325252;
+            } illayanil {
+                suya.state = seed;
+            }
+        }
+
+        seyal adutha() : uen64 {
+            edu maari x : uen64 = suya.state;
+            x = x ^ (x << 13);
+            x = x ^ (x >> 7);
+            x = x ^ (x << 17);
+            suya.state = x;
+            thiruppu x;
+        }
+
+        seyal varambu(max_val : en) : en {
+            @(max_val <= 0) enil { thiruppu 0; }
+            edu r : uen64 = suya.adutha();
+            thiruppu (r % (max_val aaga uen64)) aaga en;
+        }
+}

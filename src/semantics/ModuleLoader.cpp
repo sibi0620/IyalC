@@ -141,6 +141,8 @@ bool ModuleLoader::loadModuleRecursive(const std::string& filePath,
             if (!subImp->alias.empty()) {
                 outDecls.push_back(std::move(d));
             }
+        } else if (dynamic_cast<TestDecl*>(d.get())) {
+            // Skip unit test blocks inside imported dependency modules
         } else {
             outDecls.push_back(std::move(d));
         }

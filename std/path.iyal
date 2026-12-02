@@ -1,0 +1,76 @@
+// Iyal Standard Library: Path Utilities (std/path.iyal)
+// Pure-Iyal path manipulation built on modern `sorgal`.
+
+seku sorgal { SorgalValar, sorgal_samam }
+
+seyal path_is_sep(c : ezhuthu) : boolium {
+    thiruppu c == '/' || c == '\\';
+}
+
+seyal path_join(a : sorgal, b : sorgal) : sorgal {
+    @(a.alavu == 0) enil { thiruppu b; }
+    @(b.alavu == 0) enil { thiruppu a; }
+    edu last : ezhuthu = a[a.alavu - 1];
+    edu first : ezhuthu = b[0];
+    @(path_is_sep(last) && path_is_sep(first)) enil {
+        thiruppu a + b[1..];
+    }
+    @(!path_is_sep(last) && !path_is_sep(first)) enil {
+        thiruppu a + "/" + b;
+    }
+    thiruppu a + b;
+}
+
+seyal path_filename(p : sorgal) : sorgal {
+    @(p.alavu == 0) enil { thiruppu ""; }
+    edu maari end : ualavu = p.alavu;
+    @(end > 0 && path_is_sep(p[end - 1])) varai {
+        end -= 1;
+    }
+    @(end == 0) enil { thiruppu ""; }
+    edu maari i : ualavu = end;
+    @(i > 0) varai {
+        i -= 1;
+        @(path_is_sep(p[i])) enil {
+            thiruppu p[(i + 1)..end];
+        }
+    }
+    thiruppu p[0..end];
+}
+
+seyal path_parent(p : sorgal) : sorgal {
+    @(p.alavu == 0) enil { thiruppu ""; }
+    edu maari end : ualavu = p.alavu;
+    @(end > 0 && path_is_sep(p[end - 1])) varai {
+        end -= 1;
+    }
+    edu maari i : ualavu = end;
+    @(i > 0) varai {
+        i -= 1;
+        @(path_is_sep(p[i])) enil {
+            @(i == 0) enil { thiruppu "/"; }
+            thiruppu p[0..i];
+        }
+    }
+    thiruppu "";
+}
+
+seyal path_ext(p : sorgal) : sorgal {
+    edu fname : sorgal = path_filename(p);
+    edu maari i : ualavu = fname.alavu;
+    @(i > 0) varai {
+        i -= 1;
+        @(fname[i] == '.') enil {
+            @(i == 0) enil { thiruppu ""; }
+            thiruppu fname[i..];
+        }
+    }
+    thiruppu "";
+}
+
+seyal path_is_abs(p : sorgal) : boolium {
+    @(p.alavu == 0) enil { thiruppu illai; }
+    @(path_is_sep(p[0])) enil { thiruppu aam; }
+    @(p.alavu >= 2 && p[1] == ':') enil { thiruppu aam; }
+    thiruppu illai;
+}

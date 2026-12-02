@@ -84,6 +84,7 @@ const Token& Parser::expect(TokenKind kind, const std::string& msg, const std::s
 }
 
 void Parser::synchronize() {
+    if (!isAtEnd()) advance();
     while (!isAtEnd()) {
         if (previous().kind == TokenKind::SEMICOLON) return;
         switch (peek().kind) {
@@ -109,11 +110,13 @@ void Parser::synchronize() {
 }
 
 void Parser::synchronizeTopLevel() {
+    if (!isAtEnd()) advance();
     while (!isAtEnd()) {
         switch (peek().kind) {
             case TokenKind::KW_SEYAL:
             case TokenKind::KW_VAGAI:
             case TokenKind::KW_MARADHA:
+            case TokenKind::KW_SOTHANAI:
             case TokenKind::KW_VELIYIL:
             case TokenKind::KW_SER:
             case TokenKind::KW_SEKU:
@@ -146,6 +149,16 @@ std::unique_ptr<Stmt> Parser::parseTopLevelDecl() {
     if (check(TokenKind::KW_SEYAL)) return parseFuncDecl();
     if (check(TokenKind::KW_VAGAI)) return parseTypeDecl();
     if (check(TokenKind::KW_MARADHA)) return parseVarDecl(true);
+    if (match(TokenKind::KW_SOTHANAI)) {
+        SourceLocation loc = previous().loc;
+        const Token& nameTok = expect(TokenKind::STRING_LIT, "Expected test name string after 'sothanai'");
+        auto body = parseBlock();
+        auto td = std::make_unique<TestDecl>();
+        td->loc = loc;
+        td->name = nameTok.strVal;
+        td->body = std::move(body);
+        return td;
+    }
 
     reportError(peek().loc,
                 "Expected top-level declaration ('seyal', 'vagai', 'maradha', 'veliyil', 'ser', 'seku', or '$lib')",
@@ -534,9 +547,14 @@ std::unique_ptr<TypeNode> Parser::parseType() {
     if (match(TokenKind::LBRACKET)) {
         auto elem = parseType();
         if (match(TokenKind::SEMICOLON)) {
-            const Token& sizeTok = expect(TokenKind::INT_LIT, "Expected array size integer");
+            auto sizeExpr = parseExpr();
+            uint64_t sz = 0;
+            if (auto* il = dynamic_cast<const IntLitExpr*>(sizeExpr.get())) {
+                sz = il->value;
+                sizeExpr.reset();
+            }
             expect(TokenKind::RBRACKET, "Expected ']' at end of array type");
-            return std::make_unique<ArrayTypeNode>(loc, std::move(elem), sizeTok.intVal);
+            return std::make_unique<ArrayTypeNode>(loc, std::move(elem), sz, std::move(sizeExpr));
         }
         expect(TokenKind::RBRACKET, "Expected ']' or '; N]' in array/slice type");
         return std::make_unique<SliceTypeNode>(loc, std::move(elem));

@@ -32,13 +32,19 @@ std::string readFile(const std::string& path, bool& ok) {
 }
 
 void printUsage() {
-    std::cout << "Usage: iyalc <input.iyal> [options]\n"
+    std::cout << "Usage: iyalc <input.iyal|command> [options]\n"
+              << "Commands:\n"
+              << "  init [name]       Initialize a new Iyal project (creates iyal.toml)\n"
+              << "  build             Build the current project from iyal.toml\n"
+              << "  run [-- args...]  Execute the current project from iyal.toml\n"
+              << "  test [file|dir]   Discover and run 'sothanai' unit tests\n"
               << "Options:\n"
               << "  -o <file>         Output file path\n"
               << "  --emit-llvm       Emit LLVM IR (.ll)\n"
               << "  -c                Emit object file (.o/.obj)\n"
               << "  -g                Emit DWARF debug information\n"
               << "  --run             Execute directly in memory via LLVM ORC JIT\n"
+              << "  --test            Compile or execute 'sothanai' test blocks\n"
               << "  --repl            Start an interactive Iyal REPL session\n"
               << "  --cache           Enable incremental object file caching (.iyal-cache)\n"
               << "  --cache-dir <dir> Custom incremental object cache directory\n"
@@ -59,13 +65,15 @@ std::string computeBuildHash(const std::string& entryPath,
                              const std::string& entrySource,
                              const std::unordered_set<std::string>& loadedFiles,
                              iyal::OptLevel optLevel,
-                             bool emitDebug) {
+                             bool emitDebug,
+                             bool testMode) {
     uint64_t h = 14695981039346656037ULL;
-    const char* ver = "iyal-0.7.0";
+    const char* ver = "iyal-0.8.0";
     h = fnv1aUpdate(h, ver, 10);
     int opt = static_cast<int>(optLevel);
     h = fnv1aUpdate(h, &opt, sizeof(opt));
     h = fnv1aUpdate(h, &emitDebug, sizeof(emitDebug));
+    h = fnv1aUpdate(h, &testMode, sizeof(testMode));
     h = fnv1aUpdate(h, entryPath.data(), entryPath.size());
     h = fnv1aUpdate(h, entrySource.data(), entrySource.size());
 
@@ -175,14 +183,7 @@ int runRepl() {
     return 0;
 }
 
-} // namespace
-
-int main(int argc, char** argv) {
-    if (argc < 2) {
-        printUsage();
-        return 1;
-    }
-
+struct CompileOptions {
     std::string inputPath;
     std::string outputPath;
     std::string cacheDir = ".iyal-cache";
@@ -190,72 +191,24 @@ int main(int argc, char** argv) {
     bool emitObj = false;
     bool emitDebug = false;
     bool runJitMode = false;
-    bool replMode = false;
+    bool testMode = false;
     bool useCache = false;
     std::vector<std::string> runArgs;
+    std::vector<std::string> extraSearchDirs;
     iyal::OptLevel optLevel = iyal::OptLevel::O0;
+};
 
-    for (int i = 1; i < argc; ++i) {
-        std::string arg = argv[i];
-        if (arg == "-h" || arg == "--help") {
-            printUsage();
-            return 0;
-        } else if (arg == "--") {
-            for (int j = i + 1; j < argc; ++j) runArgs.push_back(argv[j]);
-            break;
-        } else if (arg == "--emit-llvm") {
-            emitLLVM = true;
-        } else if (arg == "-c") {
-            emitObj = true;
-        } else if (arg == "-g") {
-            emitDebug = true;
-        } else if (arg == "--run") {
-            runJitMode = true;
-        } else if (arg == "--repl") {
-            replMode = true;
-        } else if (arg == "--cache") {
-            useCache = true;
-        } else if (arg == "--cache-dir" && i + 1 < argc) {
-            useCache = true;
-            cacheDir = argv[++i];
-        } else if (arg == "-O0") {
-            optLevel = iyal::OptLevel::O0;
-        } else if (arg == "-O1") {
-            optLevel = iyal::OptLevel::O1;
-        } else if (arg == "-O2") {
-            optLevel = iyal::OptLevel::O2;
-        } else if (arg == "-O3") {
-            optLevel = iyal::OptLevel::O3;
-        } else if (arg == "-o" && i + 1 < argc) {
-            outputPath = argv[++i];
-        } else if (arg[0] != '-') {
-            if (inputPath.empty()) inputPath = arg;
-            else runArgs.push_back(arg);
-        } else {
-            std::cerr << "Unknown option: " << arg << "\n";
-            return 1;
-        }
-    }
-
-    if (replMode) {
-        return runRepl();
-    }
-
-    if (inputPath.empty()) {
-        std::cerr << "Error: no input file specified.\n";
-        return 1;
-    }
-
+int compileOrRunFile(const CompileOptions& opts, const fs::path& exeDir) {
     bool ok = false;
-    std::string source = readFile(inputPath, ok);
+    std::string source = readFile(opts.inputPath, ok);
     if (!ok) {
-        std::cerr << "Error: failed to read '" << inputPath << "'\n";
+        std::cerr << "Error: failed to read '" << opts.inputPath << "'\n";
         return 1;
     }
 
     iyal::DiagnosticEngine diag(source);
 
-    iyal::Lexer lexer(source, inputPath);
+    iyal::Lexer lexer(source, opts.inputPath);
     auto tokens = lexer.tokenizeAll();
     for (const auto& e : lexer.errors()) {
         diag.reportError(e.loc, e.message);
@@ -267,9 +220,10 @@ int main(int argc, char** argv) {
         diag.reportError(e.loc, e.message, e.hint);
     }
 
-    std::error_code exeEc;
-    fs::path exeDir = fs::weakly_canonical(fs::path(argv[0]), exeEc).parent_path();
     std::vector<std::string> stdSearchDirs{fs::current_path().string()};
+    for (const auto& d : opts.extraSearchDirs) {
+        if (!d.empty()) stdSearchDirs.push_back(d);
+    }
     if (!exeDir.empty()) {
         stdSearchDirs.push_back(exeDir.string());
         stdSearchDirs.push_back(exeDir.parent_path().string());
@@ -277,7 +231,7 @@ int main(int argc, char** argv) {
 
     iyal::ModuleLoader loader(stdSearchDirs);
     if (!diag.hasErrors()) {
-        if (!loader.resolveImports(*program, inputPath)) {
+        if (!loader.resolveImports(*program, opts.inputPath)) {
             for (const auto& e : loader.errors()) {
                 diag.reportError(e.loc, e.message);
             }
@@ -286,11 +240,12 @@ int main(int argc, char** argv) {
 
     std::string cachedObjPath;
     bool cacheHit = false;
-    if (useCache && !diag.hasErrors() && !emitLLVM && !runJitMode) {
-        std::string h = computeBuildHash(inputPath, source, loader.loadedFiles(), optLevel, emitDebug);
+    if (opts.useCache && !diag.hasErrors() && !opts.emitLLVM && !opts.runJitMode) {
+        std::string h = computeBuildHash(opts.inputPath, source, loader.loadedFiles(),
+                                         opts.optLevel, opts.emitDebug, opts.testMode);
         std::error_code ec;
-        fs::create_directories(cacheDir, ec);
-        cachedObjPath = (fs::path(cacheDir) / (h + ".o")).string();
+        fs::create_directories(opts.cacheDir, ec);
+        cachedObjPath = (fs::path(opts.cacheDir) / (h + ".o")).string();
         if (fs::exists(cachedObjPath, ec)) {
             cacheHit = true;
         }
@@ -307,26 +262,34 @@ int main(int argc, char** argv) {
             for (const auto& e : sema.errors()) {
                 diag.reportError(e.loc, e.message, e.hint);
             }
+            for (const auto& w : sema.warnings()) {
+                if (w.loc.filename == opts.inputPath || w.loc.filename == "<input>") {
+                    diag.reportWarning(w.loc, w.message, w.hint);
+                }
+            }
         }
 
         if (diag.hasErrors()) {
             diag.printAll(std::cerr);
             return 1;
         }
+        if (!diag.diagnostics().empty()) {
+            diag.printAll(std::cerr);
+        }
 
-        cgPtr = std::make_unique<iyal::CodeGen>(sema, fs::path(inputPath).stem().string());
-        if (!cgPtr->generate(*program, emitDebug, inputPath)) {
+        cgPtr = std::make_unique<iyal::CodeGen>(sema, fs::path(opts.inputPath).stem().string());
+        if (!cgPtr->generate(*program, opts.emitDebug, opts.inputPath, opts.testMode)) {
             for (const auto& e : cgPtr->errors()) {
                 std::cerr << "CodeGen error: " << e << "\n";
             }
             return 1;
         }
 
-        cgPtr->optimize(optLevel, true);
+        cgPtr->optimize(opts.optLevel, true);
 
-        if (runJitMode) {
-            std::vector<std::string> jitArgs{inputPath};
-            jitArgs.insert(jitArgs.end(), runArgs.begin(), runArgs.end());
+        if (opts.runJitMode) {
+            std::vector<std::string> jitArgs{opts.inputPath};
+            jitArgs.insert(jitArgs.end(), opts.runArgs.begin(), opts.runArgs.end());
             std::string jitErr;
             int rc = cgPtr->runJIT(jitArgs, jitErr);
             if (!jitErr.empty()) {
@@ -336,8 +299,10 @@ int main(int argc, char** argv) {
             return rc;
         }
 
-        if (emitLLVM) {
-            std::string out = outputPath.empty() ? (fs::path(inputPath).stem().string() + ".ll") : outputPath;
+        if (opts.emitLLVM) {
+            std::string out = opts.outputPath.empty()
+                                  ? (fs::path(opts.inputPath).stem().string() + ".ll")
+                                  : opts.outputPath;
             std::string err;
             if (!cgPtr->emitIRFile(out, err)) {
                 std::cerr << "Error writing IR: " << err << "\n";
@@ -346,34 +311,38 @@ int main(int argc, char** argv) {
             return 0;
         }
 
-        if (emitObj) {
-            std::string out = outputPath.empty() ? (fs::path(inputPath).stem().string() + ".o") : outputPath;
+        if (opts.emitObj) {
+            std::string out = opts.outputPath.empty()
+                                  ? (fs::path(opts.inputPath).stem().string() + ".o")
+                                  : opts.outputPath;
             std::string err;
             if (!cgPtr->emitObjectFile(out, err)) {
                 std::cerr << "Error writing object file: " << err << "\n";
                 return 1;
             }
-            if (useCache && !cachedObjPath.empty()) {
+            if (opts.useCache && !cachedObjPath.empty()) {
                 std::error_code ec;
                 fs::copy_file(out, cachedObjPath, fs::copy_options::overwrite_existing, ec);
             }
             return 0;
         }
 
-        tmpObj = (fs::temp_directory_path() / (fs::path(inputPath).stem().string() + "_iyal_tmp.o")).string();
+        tmpObj = (fs::temp_directory_path() / (fs::path(opts.inputPath).stem().string() + "_iyal_tmp.o")).string();
         std::string err;
         if (!cgPtr->emitObjectFile(tmpObj, err)) {
             std::cerr << "Error emitting object file: " << err << "\n";
             return 1;
         }
-        if (useCache && !cachedObjPath.empty()) {
+        if (opts.useCache && !cachedObjPath.empty()) {
             std::error_code ec;
             fs::copy_file(tmpObj, cachedObjPath, fs::copy_options::overwrite_existing, ec);
         }
         objToLink = tmpObj;
     } else {
-        if (emitObj) {
-            std::string out = outputPath.empty() ? (fs::path(inputPath).stem().string() + ".o") : outputPath;
+        if (opts.emitObj) {
+            std::string out = opts.outputPath.empty()
+                                  ? (fs::path(opts.inputPath).stem().string() + ".o")
+                                  : opts.outputPath;
             std::error_code ec;
             fs::copy_file(cachedObjPath, out, fs::copy_options::overwrite_existing, ec);
             return ec ? 1 : 0;
@@ -382,17 +351,17 @@ int main(int argc, char** argv) {
     }
 
     // Link native executable
-    std::string exeOut = outputPath.empty()
+    std::string exeOut = opts.outputPath.empty()
 #ifdef _WIN32
-                             ? (fs::path(inputPath).stem().string() + ".exe")
+                             ? (fs::path(opts.inputPath).stem().string() + ".exe")
 #else
-                             ? fs::path(inputPath).stem().string()
+                             ? fs::path(opts.inputPath).stem().string()
 #endif
-                             : outputPath;
+                             : opts.outputPath;
 
     std::string linkCmd = "clang \"" + objToLink + "\"";
     std::error_code rtEc;
-    fs::path canonInDir = fs::weakly_canonical(fs::path(inputPath), rtEc).parent_path();
+    fs::path canonInDir = fs::weakly_canonical(fs::path(opts.inputPath), rtEc).parent_path();
     std::vector<fs::path> rtCandidates{
         canonInDir / "runtime" / "iyal_rt.c",
         canonInDir.parent_path() / "runtime" / "iyal_rt.c",
@@ -425,7 +394,7 @@ int main(int argc, char** argv) {
     if (!rtPath.empty()) {
         linkCmd += " \"" + rtPath.string() + "\"";
     }
-    if (emitDebug) {
+    if (opts.emitDebug) {
         linkCmd += " -g";
     }
     linkCmd += " -o \"" + exeOut + "\"";
@@ -442,4 +411,388 @@ int main(int argc, char** argv) {
     }
 
     return 0;
+}
+
+bool fileHasSothanaiTests(const std::string& path) {
+    bool ok = false;
+    std::string src = readFile(path, ok);
+    if (!ok) return false;
+    iyal::Lexer lex(src, path);
+    auto toks = lex.tokenizeAll();
+    for (const auto& t : toks) {
+        if (t.kind == iyal::TokenKind::KW_SOTHANAI) return true;
+    }
+    return false;
+}
+
+int runTestTarget(const std::string& targetPath, CompileOptions baseOpts, const fs::path& exeDir) {
+    std::error_code ec;
+    fs::path p(targetPath);
+    if (fs::is_regular_file(p, ec)) {
+        baseOpts.inputPath = targetPath;
+        baseOpts.testMode = true;
+        if (!baseOpts.emitLLVM && !baseOpts.emitObj && baseOpts.outputPath.empty()) {
+            baseOpts.runJitMode = true;
+        }
+        return compileOrRunFile(baseOpts, exeDir);
+    }
+
+    if (!fs::is_directory(p, ec)) {
+        std::cerr << "Error: test path not found: '" << targetPath << "'\n";
+        return 1;
+    }
+
+    std::vector<fs::path> testFiles;
+    for (fs::recursive_directory_iterator it(p, fs::directory_options::skip_permission_denied, ec), end;
+         it != end && !ec; it.increment(ec)) {
+        if (it->is_directory(ec)) {
+            auto name = it->path().filename().string();
+            if (name == ".git" || name == "build" || name == ".iyal-cache" || name == "CMakeFiles") {
+                it.disable_recursion_pending();
+            }
+        } else if (it->is_regular_file(ec) && it->path().extension() == ".iyal") {
+            if (fileHasSothanaiTests(it->path().string())) {
+                testFiles.push_back(it->path());
+            }
+        }
+    }
+    std::sort(testFiles.begin(), testFiles.end());
+
+    if (testFiles.empty()) {
+        std::cout << "No 'sothanai' unit tests found in '" << targetPath << "'.\n";
+        return 0;
+    }
+
+    int failedFiles = 0;
+    for (const auto& tf : testFiles) {
+        std::cout << "=== Testing " << tf.string() << " ===\n";
+        CompileOptions fileOpts = baseOpts;
+        fileOpts.inputPath = tf.string();
+        fileOpts.testMode = true;
+        fileOpts.runJitMode = true;
+        if (compileOrRunFile(fileOpts, exeDir) != 0) {
+            ++failedFiles;
+        }
+    }
+    if (failedFiles > 0) {
+        std::cerr << failedFiles << " test file(s) failed.\n";
+        return 1;
+    }
+    return 0;
+}
+
+struct IyalManifest {
+    std::string name = "app";
+    std::string version = "0.1.0";
+    std::string entry = "src/main.iyal";
+    std::string opt = "O0";
+    std::string output;
+    std::vector<std::string> searchDirs;
+};
+
+std::string trimAscii(const std::string& s) {
+    size_t a = 0;
+    while (a < s.size() && (s[a] == ' ' || s[a] == '\t' || s[a] == '\r' || s[a] == '\n')) ++a;
+    size_t b = s.size();
+    while (b > a && (s[b - 1] == ' ' || s[b - 1] == '\t' || s[b - 1] == '\r' || s[b - 1] == '\n')) --b;
+    return s.substr(a, b - a);
+}
+
+std::string stripTomlComment(const std::string& s) {
+    bool inQuote = false;
+    for (size_t i = 0; i < s.size(); ++i) {
+        if (s[i] == '"' && (i == 0 || s[i - 1] != '\\')) {
+            inQuote = !inQuote;
+        } else if (s[i] == '#' && !inQuote) {
+            return s.substr(0, i);
+        }
+    }
+    return s;
+}
+
+std::string unquoteToml(const std::string& raw) {
+    std::string t = trimAscii(raw);
+    if (t.size() >= 2 && ((t.front() == '"' && t.back() == '"') ||
+                          (t.front() == '\'' && t.back() == '\''))) {
+        return t.substr(1, t.size() - 2);
+    }
+    return t;
+}
+
+bool parseIyalManifest(const fs::path& manifestPath, IyalManifest& out) {
+    bool ok = false;
+    std::string content = readFile(manifestPath.string(), ok);
+    if (!ok) return false;
+
+    fs::path rootDir = fs::weakly_canonical(manifestPath).parent_path();
+    out.searchDirs.push_back(rootDir.string());
+    if (fs::exists(rootDir / "src")) {
+        out.searchDirs.push_back((rootDir / "src").string());
+    }
+
+    std::istringstream iss(content);
+    std::string line;
+    std::string section;
+    while (std::getline(iss, line)) {
+        std::string clean = trimAscii(stripTomlComment(line));
+        if (clean.empty()) continue;
+        if (clean.front() == '[' && clean.back() == ']') {
+            section = trimAscii(clean.substr(1, clean.size() - 2));
+            continue;
+        }
+        size_t eq = clean.find('=');
+        if (eq == std::string::npos) continue;
+        std::string key = trimAscii(clean.substr(0, eq));
+        std::string val = trimAscii(clean.substr(eq + 1));
+
+        if (section == "package") {
+            std::string uval = unquoteToml(val);
+            if (key == "name" && !uval.empty()) out.name = uval;
+            else if (key == "version" && !uval.empty()) out.version = uval;
+            else if (key == "entry" && !uval.empty()) out.entry = uval;
+            else if (key == "opt" && !uval.empty()) out.opt = uval;
+            else if (key == "output" && !uval.empty()) out.output = uval;
+        } else if (section == "dependencies") {
+            std::string depPath;
+            if (!val.empty() && val.front() == '{') {
+                size_t pPos = val.find("path");
+                if (pPos != std::string::npos) {
+                    size_t peq = val.find('=', pPos);
+                    if (peq != std::string::npos) {
+                        size_t q1 = val.find_first_of("\"'", peq + 1);
+                        if (q1 != std::string::npos) {
+                            char qch = val[q1];
+                            size_t q2 = val.find(qch, q1 + 1);
+                            if (q2 != std::string::npos) depPath = val.substr(q1 + 1, q2 - q1 - 1);
+                        }
+                    }
+                }
+            } else {
+                depPath = unquoteToml(val);
+            }
+            if (!depPath.empty()) {
+                std::error_code ec;
+                fs::path resolved = fs::weakly_canonical(rootDir / depPath, ec);
+                if (ec) resolved = rootDir / depPath;
+                out.searchDirs.push_back(resolved.string());
+                if (fs::exists(resolved / "src", ec)) {
+                    out.searchDirs.push_back((resolved / "src").string());
+                }
+            }
+        }
+    }
+    return true;
+}
+
+int cmdInitProject(const std::string& targetName) {
+    std::error_code ec;
+    fs::path projDir = (targetName.empty() || targetName == ".")
+                           ? fs::current_path()
+                           : (fs::current_path() / targetName);
+    std::string pkgName = (targetName.empty() || targetName == ".")
+                              ? fs::current_path().filename().string()
+                              : fs::path(targetName).filename().string();
+    if (pkgName.empty()) pkgName = "iyal_app";
+
+    fs::path manifestPath = projDir / "iyal.toml";
+    if (fs::exists(manifestPath, ec)) {
+        std::cerr << "Error: '" << manifestPath.string() << "' already exists.\n";
+        return 1;
+    }
+
+    fs::create_directories(projDir / "src", ec);
+    if (ec) {
+        std::cerr << "Error creating project directory: " << ec.message() << "\n";
+        return 1;
+    }
+
+    {
+        std::ofstream ofs(manifestPath, std::ios::binary);
+        ofs << "[package]\n"
+            << "name = \"" << pkgName << "\"\n"
+            << "version = \"0.1.0\"\n"
+            << "entry = \"src/main.iyal\"\n"
+            << "opt = \"O2\"\n\n"
+            << "[dependencies]\n";
+    }
+    {
+        std::ofstream ofs(projDir / "src" / "main.iyal", std::ios::binary);
+        ofs << "seku io { achidu }\n\n"
+            << "seyal thodakkam() : en {\n"
+            << "    achidu(\"Vanakkam from " << pkgName << "!\\n\");\n"
+            << "    thiruppu 0;\n"
+            << "}\n\n"
+            << "sothanai \"basic sanity\" {\n"
+            << "    urudhi!(1 + 1 == 2);\n"
+            << "}\n";
+    }
+    if (!fs::exists(projDir / ".gitignore", ec)) {
+        std::ofstream ofs(projDir / ".gitignore", std::ios::binary);
+        ofs << "build/\n.iyal-cache/\n*.o\n*.obj\n*.ll\n*.exe\n";
+    }
+
+    std::cout << "Initialized Iyal project '" << pkgName << "' in " << projDir.string() << "\n";
+    return 0;
+}
+
+iyal::OptLevel parseOptLevelStr(const std::string& optStr) {
+    if (optStr == "O1" || optStr == "-O1") return iyal::OptLevel::O1;
+    if (optStr == "O2" || optStr == "-O2") return iyal::OptLevel::O2;
+    if (optStr == "O3" || optStr == "-O3") return iyal::OptLevel::O3;
+    return iyal::OptLevel::O0;
+}
+
+} // namespace
+
+int main(int argc, char** argv) {
+    if (argc < 2) {
+        printUsage();
+        return 1;
+    }
+
+    std::error_code exeEc;
+    fs::path exeDir = fs::weakly_canonical(fs::path(argv[0]), exeEc).parent_path();
+
+    enum class Subcmd { None, Init, Build, Run, Test };
+    Subcmd subcmd = Subcmd::None;
+    int startIdx = 1;
+    std::string firstArg = argv[1];
+    if (firstArg == "init") {
+        subcmd = Subcmd::Init;
+        startIdx = 2;
+    } else if (firstArg == "build") {
+        subcmd = Subcmd::Build;
+        startIdx = 2;
+    } else if (firstArg == "run") {
+        subcmd = Subcmd::Run;
+        startIdx = 2;
+    } else if (firstArg == "test") {
+        subcmd = Subcmd::Test;
+        startIdx = 2;
+    }
+
+    CompileOptions opts;
+    bool replMode = false;
+    bool explicitOpt = false;
+    std::string initName;
+    if (subcmd == Subcmd::Test) opts.testMode = true;
+    if (subcmd == Subcmd::Run) opts.runJitMode = true;
+
+    for (int i = startIdx; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "-h" || arg == "--help") {
+            printUsage();
+            return 0;
+        } else if (arg == "--") {
+            for (int j = i + 1; j < argc; ++j) opts.runArgs.push_back(argv[j]);
+            break;
+        } else if (arg == "--emit-llvm") {
+            opts.emitLLVM = true;
+        } else if (arg == "-c") {
+            opts.emitObj = true;
+        } else if (arg == "-g") {
+            opts.emitDebug = true;
+        } else if (arg == "--run") {
+            opts.runJitMode = true;
+        } else if (arg == "--test") {
+            opts.testMode = true;
+        } else if (arg == "--repl") {
+            replMode = true;
+        } else if (arg == "--cache") {
+            opts.useCache = true;
+        } else if (arg == "--cache-dir" && i + 1 < argc) {
+            opts.useCache = true;
+            opts.cacheDir = argv[++i];
+        } else if (arg == "-O0") {
+            opts.optLevel = iyal::OptLevel::O0;
+            explicitOpt = true;
+        } else if (arg == "-O1") {
+            opts.optLevel = iyal::OptLevel::O1;
+            explicitOpt = true;
+        } else if (arg == "-O2") {
+            opts.optLevel = iyal::OptLevel::O2;
+            explicitOpt = true;
+        } else if (arg == "-O3") {
+            opts.optLevel = iyal::OptLevel::O3;
+            explicitOpt = true;
+        } else if (arg == "-o" && i + 1 < argc) {
+            opts.outputPath = argv[++i];
+        } else if (arg[0] != '-') {
+            if (subcmd == Subcmd::Init && initName.empty()) {
+                initName = arg;
+            } else if (subcmd == Subcmd::Run) {
+                opts.runArgs.push_back(arg);
+            } else if (opts.inputPath.empty()) {
+                opts.inputPath = arg;
+            } else {
+                opts.runArgs.push_back(arg);
+            }
+        } else {
+            std::cerr << "Unknown option: " << arg << "\n";
+            return 1;
+        }
+    }
+
+    if (replMode) {
+        return runRepl();
+    }
+
+    if (subcmd == Subcmd::Init) {
+        return cmdInitProject(initName);
+    }
+
+    IyalManifest manifest;
+    std::error_code mEc;
+    bool hasManifest = fs::exists(fs::current_path() / "iyal.toml", mEc) &&
+                       parseIyalManifest(fs::current_path() / "iyal.toml", manifest);
+    if (hasManifest) {
+        opts.extraSearchDirs.insert(opts.extraSearchDirs.end(),
+                                    manifest.searchDirs.begin(), manifest.searchDirs.end());
+    }
+
+    if (subcmd == Subcmd::Build || subcmd == Subcmd::Run) {
+        if (!hasManifest) {
+            std::cerr << "Error: could not find 'iyal.toml' in current directory.\n";
+            return 1;
+        }
+        opts.inputPath = (fs::current_path() / manifest.entry).string();
+        if (!explicitOpt) {
+            opts.optLevel = parseOptLevelStr(manifest.opt);
+        }
+        if (subcmd == Subcmd::Build) {
+            opts.useCache = true;
+            if (opts.outputPath.empty()) {
+                if (!manifest.output.empty()) {
+                    opts.outputPath = (fs::current_path() / manifest.output).string();
+                } else {
+                    std::string binName = manifest.name;
+#ifdef _WIN32
+                    binName += ".exe";
+#endif
+                    opts.outputPath = (fs::current_path() / "build" / binName).string();
+                }
+            }
+            if (!opts.emitLLVM && !opts.emitObj) {
+                fs::path outParent = fs::path(opts.outputPath).parent_path();
+                if (!outParent.empty()) fs::create_directories(outParent, mEc);
+            }
+        }
+        return compileOrRunFile(opts, exeDir);
+    }
+
+    if (subcmd == Subcmd::Test) {
+        std::string target = opts.inputPath.empty() ? "." : opts.inputPath;
+        return runTestTarget(target, opts, exeDir);
+    }
+
+    if (opts.inputPath.empty()) {
+        std::cerr << "Error: no input file specified.\n";
+        return 1;
+    }
+
+    if (opts.testMode) {
+        return runTestTarget(opts.inputPath, opts, exeDir);
+    }
+
+    return compileOrRunFile(opts, exeDir);
 }

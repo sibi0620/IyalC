@@ -109,7 +109,7 @@
         },
         {
           "name": "keyword.declaration.iyal",
-          "match": "\\b(seyal|edu|maradha|maari|vagai|pattiyal|kattamaippu|vaguppu|oppu|uruvakku|azhi)\\b"
+          "match": "\\b(seyal|edu|maradha|maari|vagai|pattiyal|kattamaippu|vaguppu|oppu|uruvakku|azhi|sothanai)\\b"
         },
         {
           "name": "keyword.other.import.iyal",
@@ -138,8 +138,16 @@
       "name": "constant.language.iyal"
     },
     "functions": {
-      "match": "\\b([a-zA-Z_][a-zA-Z0-9_]*)(?=\\s*\\()",
-      "name": "entity.name.function.iyal"
+      "patterns": [
+        {
+          "name": "support.function.builtin.iyal",
+          "match": "\\b(urudhi|sorgal|c_sorgal)!"
+        },
+        {
+          "match": "\\b([a-zA-Z_][a-zA-Z0-9_]*)(?=\\s*\\()",
+          "name": "entity.name.function.iyal"
+        }
+      ]
     },
     "operators": {
       "match": "(:=|=>|\\+=|-=|\\*=|/=|%=|==|!=|<=|>=|<<|>>|&&|\\|\\||[+\\-*/%=!<>&|^~])",
