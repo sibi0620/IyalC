@@ -65,12 +65,12 @@ constexpr std::array<KeywordEntry, 66> kSortedKeywords = {{
     {"thiruppu", TokenKind::KW_THIRUPPU},
     {"thodakkam", TokenKind::KW_THODAKKAM},
     {"thodaru", TokenKind::KW_THODARU},
-    {"ualavu", TokenKind::KW_UALAVU},
-    {"uen", TokenKind::KW_UEN},
-    {"uen16", TokenKind::KW_UEN16},
-    {"uen32", TokenKind::KW_UEN32},
-    {"uen64", TokenKind::KW_UEN64},
-    {"uen8", TokenKind::KW_UEN8},
+    {"u_alavu", TokenKind::KW_UALAVU},
+    {"u_en", TokenKind::KW_UEN},
+    {"u_en16", TokenKind::KW_UEN16},
+    {"u_en32", TokenKind::KW_UEN32},
+    {"u_en64", TokenKind::KW_UEN64},
+    {"u_en8", TokenKind::KW_UEN8},
     {"ul", TokenKind::KW_UL},
     {"uruvakku", TokenKind::KW_URUVAKKU},
     {"v4f32", TokenKind::KW_V4F32},
@@ -114,18 +114,18 @@ const char* tokenKindToString(TokenKind kind) {
         case TokenKind::KW_EN16: return "en16";
         case TokenKind::KW_EN32: return "en32";
         case TokenKind::KW_EN64: return "en64";
-        case TokenKind::KW_UEN: return "uen";
-        case TokenKind::KW_UEN8: return "uen8";
-        case TokenKind::KW_UEN16: return "uen16";
-        case TokenKind::KW_UEN32: return "uen32";
-        case TokenKind::KW_UEN64: return "uen64";
+        case TokenKind::KW_UEN: return "u_en";
+        case TokenKind::KW_UEN8: return "u_en8";
+        case TokenKind::KW_UEN16: return "u_en16";
+        case TokenKind::KW_UEN32: return "u_en32";
+        case TokenKind::KW_UEN64: return "u_en64";
         case TokenKind::KW_THASAM: return "thasam";
         case TokenKind::KW_THASAM32: return "thasam32";
         case TokenKind::KW_THASAM64: return "thasam64";
         case TokenKind::KW_EZHUTHU: return "ezhuthu";
         case TokenKind::KW_SORGAL: return "sorgal";
         case TokenKind::KW_ALAVU: return "alavu";
-        case TokenKind::KW_UALAVU: return "ualavu";
+        case TokenKind::KW_UALAVU: return "u_alavu";
         case TokenKind::KW_BOOLIUM: return "boolium";
         case TokenKind::KW_AAM: return "aam";
         case TokenKind::KW_ILLAI: return "illai";

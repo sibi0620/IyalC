@@ -23,12 +23,12 @@ seyal path_join(a : sorgal, b : sorgal) : sorgal {
 
 seyal path_filename(p : sorgal) : sorgal {
     @(p.alavu == 0) enil { thiruppu ""; }
-    edu maari end : ualavu = p.alavu;
+    edu maari end : u_alavu = p.alavu;
     @(end > 0 && path_is_sep(p[end - 1])) varai {
         end -= 1;
     }
     @(end == 0) enil { thiruppu ""; }
-    edu maari i : ualavu = end;
+    edu maari i : u_alavu = end;
     @(i > 0) varai {
         i -= 1;
         @(path_is_sep(p[i])) enil {
@@ -40,11 +40,11 @@ seyal path_filename(p : sorgal) : sorgal {
 
 seyal path_parent(p : sorgal) : sorgal {
     @(p.alavu == 0) enil { thiruppu ""; }
-    edu maari end : ualavu = p.alavu;
+    edu maari end : u_alavu = p.alavu;
     @(end > 0 && path_is_sep(p[end - 1])) varai {
         end -= 1;
     }
-    edu maari i : ualavu = end;
+    edu maari i : u_alavu = end;
     @(i > 0) varai {
         i -= 1;
         @(path_is_sep(p[i])) enil {
@@ -57,7 +57,7 @@ seyal path_parent(p : sorgal) : sorgal {
 
 seyal path_ext(p : sorgal) : sorgal {
     edu fname : sorgal = path_filename(p);
-    edu maari i : ualavu = fname.alavu;
+    edu maari i : u_alavu = fname.alavu;
     @(i > 0) varai {
         i -= 1;
         @(fname[i] == '.') enil {

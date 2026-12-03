@@ -169,7 +169,7 @@ seyal thodakkam() : en {
     edu kv : K.Vec2 = K.Vec2 { x: 3.0, y: 4.0 };
     edu len2 : en = K.vec2_dot(kv, kv) aaga en; // 25
     edu rt : en = K.sq(16.0) aaga en;            // 4
-    edu rng : K.Xorshift64 = K.Xorshift64(42 aaga uen64);
+    edu rng : K.Xorshift64 = K.Xorshift64(42 aaga u_en64);
     edu rval : en = rng.varambu(10); // in [0, 9]
 
     // Wait for predictable offset: 20 + 16 + 21 + 25 + 4 = 86 (assert rng >= 0)

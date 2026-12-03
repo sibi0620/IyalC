@@ -1,14 +1,14 @@
 // Iyal Standard Library: Pure Iyal Modern String Library (std/sorgal.iyal)
-// `sorgal` is a modern length-tracked string `{ ptr data, ualavu alavu }`.
+// `sorgal` is a modern length-tracked string `{ ptr data, u_alavu alavu }`.
 // Use `c_sorgal!(s)` to obtain a null-terminated `*ezhuthu` C-string,
 // and `sorgal!(c_ptr)` to wrap a `*ezhuthu` C-string as a modern `sorgal`.
 
-veliyil "C" seyal malloc(bytes : ualavu) : *ezhuthu;
-veliyil "C" seyal realloc(ptr : *ezhuthu, bytes : ualavu) : *ezhuthu;
+veliyil "C" seyal malloc(bytes : u_alavu) : *ezhuthu;
+veliyil "C" seyal realloc(ptr : *ezhuthu, bytes : u_alavu) : *ezhuthu;
 veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
 
 // O(1) length of a modern `sorgal` ("sorgal_alavu")
-seyal sorgal_alavu(s : sorgal) : ualavu {
+seyal sorgal_alavu(s : sorgal) : u_alavu {
     thiruppu s.alavu;
 }
 
@@ -22,7 +22,7 @@ seyal sorgal_samam(a : sorgal, b : sorgal) : boolium {
     @(a.alavu != b.alavu) enil {
         thiruppu illai;
     }
-    edu maari i : ualavu = 0;
+    edu maari i : u_alavu = 0;
     @(i < a.alavu) varai {
         @(a[i] != b[i]) enil {
             thiruppu illai;
@@ -34,7 +34,7 @@ seyal sorgal_samam(a : sorgal, b : sorgal) : boolium {
 
 // Finds the first index of character ch in `s`, or -1 if not found ("sorgal_kandu")
 seyal sorgal_kandu(s : sorgal, ch : ezhuthu) : en {
-    edu maari i : ualavu = 0;
+    edu maari i : u_alavu = 0;
     @(i < s.alavu) varai {
         @(s[i] == ch) enil {
             thiruppu i aaga en;
@@ -47,7 +47,7 @@ seyal sorgal_kandu(s : sorgal, ch : ezhuthu) : en {
 // Prefix check ("sorgal_thodakkam_ulladha")
 seyal sorgal_thodakkam_ulladha(s : sorgal, prefix : sorgal) : boolium {
     @(prefix.alavu > s.alavu) enil { thiruppu illai; }
-    edu maari i : ualavu = 0;
+    edu maari i : u_alavu = 0;
     @(i < prefix.alavu) varai {
         @(s[i] != prefix[i]) enil { thiruppu illai; }
         i += 1;
@@ -59,11 +59,11 @@ seyal sorgal_thodakkam_ulladha(s : sorgal, prefix : sorgal) : boolium {
 seyal sorgal_ulladha(haystack : sorgal, needle : sorgal) : boolium {
     @(needle.alavu == 0) enil { thiruppu aam; }
     @(needle.alavu > haystack.alavu) enil { thiruppu illai; }
-    edu limit : ualavu = haystack.alavu - needle.alavu;
-    edu maari i : ualavu = 0;
+    edu limit : u_alavu = haystack.alavu - needle.alavu;
+    edu maari i : u_alavu = 0;
     @(i <= limit) varai {
         edu maari matched : boolium = aam;
-        edu maari j : ualavu = 0;
+        edu maari j : u_alavu = 0;
         @(j < needle.alavu) varai {
             @(haystack[i + j] != needle[j]) enil {
                 matched = illai;
@@ -81,12 +81,12 @@ seyal sorgal_ulladha(haystack : sorgal, needle : sorgal) : boolium {
 vagai SorgalValar vaguppu {
     thani:
         buf : *ezhuthu;
-        len : ualavu;
-        cap : ualavu;
+        len : u_alavu;
+        cap : u_alavu;
 
-        seyal ensure(needed : ualavu) : inmai {
+        seyal ensure(needed : u_alavu) : inmai {
             @(needed <= suya.cap) enil { thiruppu; }
-            edu maari new_cap : ualavu = suya.cap * 2;
+            edu maari new_cap : u_alavu = suya.cap * 2;
             @(new_cap == 0) enil { new_cap = 32; }
             @(new_cap < needed) varai { new_cap *= 2; }
             edu nb : *ezhuthu = realloc(suya.buf, new_cap);
@@ -118,7 +118,7 @@ vagai SorgalValar vaguppu {
         seyal serkkavum(s : sorgal) : inmai {
             suya.ensure(suya.len + s.alavu + 1);
             @(suya.buf == verumai) enil { thiruppu; }
-            edu maari i : ualavu = 0;
+            edu maari i : u_alavu = 0;
             @(i < s.alavu) varai {
                 suya.buf[suya.len + i] = s[i];
                 i += 1;
@@ -140,12 +140,12 @@ vagai SorgalValar vaguppu {
                 suya.serkkavum_ezhuthu('0');
                 thiruppu;
             }
-            edu maari n : uen = 0;
+            edu maari n : u_en = 0;
             @(val < 0) enil {
                 suya.serkkavum_ezhuthu('-');
-                n = (0 - val) aaga uen;
+                n = (0 - val) aaga u_en;
             } illayanil {
-                n = val aaga uen;
+                n = val aaga u_en;
             }
             edu maari rev : [ezhuthu; 24] = [
                 '\0', '\0', '\0', '\0', '\0', '\0', '\0', '\0',
@@ -154,7 +154,7 @@ vagai SorgalValar vaguppu {
             ];
             edu maari count : en = 0;
             @(n > 0) varai {
-                edu d : uen = n % 10;
+                edu d : u_en = n % 10;
                 rev[count] = (48 + (d aaga en)) aaga ezhuthu;
                 count += 1;
                 n = n / 10;
@@ -171,7 +171,7 @@ vagai SorgalValar vaguppu {
             illayanil { suya.serkkavum("illai"); }
         }
 
-        seyal alavu_kandu() : ualavu {
+        seyal alavu_kandu() : u_alavu {
             thiruppu suya.len;
         }
 
@@ -184,7 +184,7 @@ vagai SorgalValar vaguppu {
 
         seyal sorgal_aakku() : sorgal {
             edu out : *ezhuthu = malloc(suya.len + 1);
-            edu maari i : ualavu = 0;
+            edu maari i : u_alavu = 0;
             @(i < suya.len) varai {
                 out[i] = suya.buf[i];
                 i += 1;

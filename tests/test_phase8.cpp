@@ -13,7 +13,7 @@ using namespace iyal;
 IYAL_TEST(ffi_extern_c_variadic_and_native_exec) {
     std::string src = R"(
         veliyil "C" seyal printf(fmt : sorgal, ...) : en;
-        veliyil "C" seyal strlen(s : sorgal) : ualavu;
+        veliyil "C" seyal strlen(s : sorgal) : u_alavu;
 
         seyal thodakkam() : en {
             edu msg : sorgal = "Vanakkam Iyal";

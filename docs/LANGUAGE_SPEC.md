@@ -14,7 +14,7 @@ Iyal (**இயல்** — "nature / chapter / treatise") is a statically typed,
 `IDENT := [a-zA-Z_][a-zA-Z0-9_]*` (excluding keywords).
 
 ### 1.3 Literals
-- **Integer literals (`en` / `uen`):** `[0-9]+` (decimal), `0x[0-9a-fA-F]+` (hex), `0b[01]+` (binary).
+- **Integer literals (`en` / `u_en`):** `[0-9]+` (decimal), `0x[0-9a-fA-F]+` (hex), `0b[01]+` (binary).
 - **Floating-point literals (`thasam`):** `[0-9]+\.[0-9]+([eE][+-]?[0-9]+)?`.
 - **Character literals (`ezhuthu`):** `'c'` with standard escapes (`\n`, `\t`, `\r`, `\\`, `\'`, `\0`).
 - **String literals (`sorgal`):** `"..."` with standard escapes (`\n`, `\t`, `\r`, `\\`, `\"`, `\0`).
@@ -28,12 +28,12 @@ Iyal (**இயல்** — "nature / chapter / treatise") is a statically typed,
 | `fn` | `seyal` | Function declaration |
 | `main` | `thodakkam` | Program entry point (`seyal thodakkam() : en`) |
 | `int` | `en` | Signed 64-bit integer (`i64`) |
-| `uint` | `uen` | Unsigned 64-bit integer (`u64`) |
+| `uint` | `u_en` | Unsigned 64-bit integer (`u64`) |
 | `float` | `thasam` | 64-bit IEEE-754 float (`double`) |
 | `char` | `ezhuthu` | 8-bit character (`i8`) |
 | `string` | `sorgal` | Null-terminated UTF-8 string pointer (`i8*` / `ptr`) |
 | `size` | `alavu` | Signed pointer-sized integer (`isize`) |
-| `usize` | `ualavu` | Unsigned pointer-sized integer (`usize`) |
+| `usize` | `u_alavu` | Unsigned pointer-sized integer (`usize`) |
 | `bool` | `boolium` | 1-bit boolean (`i1`) |
 | `true` | `aam` | Boolean true |
 | `false` | `illai` | Boolean false |
@@ -73,7 +73,7 @@ Iyal (**இயல்** — "nature / chapter / treatise") is a statically typed,
 | `null` | `verumai` | *Verumai* ("emptiness") — null pointer literal for FFI/pointers. |
 | `import` | `ser` | *Ser* ("join / include") — module/header inclusion (`ser "std/io.iyal";`). |
 | `defer` | `mudivil` | *Mudivil* ("at the end") — LIFO scope/return cleanup (`mudivil free(p);`). |
-| `sizeof` | `alavu_of` | Compile-time byte size of a type (`alavu_of(en32)` → `ualavu`). |
+| `sizeof` | `alavu_of` | Compile-time byte size of a type (`alavu_of(en32)` → `u_alavu`). |
 | `interface` | `oppu` | *Oppu* ("contract/trait") — behavioral interface used as generic bounds or dynamic trait objects (`{ ptr data, ptr vtable }`). |
 | `destructor` | `azhi` | *Azhi* ("destroy") — RAII scope destructor on `vaguppu` classes. |
 | `test` | `sothanai` | *Sothanai* ("test") — built-in unit test block (`sothanai "name" { urudhi!(cond); }`) executed via `iyalc test` / `--test`. |
@@ -139,10 +139,10 @@ ConstructorDecl:= "uruvakku" "(" [ ParamList ] ")" Block ;
 
 Type           := PrimitiveType | ArrayType | PointerType | IDENT ;
 PrimitiveType  := "en" | "en8" | "en16" | "en32" | "en64"
-                | "uen" | "uen8" | "uen16" | "uen32" | "uen64"
+                | "u_en" | "u_en8" | "u_en16" | "u_en32" | "u_en64"
                 | "thasam" | "thasam32" | "thasam64"
                 | "ezhuthu" | "sorgal"
-                | "alavu" | "ualavu" | "boolium" | "inmai" ;
+                | "alavu" | "u_alavu" | "boolium" | "inmai" ;
 ArrayType      := "[" Type ";" INT_LIT "]" ;
 PointerType    := "*" Type ;
 
@@ -221,10 +221,10 @@ FieldInit      := IDENT ":" Expr ;
 |---|---|---|
 | `en`, `en64` | 64-bit signed | `i64` |
 | `en8`, `en16`, `en32` | 8/16/32-bit signed | `i8`, `i16`, `i32` |
-| `uen`, `uen64` | 64-bit unsigned | `i64` |
-| `uen8`, `uen16`, `uen32` | 8/16/32-bit unsigned | `i8`, `i16`, `i32` |
+| `u_en`, `u_en64` | 64-bit unsigned | `i64` |
+| `u_en8`, `u_en16`, `u_en32` | 8/16/32-bit unsigned | `i8`, `i16`, `i32` |
 | `alavu` | target pointer-sized signed | `i64` (on 64-bit) |
-| `ualavu` | target pointer-sized unsigned | `i64` (on 64-bit) |
+| `u_alavu` | target pointer-sized unsigned | `i64` (on 64-bit) |
 | `thasam`, `thasam64` | 64-bit IEEE-754 float | `double` |
 | `thasam32` | 32-bit IEEE-754 float | `float` |
 | `ezhuthu` | 8-bit char | `i8` |

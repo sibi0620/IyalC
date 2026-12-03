@@ -2,8 +2,8 @@
 // Raw OS/CRT file descriptor & process syscalls (`open`, `read`, `write`, `close`, `lseek`, `getpid`).
 
 veliyil "C" seyal open(path : *ezhuthu, flags : en32, mode : en32) : en32;
-veliyil "C" seyal read(fd : en32, buf : *ezhuthu, count : uen32) : en32;
-veliyil "C" seyal write(fd : en32, buf : *ezhuthu, count : uen32) : en32;
+veliyil "C" seyal read(fd : en32, buf : *ezhuthu, count : u_en32) : en32;
+veliyil "C" seyal write(fd : en32, buf : *ezhuthu, count : u_en32) : en32;
 veliyil "C" seyal close(fd : en32) : en32;
 veliyil "C" seyal lseek(fd : en32, offset : en32, whence : en32) : en32;
 veliyil "C" seyal getpid() : en32;
@@ -20,11 +20,11 @@ seyal amaippu_thira(path : sorgal, flags : en32, mode : en32) : en32 {
     thiruppu open(c_sorgal!(path), flags, mode);
 }
 
-seyal amaippu_padi(fd : en32, buf : *ezhuthu, count : uen32) : en32 {
+seyal amaippu_padi(fd : en32, buf : *ezhuthu, count : u_en32) : en32 {
     thiruppu read(fd, buf, count);
 }
 
-seyal amaippu_ezhuthu(fd : en32, buf : *ezhuthu, count : uen32) : en32 {
+seyal amaippu_ezhuthu(fd : en32, buf : *ezhuthu, count : u_en32) : en32 {
     thiruppu write(fd, buf, count);
 }
 
@@ -34,7 +34,7 @@ seyal amaippu_ezhuthu_sorgal(fd : en32, s : sorgal) : en32 {
     edu total : en32 = s.alavu aaga en32;
     edu maari written : en32 = 0;
     @(written < total) varai {
-        edu rem : uen32 = (total - written) aaga uen32;
+        edu rem : u_en32 = (total - written) aaga u_en32;
         edu n : en32 = write(fd, &ptr[written], rem);
         @(n <= 0) enil {
             thiruppu written;

@@ -465,7 +465,7 @@ seku net { UdpThodarbu }
 seku nool { Nool }
 seku neram { neram_thookam_ms }
 
-seyal alloc_from_trait(a : NinaivuOthukki, n : ualavu) : *ezhuthu {
+seyal alloc_from_trait(a : NinaivuOthukki, n : u_alavu) : *ezhuthu {
     thiruppu a.othukku(n);
 }
 
@@ -473,14 +473,14 @@ seyal thodakkam() : en {
     edu maari score : en = 0;
 
     // Allocator + aligned bump alloc + BytesView
-    edu arena := AdukkuNinaivu(256 aaga ualavu);
-    edu p1 : *ezhuthu = alloc_from_trait(arena, 3 aaga ualavu);
-    edu q1 : *ezhuthu = arena.othukku(3 aaga ualavu);
-    edu p2 : *ezhuthu = arena.othukku_aligned(8 aaga ualavu, 16 aaga ualavu);
+    edu arena := AdukkuNinaivu(256 aaga u_alavu);
+    edu p1 : *ezhuthu = alloc_from_trait(arena, 3 aaga u_alavu);
+    edu q1 : *ezhuthu = arena.othukku(3 aaga u_alavu);
+    edu p2 : *ezhuthu = arena.othukku_aligned(8 aaga u_alavu, 16 aaga u_alavu);
     @(p1 != verumai && q1 != verumai && p2 != verumai && (arena.payan_alavu() aaga en) >= 24) enil {
         score += 20;
     }
-    edu bv := BytesView { ptr: q1, alavu_len: 3 aaga ualavu };
+    edu bv := BytesView { ptr: q1, alavu_len: 3 aaga u_alavu };
     score += bv.alavu_len aaga en; // +3 = 23
 
     // RingBuf<en>
@@ -494,8 +494,8 @@ seyal thodakkam() : en {
 
     // Non-blocking multi-fd Reactor + UDP loopback
     edu srv := UdpThodarbu();
-    @(srv.kattupaduthu("127.0.0.1", 0 aaga uen16)) enil {
-        edu port : uen16 = srv.port() aaga uen16;
+    @(srv.kattupaduthu("127.0.0.1", 0 aaga u_en16)) enil {
+        edu port : u_en16 = srv.port() aaga u_en16;
         edu r := Reactor(4);
         r.add_fd(srv.fd, REACTOR_READ);
 

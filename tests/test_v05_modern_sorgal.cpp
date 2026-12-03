@@ -53,7 +53,7 @@ static int compileAndRun(const std::string& src) {
 IYAL_TEST(v05_modern_sorgal_and_c_sorgal_macro) {
     int rc = compileAndRun(R"(
         seku sorgal { c_sorgal, sorgal_samam }
-        veliyil "C" seyal strlen(s : *ezhuthu) : ualavu;
+        veliyil "C" seyal strlen(s : *ezhuthu) : u_alavu;
 
         seyal thodakkam() : en {
             edu msg : sorgal = "Vanakkam";

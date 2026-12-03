@@ -6,7 +6,7 @@ External C/C++ functions are declared using `veliyil`:
 ```iyal
 veliyil "C" seyal printf(fmt : sorgal, ...) : en;
 veliyil "C" seyal puts(s : sorgal) : en;
-veliyil "C" seyal malloc(bytes : ualavu) : *ezhuthu;
+veliyil "C" seyal malloc(bytes : u_alavu) : *ezhuthu;
 veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
 ```
 
@@ -17,9 +17,9 @@ The ABI string `"C"` is optional and defaults to `"C"` (the platform C calling c
 | Iyal Type | C / C++ Equivalent | LLVM IR Type | Notes |
 |---|---|---|---|
 | `en` | `int64_t` | `i64` | Signed 64-bit integer |
-| `uen` | `uint64_t` | `i64` | Unsigned 64-bit integer |
+| `u_en` | `uint64_t` | `i64` | Unsigned 64-bit integer |
 | `alavu` | `intptr_t` / `ptrdiff_t` | `i64` | Signed pointer-sized int |
-| `ualavu` | `size_t` | `i64` | Unsigned pointer-sized int |
+| `u_alavu` | `size_t` | `i64` | Unsigned pointer-sized int |
 | `thasam` | `double` | `double` | 64-bit IEEE-754 float |
 | `ezhuthu` | `char` / `int8_t` | `i8` | 8-bit character |
 | `sorgal` | `const char*` | `ptr` | Null-terminated UTF-8 string |

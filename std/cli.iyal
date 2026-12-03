@@ -14,7 +14,7 @@ vagai CliArgs vaguppu {
 
         // Checks `--flag` or `-flag` (starts from index 1 to skip executable name)
         seyal has_flag(flag : sorgal) : boolium {
-            edu maari i : ualavu = 1;
+            edu maari i : u_alavu = 1;
             @(i < suya.argv.alavu) varai {
                 @(sorgal_samam(suya.argv[i], flag)) enil {
                     thiruppu aam;
@@ -27,15 +27,15 @@ vagai CliArgs vaguppu {
         // Reads `--key value` OR `--key=value`
         seyal get_opt(key : sorgal, fallback : sorgal = "") : sorgal {
             edu prefix : sorgal = key + "=";
-            edu maari i : ualavu = 1;
+            edu maari i : u_alavu = 1;
             @(i < suya.argv.alavu) varai {
                 edu arg : sorgal = suya.argv[i];
                 @(sorgal_samam(arg, key) && (i + 1 < suya.argv.alavu)) enil {
                     thiruppu suya.argv[i + 1];
                 }
                 @(sorgal_thodakkam_ulladha(arg, prefix)) enil {
-                    edu plen : ualavu = prefix.alavu;
-                    edu rem : ualavu = arg.alavu - plen;
+                    edu plen : u_alavu = prefix.alavu;
+                    edu rem : u_alavu = arg.alavu - plen;
                     edu raw : *ezhuthu = c_sorgal!(arg);
                     @(rem == 0) enil { thiruppu ""; }
                     thiruppu sorgal!(&raw[plen]);
@@ -47,7 +47,7 @@ vagai CliArgs vaguppu {
 
         seyal pos_count() : en {
             edu maari cnt : en = 0;
-            edu maari i : ualavu = 1;
+            edu maari i : u_alavu = 1;
             @(i < suya.argv.alavu) varai {
                 edu arg : sorgal = suya.argv[i];
                 @(arg.alavu == 0 || (c_sorgal!(arg))[0] != '-') enil {
@@ -65,7 +65,7 @@ vagai CliArgs vaguppu {
 
         seyal pos_at(target_idx : en) : sorgal {
             edu maari cnt : en = 0;
-            edu maari i : ualavu = 1;
+            edu maari i : u_alavu = 1;
             @(i < suya.argv.alavu) varai {
                 edu arg : sorgal = suya.argv[i];
                 @(arg.alavu == 0 || (c_sorgal!(arg))[0] != '-') enil {

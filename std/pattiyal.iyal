@@ -1,8 +1,8 @@
 // Iyal Standard Library: Dynamic Arrays & Algorithms (std/pattiyal.iyal)
 // Built on Iyal's vaguppu + generics; minimal heap externs.
 
-veliyil "C" seyal malloc(bytes : ualavu) : *ezhuthu;
-veliyil "C" seyal realloc(ptr : *ezhuthu, bytes : ualavu) : *ezhuthu;
+veliyil "C" seyal malloc(bytes : u_alavu) : *ezhuthu;
+veliyil "C" seyal realloc(ptr : *ezhuthu, bytes : u_alavu) : *ezhuthu;
 veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
 
 // Generic auto-resizing dynamic array: Pattiyal<T>
@@ -17,14 +17,14 @@ vagai Pattiyal<T> vaguppu {
             suya.cap = initial_cap;
             @(suya.cap <= 0) enil { suya.cap = 4; }
             suya.count = 0;
-            edu bytes : ualavu = (suya.cap aaga ualavu) * alavu_of(T);
+            edu bytes : u_alavu = (suya.cap aaga u_alavu) * alavu_of(T);
             suya.data = malloc(bytes) aaga *T;
         }
 
         seyal serkkavum(val : T) : inmai {
             @(suya.count >= suya.cap) enil {
                 suya.cap *= 2;
-                edu bytes : ualavu = (suya.cap aaga ualavu) * alavu_of(T);
+                edu bytes : u_alavu = (suya.cap aaga u_alavu) * alavu_of(T);
                 suya.data = realloc(suya.data aaga *ezhuthu, bytes) aaga *T;
             }
             suya.data[suya.count] = val;
@@ -76,14 +76,14 @@ vagai EnPattiyal vaguppu {
             suya.cap = initial_cap;
             @(suya.cap <= 0) enil { suya.cap = 4; }
             suya.count = 0;
-            edu bytes : ualavu = (suya.cap aaga ualavu) * alavu_of(en);
+            edu bytes : u_alavu = (suya.cap aaga u_alavu) * alavu_of(en);
             suya.data = malloc(bytes) aaga *en;
         }
 
         seyal serkkavum(val : en) : inmai {
             @(suya.count >= suya.cap) enil {
                 suya.cap *= 2;
-                edu bytes : ualavu = (suya.cap aaga ualavu) * alavu_of(en);
+                edu bytes : u_alavu = (suya.cap aaga u_alavu) * alavu_of(en);
                 suya.data = realloc(suya.data aaga *ezhuthu, bytes) aaga *en;
             }
             suya.data[suya.count] = val;

@@ -21,7 +21,7 @@ vagai RingBuf<T> vaguppu {
             suya.head = 0;
             suya.tail = 0;
             suya.count = 0;
-            edu bytes : ualavu = (suya.cap aaga ualavu) * alavu_of(T);
+            edu bytes : u_alavu = (suya.cap aaga u_alavu) * alavu_of(T);
             suya.data = malloc(bytes) aaga *T;
         }
 

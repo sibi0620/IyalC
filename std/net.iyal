@@ -9,17 +9,17 @@ veliyil "C" seyal recv(sock : en, buf : *ezhuthu, len : en32, flags : en32) : en
 // Minimal cross-platform socket init/close/sockaddr bridge (runtime/iyal_rt.c)
 veliyil "C" seyal iyal_net_init() : en32;
 veliyil "C" seyal iyal_net_close(sock : en) : en32;
-veliyil "C" seyal iyal_net_bind_ipv4(sock : en, ip_be : uen32, port_be : uen16) : en32;
-veliyil "C" seyal iyal_net_connect_ipv4(sock : en, ip_be : uen32, port_be : uen16) : en32;
+veliyil "C" seyal iyal_net_bind_ipv4(sock : en, ip_be : u_en32, port_be : u_en16) : en32;
+veliyil "C" seyal iyal_net_connect_ipv4(sock : en, ip_be : u_en32, port_be : u_en16) : en32;
 veliyil "C" seyal iyal_net_accept(sock : en) : en;
-veliyil "C" seyal iyal_net_resolve_ipv4(host : *ezhuthu, out_ip_be : *uen32) : en32;
+veliyil "C" seyal iyal_net_resolve_ipv4(host : *ezhuthu, out_ip_be : *u_en32) : en32;
 veliyil "C" seyal iyal_net_set_nonblocking(sock : en, enabled : en32) : en32;
 veliyil "C" seyal iyal_net_set_nodelay(sock : en, enabled : en32) : en32;
 veliyil "C" seyal iyal_net_set_reuseaddr(sock : en, enabled : en32) : en32;
 veliyil "C" seyal iyal_net_set_timeout_ms(sock : en, rx_ms : en32, tx_ms : en32) : en32;
 veliyil "C" seyal iyal_net_getsock_port(sock : en) : en32;
-veliyil "C" seyal iyal_net_sendto_ipv4(sock : en, buf : *ezhuthu, len : en32, ip_be : uen32, port_be : uen16) : en32;
-veliyil "C" seyal iyal_net_recvfrom_ipv4(sock : en, buf : *ezhuthu, len : en32, out_ip_be : *uen32, out_port_be : *uen16) : en32;
+veliyil "C" seyal iyal_net_sendto_ipv4(sock : en, buf : *ezhuthu, len : en32, ip_be : u_en32, port_be : u_en16) : en32;
+veliyil "C" seyal iyal_net_recvfrom_ipv4(sock : en, buf : *ezhuthu, len : en32, out_ip_be : *u_en32, out_port_be : *u_en16) : en32;
 veliyil "C" seyal iyal_net_poll_read(sock : en, timeout_ms : en32) : en32;
 
 maradha AF_INET_IYAL     : en32 = 2;
@@ -27,46 +27,46 @@ maradha SOCK_STREAM_IYAL : en32 = 1;
 maradha SOCK_DGRAM_IYAL  : en32 = 2;
 
 // Pure-Iyal host-to-network 16-bit byte swap (little-endian -> big-endian)
-seyal htons_iyal(port : uen16) : uen16 {
-    edu lo : uen16 = (port & 255) << 8;
-    edu hi : uen16 = (port >> 8) & 255;
+seyal htons_iyal(port : u_en16) : u_en16 {
+    edu lo : u_en16 = (port & 255) << 8;
+    edu hi : u_en16 = (port >> 8) & 255;
     thiruppu lo | hi;
 }
 
-seyal ntohs_iyal(port : uen16) : uen16 {
+seyal ntohs_iyal(port : u_en16) : u_en16 {
     thiruppu htons_iyal(port);
 }
 
-// Pure-Iyal IPv4 octet packer -> big-endian uen32
-seyal ipv4_pack(a : uen8, b : uen8, c : uen8, d : uen8) : uen32 {
-    edu b0 : uen32 = a aaga uen32;
-    edu b1 : uen32 = (b aaga uen32) << 8;
-    edu b2 : uen32 = (c aaga uen32) << 16;
-    edu b3 : uen32 = (d aaga uen32) << 24;
+// Pure-Iyal IPv4 octet packer -> big-endian u_en32
+seyal ipv4_pack(a : u_en8, b : u_en8, c : u_en8, d : u_en8) : u_en32 {
+    edu b0 : u_en32 = a aaga u_en32;
+    edu b1 : u_en32 = (b aaga u_en32) << 8;
+    edu b2 : u_en32 = (c aaga u_en32) << 16;
+    edu b3 : u_en32 = (d aaga u_en32) << 24;
     thiruppu b0 | b1 | b2 | b3;
 }
 
-// Pure-Iyal dotted IPv4 string parser (e.g. "127.0.0.1") -> big-endian uen32
-seyal ipv4_parse(ip : sorgal) : uen32 {
-    edu maari octets : [uen8; 4] = [0, 0, 0, 0];
+// Pure-Iyal dotted IPv4 string parser (e.g. "127.0.0.1") -> big-endian u_en32
+seyal ipv4_parse(ip : sorgal) : u_en32 {
+    edu maari octets : [u_en8; 4] = [0, 0, 0, 0];
     edu maari oct_idx : en = 0;
-    edu maari cur : uen32 = 0;
-    edu maari i : ualavu = 0;
+    edu maari cur : u_en32 = 0;
+    edu maari i : u_alavu = 0;
 
     @(i < ip.alavu) varai {
         edu ch : ezhuthu = ip[i];
         @(ch == '.') enil {
             @(oct_idx < 3) enil {
-                octets[oct_idx] = cur aaga uen8;
+                octets[oct_idx] = cur aaga u_en8;
                 oct_idx += 1;
                 cur = 0;
             }
         } ^(ch >= '0' && ch <= '9') allathu enil {
-            cur = cur * 10 + ((ch aaga uen32) - 48);
+            cur = cur * 10 + ((ch aaga u_en32) - 48);
         }
         i += 1;
     }
-    octets[oct_idx] = cur aaga uen8;
+    octets[oct_idx] = cur aaga u_en8;
     thiruppu ipv4_pack(octets[0], octets[1], octets[2], octets[3]);
 }
 
@@ -85,18 +85,18 @@ vagai ValaiThodarbu vaguppu {
             thiruppu suya.fd >= 0;
         }
 
-        seyal inai(ip : sorgal, port : uen16) : boolium {
-            edu addr : uen32 = ipv4_parse(ip);
-            edu net_port : uen16 = htons_iyal(port);
+        seyal inai(ip : sorgal, port : u_en16) : boolium {
+            edu addr : u_en32 = ipv4_parse(ip);
+            edu net_port : u_en16 = htons_iyal(port);
             thiruppu iyal_net_connect_ipv4(suya.fd, addr, net_port) == 0;
         }
 
-        seyal inai_host(host : sorgal, port : uen16) : boolium {
-            edu maari addr : uen32 = 0;
+        seyal inai_host(host : sorgal, port : u_en16) : boolium {
+            edu maari addr : u_en32 = 0;
             @(iyal_net_resolve_ipv4(c_sorgal!(host), &addr) != 0) enil {
                 thiruppu illai;
             }
-            edu net_port : uen16 = htons_iyal(port);
+            edu net_port : u_en16 = htons_iyal(port);
             thiruppu iyal_net_connect_ipv4(suya.fd, addr, net_port) == 0;
         }
 
@@ -124,9 +124,9 @@ vagai ValaiThodarbu vaguppu {
             thiruppu iyal_net_poll_read(suya.fd, timeout_ms);
         }
 
-        seyal kattupaduthu(ip : sorgal, port : uen16) : boolium {
-            edu addr : uen32 = ipv4_parse(ip);
-            edu net_port : uen16 = htons_iyal(port);
+        seyal kattupaduthu(ip : sorgal, port : u_en16) : boolium {
+            edu addr : u_en32 = ipv4_parse(ip);
+            edu net_port : u_en16 = htons_iyal(port);
             thiruppu iyal_net_bind_ipv4(suya.fd, addr, net_port) == 0;
         }
 
@@ -159,9 +159,9 @@ vagai ValaiThodarbu vaguppu {
 }
 
 // Pure-Iyal DNS helper -> big-endian IPv4 (returns 0 on failure)
-seyal net_resolve_ipv4(host : sorgal) : uen32 {
+seyal net_resolve_ipv4(host : sorgal) : u_en32 {
     iyal_net_init();
-    edu maari out_ip : uen32 = 0;
+    edu maari out_ip : u_en32 = 0;
     @(iyal_net_resolve_ipv4(c_sorgal!(host), &out_ip) != 0) enil {
         thiruppu 0;
     }
@@ -182,9 +182,9 @@ vagai UdpThodarbu vaguppu {
             thiruppu suya.fd >= 0;
         }
 
-        seyal kattupaduthu(ip : sorgal, port : uen16) : boolium {
-            edu addr : uen32 = ipv4_parse(ip);
-            edu net_port : uen16 = htons_iyal(port);
+        seyal kattupaduthu(ip : sorgal, port : u_en16) : boolium {
+            edu addr : u_en32 = ipv4_parse(ip);
+            edu net_port : u_en16 = htons_iyal(port);
             thiruppu iyal_net_bind_ipv4(suya.fd, addr, net_port) == 0;
         }
 
@@ -204,18 +204,18 @@ vagai UdpThodarbu vaguppu {
             thiruppu iyal_net_poll_read(suya.fd, timeout_ms);
         }
 
-        seyal anuppu_to(ip : sorgal, port : uen16, buf : *ezhuthu, len : en32) : en32 {
-            edu addr : uen32 = ipv4_parse(ip);
-            edu net_port : uen16 = htons_iyal(port);
+        seyal anuppu_to(ip : sorgal, port : u_en16, buf : *ezhuthu, len : en32) : en32 {
+            edu addr : u_en32 = ipv4_parse(ip);
+            edu net_port : u_en16 = htons_iyal(port);
             thiruppu iyal_net_sendto_ipv4(suya.fd, buf, len, addr, net_port);
         }
 
-        seyal anuppu_sorgal_to(ip : sorgal, port : uen16, data : sorgal) : en32 {
+        seyal anuppu_sorgal_to(ip : sorgal, port : u_en16, data : sorgal) : en32 {
             thiruppu suya.anuppu_to(ip, port, c_sorgal!(data), data.alavu aaga en32);
         }
 
-        seyal peru_from(buf : *ezhuthu, max_len : en32, out_ip_be : *uen32, out_port_host : *uen16) : en32 {
-            edu maari raw_port : uen16 = 0;
+        seyal peru_from(buf : *ezhuthu, max_len : en32, out_ip_be : *u_en32, out_port_host : *u_en16) : en32 {
+            edu maari raw_port : u_en16 = 0;
             edu n : en32 = iyal_net_recvfrom_ipv4(suya.fd, buf, max_len, out_ip_be, &raw_port);
             @(n >= 0 && out_port_host != verumai) enil {
                 *out_port_host = ntohs_iyal(raw_port);

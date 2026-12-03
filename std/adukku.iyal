@@ -1,7 +1,7 @@
 // Iyal Standard Library: Generic Stack (std/adukku.iyal)
 // "adukku" = stack
 
-veliyil "C" seyal malloc(bytes : ualavu) : *ezhuthu;
+veliyil "C" seyal malloc(bytes : u_alavu) : *ezhuthu;
 veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
 
 vagai Adukku<T> vaguppu {
@@ -14,7 +14,7 @@ vagai Adukku<T> vaguppu {
         uruvakku(initial_cap : en) {
             suya.cap = initial_cap;
             suya.top = 0;
-            edu bytes : ualavu = (initial_cap aaga ualavu) * alavu_of(T);
+            edu bytes : u_alavu = (initial_cap aaga u_alavu) * alavu_of(T);
             suya.data = malloc(bytes) aaga *T;
         }
 

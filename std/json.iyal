@@ -2,8 +2,8 @@
 
 seku sorgal { SorgalValar, sorgal_samam }
 
-veliyil "C" seyal malloc(bytes : ualavu) : *ezhuthu;
-veliyil "C" seyal realloc(ptr : *ezhuthu, bytes : ualavu) : *ezhuthu;
+veliyil "C" seyal malloc(bytes : u_alavu) : *ezhuthu;
+veliyil "C" seyal realloc(ptr : *ezhuthu, bytes : u_alavu) : *ezhuthu;
 veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
 
 vagai JsonVagai pattiyal {
@@ -61,7 +61,7 @@ vagai JsonMadhippu vaguppu {
             @(suya.item_count == suya.item_cap) enil {
                 edu maari new_cap : en = 8;
                 @(suya.item_cap > 0) enil { new_cap = suya.item_cap * 2; }
-                suya.items = realloc(suya.items aaga *ezhuthu, (new_cap aaga ualavu) * alavu_of(*JsonMadhippu)) aaga **JsonMadhippu;
+                suya.items = realloc(suya.items aaga *ezhuthu, (new_cap aaga u_alavu) * alavu_of(*JsonMadhippu)) aaga **JsonMadhippu;
                 suya.item_cap = new_cap;
             }
             suya.items[suya.item_count] = child;
@@ -80,8 +80,8 @@ vagai JsonMadhippu vaguppu {
             @(suya.obj_count == suya.obj_cap) enil {
                 edu maari new_cap : en = 8;
                 @(suya.obj_cap > 0) enil { new_cap = suya.obj_cap * 2; }
-                suya.keys = realloc(suya.keys aaga *ezhuthu, (new_cap aaga ualavu) * alavu_of(sorgal)) aaga *sorgal;
-                suya.vals = realloc(suya.vals aaga *ezhuthu, (new_cap aaga ualavu) * alavu_of(*JsonMadhippu)) aaga **JsonMadhippu;
+                suya.keys = realloc(suya.keys aaga *ezhuthu, (new_cap aaga u_alavu) * alavu_of(sorgal)) aaga *sorgal;
+                suya.vals = realloc(suya.vals aaga *ezhuthu, (new_cap aaga u_alavu) * alavu_of(*JsonMadhippu)) aaga **JsonMadhippu;
                 suya.obj_cap = new_cap;
             }
             suya.keys[suya.obj_count] = key;
@@ -137,7 +137,7 @@ seyal json_alloc_node() : *JsonMadhippu {
 vagai JsonParser vaguppu {
     thani:
         src : sorgal;
-        pos : ualavu;
+        pos : u_alavu;
 
         seyal eof() : boolium {
             thiruppu suya.pos >= suya.src.alavu;

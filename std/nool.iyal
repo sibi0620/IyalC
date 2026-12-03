@@ -1,7 +1,7 @@
 // Iyal Standard Library: Concurrency (std/nool.iyal)
 // Threads ("Nool"), Mutexes ("Thadai"), and Bounded Channels ("Vaaykal<T>").
 
-veliyil "C" seyal malloc(bytes : ualavu) : *ezhuthu;
+veliyil "C" seyal malloc(bytes : u_alavu) : *ezhuthu;
 veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
 veliyil "C" seyal iyal_thread_spawn_raw(fn_ptr : *ezhuthu, env_ptr : *ezhuthu) : en;
 veliyil "C" seyal iyal_thread_join(handle : en) : en32;
@@ -98,7 +98,7 @@ vagai Vaaykal<T> vaguppu {
             suya.tail = 0;
             suya.count = 0;
             suya.closed = illai;
-            suya.buf = malloc((c aaga ualavu) * alavu_of(T)) aaga *T;
+            suya.buf = malloc((c aaga u_alavu) * alavu_of(T)) aaga *T;
             suya.mu = iyal_mutex_new();
             suya.not_empty = iyal_cond_new();
             suya.not_full = iyal_cond_new();

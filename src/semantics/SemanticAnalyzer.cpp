@@ -2270,19 +2270,21 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
             result = elseTy;
         } else if (elseTy->kind == TypeKind::ERROR_TYPE) {
             result = thenTy;
+        } else if (thenTy->isInteger() && dynamic_cast<const IntLitExpr*>(tern->elseExpr.get())) {
+            exprTypes_[tern->elseExpr.get()] = thenTy;
+            result = thenTy;
+        } else if (thenTy->isFloat() && dynamic_cast<const FloatLitExpr*>(tern->elseExpr.get())) {
+            exprTypes_[tern->elseExpr.get()] = thenTy;
+            result = thenTy;
+        } else if (elseTy->isInteger() && dynamic_cast<const IntLitExpr*>(tern->thenExpr.get())) {
+            exprTypes_[tern->thenExpr.get()] = elseTy;
+            result = elseTy;
+        } else if (elseTy->isFloat() && dynamic_cast<const FloatLitExpr*>(tern->thenExpr.get())) {
+            exprTypes_[tern->thenExpr.get()] = elseTy;
+            result = elseTy;
         } else if (isAssignable(thenTy, elseTy)) {
-            if (thenTy->isInteger() && dynamic_cast<const IntLitExpr*>(tern->elseExpr.get())) {
-                exprTypes_[tern->elseExpr.get()] = thenTy;
-            } else if (thenTy->isFloat() && dynamic_cast<const FloatLitExpr*>(tern->elseExpr.get())) {
-                exprTypes_[tern->elseExpr.get()] = thenTy;
-            }
             result = thenTy;
         } else if (isAssignable(elseTy, thenTy)) {
-            if (elseTy->isInteger() && dynamic_cast<const IntLitExpr*>(tern->thenExpr.get())) {
-                exprTypes_[tern->thenExpr.get()] = elseTy;
-            } else if (elseTy->isFloat() && dynamic_cast<const FloatLitExpr*>(tern->thenExpr.get())) {
-                exprTypes_[tern->thenExpr.get()] = elseTy;
-            }
             result = elseTy;
         } else {
             TypePtr commonIface;
@@ -2332,7 +2334,7 @@ bool SemanticAnalyzer::isAssignable(const TypePtr& target, const TypePtr& value)
     if (!target || !value) return false;
     if (target->kind == TypeKind::ERROR_TYPE || value->kind == TypeKind::ERROR_TYPE) return true;
     if (target->equals(*value)) return true;
-    // Allow en <-> en64, uen <-> uen64, thasam <-> thasam64
+    // Allow en <-> en64, u_en <-> u_en64, thasam <-> thasam64
     if (target->isInteger() && value->isInteger() &&
         target->isUnsigned() == value->isUnsigned() &&
         target->bitWidth() == value->bitWidth()) {

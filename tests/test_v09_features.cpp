@@ -107,7 +107,7 @@ static int compileAndRun(const std::string& src, const std::string& cmdArgs = ""
 IYAL_TEST(v09_ffi_c_callbacks_and_cli_flags) {
     // 1. Named Iyal function + inline captureless lambda passed directly as C callback pointers to qsort
     int rc = compileAndRun(R"(
-        veliyil "C" seyal qsort(base : *en, nmemb : ualavu, size : ualavu,
+        veliyil "C" seyal qsort(base : *en, nmemb : u_alavu, size : u_alavu,
                                 compar : seyal(*en, *en) : en32) : inmai;
 
         seyal cmp_asc(a : *en, b : *en) : en32 {
@@ -306,7 +306,7 @@ IYAL_TEST(v09_networking_udp_dns_poll_and_packet) {
             edu srv := UdpThodarbu();
             edu cli := UdpThodarbu();
             @(srv.seriyadhaa() && cli.seriyadhaa() && srv.kattupaduthu("127.0.0.1", 0)) enil {
-                edu port : uen16 = srv.port() aaga uen16;
+                edu port : u_en16 = srv.port() aaga u_en16;
                 @(port > 0) enil { score += 20; }
 
                 // Poll before packet arrives -> timeout 0 (0ms)
@@ -324,8 +324,8 @@ IYAL_TEST(v09_networking_udp_dns_poll_and_packet) {
                 @(srv.poll_read(1000) == 1) enil {
                     edu rx : *ezhuthu = malloc(256);
                     mudivil free(rx);
-                    edu maari peer_ip : uen32 = 0;
-                    edu maari peer_port : uen16 = 0;
+                    edu maari peer_ip : u_en32 = 0;
+                    edu maari peer_port : u_en16 = 0;
                     edu recvd := srv.peru_from(rx, 256, &peer_ip, &peer_port);
                     @(recvd == sent && peer_port > 0) enil {
                         edu in_pkt := PacketBuf(128);

@@ -106,7 +106,7 @@ IYAL_TEST(codegen_emit_object_file) {
 IYAL_TEST(codegen_sized_int_float_and_inmai) {
     std::string ir = compileToIR(R"(
         seyal helper(a : en8, b : en16, c : en32, d : en64,
-                     u1 : uen8, u2 : uen16, u3 : uen32, u4 : uen64,
+                     u1 : u_en8, u2 : u_en16, u3 : u_en32, u4 : u_en64,
                      f1 : thasam32, f2 : thasam64) : inmai {
             edu x : en32 = 123;
             edu y : thasam32 = 1.5;
@@ -118,10 +118,10 @@ IYAL_TEST(codegen_sized_int_float_and_inmai) {
             edu b : en16 = 2;
             edu c : en32 = 3;
             edu d : en64 = 4;
-            edu u1 : uen8 = 5;
-            edu u2 : uen16 = 6;
-            edu u3 : uen32 = 7;
-            edu u4 : uen64 = 8;
+            edu u1 : u_en8 = 5;
+            edu u2 : u_en16 = 6;
+            edu u3 : u_en32 = 7;
+            edu u4 : u_en64 = 8;
             edu f1 : thasam32 = 1.25;
             edu f2 : thasam64 = 2.5;
             helper(a, b, c, d, u1, u2, u3, u4, f1, f2);

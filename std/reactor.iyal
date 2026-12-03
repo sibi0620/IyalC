@@ -11,9 +11,9 @@ veliyil "C" seyal iyal_net_poll_multi(
     timeout_ms : en32
 ) : en32;
 
-maradha REACTOR_READ : en32 = 1 aaga en32;
-maradha REACTOR_WRITE : en32 = 2 aaga en32;
-maradha REACTOR_ERR : en32 = 4 aaga en32;
+maradha REACTOR_READ : en32 = 1;
+maradha REACTOR_WRITE : en32 = 2;
+maradha REACTOR_ERR : en32 = 4;
 
 vagai Reactor vaguppu {
     thani:
@@ -25,9 +25,9 @@ vagai Reactor vaguppu {
 
         seyal grow() : inmai {
             edu new_cap : en = suya.cap * 2;
-            edu nfds : *en = malloc((new_cap aaga ualavu) * alavu_of(en)) aaga *en;
-            edu nreq : *en32 = malloc((new_cap aaga ualavu) * alavu_of(en32)) aaga *en32;
-            edu nout : *en32 = malloc((new_cap aaga ualavu) * alavu_of(en32)) aaga *en32;
+            edu nfds : *en = malloc((new_cap aaga u_alavu) * alavu_of(en)) aaga *en;
+            edu nreq : *en32 = malloc((new_cap aaga u_alavu) * alavu_of(en32)) aaga *en32;
+            edu nout : *en32 = malloc((new_cap aaga u_alavu) * alavu_of(en32)) aaga *en32;
             edu maari i : en = 0;
             @(i < suya.len) varai {
                 nfds[i] = suya.fds[i];
@@ -52,9 +52,9 @@ vagai Reactor vaguppu {
                 suya.cap = initial_cap;
             }
             suya.len = 0;
-            suya.fds = malloc((suya.cap aaga ualavu) * alavu_of(en)) aaga *en;
-            suya.req_events = malloc((suya.cap aaga ualavu) * alavu_of(en32)) aaga *en32;
-            suya.out_events = malloc((suya.cap aaga ualavu) * alavu_of(en32)) aaga *en32;
+            suya.fds = malloc((suya.cap aaga u_alavu) * alavu_of(en)) aaga *en;
+            suya.req_events = malloc((suya.cap aaga u_alavu) * alavu_of(en32)) aaga *en32;
+            suya.out_events = malloc((suya.cap aaga u_alavu) * alavu_of(en32)) aaga *en32;
         }
 
         seyal add_fd(fd : en, events : en32) : inmai {
@@ -71,7 +71,7 @@ vagai Reactor vaguppu {
             }
             suya.fds[suya.len] = fd;
             suya.req_events[suya.len] = events;
-            suya.out_events[suya.len] = 0 aaga en32;
+            suya.out_events[suya.len] = 0;
             suya.len += 1;
         }
 
@@ -92,7 +92,7 @@ vagai Reactor vaguppu {
         }
 
         seyal wait(timeout_ms : en32) : en32 {
-            @(suya.len <= 0) enil { thiruppu 0 aaga en32; }
+            @(suya.len <= 0) enil { thiruppu 0; }
             thiruppu iyal_net_poll_multi(
                 suya.fds, suya.req_events, suya.out_events,
                 suya.len aaga en32, timeout_ms
@@ -107,7 +107,7 @@ vagai Reactor vaguppu {
         }
 
         seyal events_at(idx : en) : en32 {
-            @(idx < 0 || idx >= suya.len) enil { thiruppu 0 aaga en32; }
+            @(idx < 0 || idx >= suya.len) enil { thiruppu 0; }
             thiruppu suya.out_events[idx];
         }
 

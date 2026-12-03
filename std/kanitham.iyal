@@ -118,10 +118,10 @@ seyal cos_thasam(rad : thasam) : thasam {
 // Fast Xorshift64 PRNG ("Xorshift64")
 vagai Xorshift64 vaguppu {
     thani:
-        state : uen64;
+        state : u_en64;
 
     pothu:
-        uruvakku(seed : uen64 = 88172645463325252) {
+        uruvakku(seed : u_en64 = 88172645463325252) {
             @(seed == 0) enil {
                 suya.state = 88172645463325252;
             } illayanil {
@@ -129,8 +129,8 @@ vagai Xorshift64 vaguppu {
             }
         }
 
-        seyal adutha() : uen64 {
-            edu maari x : uen64 = suya.state;
+        seyal adutha() : u_en64 {
+            edu maari x : u_en64 = suya.state;
             x = x ^ (x << 13);
             x = x ^ (x >> 7);
             x = x ^ (x << 17);
@@ -140,8 +140,8 @@ vagai Xorshift64 vaguppu {
 
         seyal varambu(max_val : en) : en {
             @(max_val <= 0) enil { thiruppu 0; }
-            edu r : uen64 = suya.adutha();
-            thiruppu (r % (max_val aaga uen64)) aaga en;
+            edu r : u_en64 = suya.adutha();
+            thiruppu (r % (max_val aaga u_en64)) aaga en;
         }
 }
 

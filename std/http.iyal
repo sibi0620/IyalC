@@ -4,7 +4,7 @@
 seku sorgal { SorgalValar, sorgal_samam }
 seku net { ValaiThodarbu }
 
-veliyil "C" seyal malloc(bytes : ualavu) : *ezhuthu;
+veliyil "C" seyal malloc(bytes : u_alavu) : *ezhuthu;
 veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
 
 vagai HttpKori kattamaippu {
@@ -22,14 +22,14 @@ vagai HttpBathil kattamaippu {
     valid : boolium;
 }
 
-seyal http_find_sub(hay : sorgal, needle : sorgal, start : ualavu) : en {
+seyal http_find_sub(hay : sorgal, needle : sorgal, start : u_alavu) : en {
     @(needle.alavu == 0) enil { thiruppu start aaga en; }
     @(hay.alavu < needle.alavu) enil { thiruppu -1; }
-    edu limit : ualavu = hay.alavu - needle.alavu;
-    edu maari i : ualavu = start;
+    edu limit : u_alavu = hay.alavu - needle.alavu;
+    edu maari i : u_alavu = start;
     @(i <= limit) varai {
         edu maari match_ok : boolium = aam;
-        edu maari j : ualavu = 0;
+        edu maari j : u_alavu = 0;
         @(j < needle.alavu) varai {
             @(hay[i + j] != needle[j]) enil {
                 match_ok = illai;
@@ -45,7 +45,7 @@ seyal http_find_sub(hay : sorgal, needle : sorgal, start : ualavu) : en {
 
 seyal http_parse_int(s : sorgal) : en {
     edu maari val : en = 0;
-    edu maari i : ualavu = 0;
+    edu maari i : u_alavu = 0;
     @(i < s.alavu) varai {
         edu c : ezhuthu = s[i];
         @(c >= '0' && c <= '9') enil {
@@ -68,21 +68,21 @@ seyal http_parse_request(raw : sorgal) : HttpKori {
     };
     edu line_end : en = http_find_sub(raw, "\r\n", 0);
     @(line_end <= 0) enil { thiruppu req; }
-    edu line : sorgal = raw[0..(line_end aaga ualavu)];
+    edu line : sorgal = raw[0..(line_end aaga u_alavu)];
 
     edu sp1 : en = http_find_sub(line, " ", 0);
     @(sp1 <= 0) enil { thiruppu req; }
-    edu sp2 : en = http_find_sub(line, " ", (sp1 + 1) aaga ualavu);
+    edu sp2 : en = http_find_sub(line, " ", (sp1 + 1) aaga u_alavu);
     @(sp2 <= sp1) enil { thiruppu req; }
 
-    req.method = line[0..(sp1 aaga ualavu)];
-    req.path = line[((sp1 + 1) aaga ualavu)..(sp2 aaga ualavu)];
-    req.version = line[((sp2 + 1) aaga ualavu)..];
+    req.method = line[0..(sp1 aaga u_alavu)];
+    req.path = line[((sp1 + 1) aaga u_alavu)..(sp2 aaga u_alavu)];
+    req.version = line[((sp2 + 1) aaga u_alavu)..];
     req.valid = aam;
 
     edu hdr_end : en = http_find_sub(raw, "\r\n\r\n", 0);
     @(hdr_end >= 0) enil {
-        req.body = raw[((hdr_end + 4) aaga ualavu)..];
+        req.body = raw[((hdr_end + 4) aaga u_alavu)..];
     }
     thiruppu req;
 }
@@ -96,22 +96,22 @@ seyal http_parse_response(raw : sorgal) : HttpBathil {
     };
     edu line_end : en = http_find_sub(raw, "\r\n", 0);
     @(line_end <= 0) enil { thiruppu resp; }
-    edu line : sorgal = raw[0..(line_end aaga ualavu)];
+    edu line : sorgal = raw[0..(line_end aaga u_alavu)];
 
     edu sp1 : en = http_find_sub(line, " ", 0);
     @(sp1 <= 0) enil { thiruppu resp; }
-    edu sp2 : en = http_find_sub(line, " ", (sp1 + 1) aaga ualavu);
+    edu sp2 : en = http_find_sub(line, " ", (sp1 + 1) aaga u_alavu);
     @(sp2 > sp1) enil {
-        resp.status = http_parse_int(line[((sp1 + 1) aaga ualavu)..(sp2 aaga ualavu)]);
-        resp.reason = line[((sp2 + 1) aaga ualavu)..];
+        resp.status = http_parse_int(line[((sp1 + 1) aaga u_alavu)..(sp2 aaga u_alavu)]);
+        resp.reason = line[((sp2 + 1) aaga u_alavu)..];
     } illayanil {
-        resp.status = http_parse_int(line[((sp1 + 1) aaga ualavu)..]);
+        resp.status = http_parse_int(line[((sp1 + 1) aaga u_alavu)..]);
     }
     resp.valid = aam;
 
     edu hdr_end : en = http_find_sub(raw, "\r\n\r\n", 0);
     @(hdr_end >= 0) enil {
-        resp.body = raw[((hdr_end + 4) aaga ualavu)..];
+        resp.body = raw[((hdr_end + 4) aaga u_alavu)..];
     }
     thiruppu resp;
 }
@@ -135,7 +135,7 @@ seyal http_format_get(host : sorgal, path : sorgal) : sorgal {
     thiruppu "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n\r\n";
 }
 
-seyal http_get_ipv4(ip : sorgal, port : uen16, host : sorgal, path : sorgal) : HttpBathil {
+seyal http_get_ipv4(ip : sorgal, port : u_en16, host : sorgal, path : sorgal) : HttpBathil {
     edu maari sock := ValaiThodarbu();
     @(sock.seriyadhaa() && sock.inai(ip, port)) enil {
         edu req : sorgal = http_format_get(host, path);

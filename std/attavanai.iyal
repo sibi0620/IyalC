@@ -1,12 +1,12 @@
 // Iyal Standard Library: Generic Multi-Type Hash Table (std/attavanai.iyal)
 // "attavanai" = table; supports arbitrary key/value types <K, V>
 
-veliyil "C" seyal malloc(bytes : ualavu) : *ezhuthu;
+veliyil "C" seyal malloc(bytes : u_alavu) : *ezhuthu;
 veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
 
 // Built-in pure-Iyal hash & equality helpers
-seyal hash_en(k : en) : ualavu {
-    edu x : ualavu = k aaga ualavu;
+seyal hash_en(k : en) : u_alavu {
+    edu x : u_alavu = k aaga u_alavu;
     thiruppu x * 11400714819323198485;
 }
 
@@ -15,11 +15,11 @@ seyal eq_en(a : en, b : en) : boolium {
 }
 
 // FNV-1a 64-bit hash for modern sorgal in pure Iyal
-seyal hash_sorgal(s : sorgal) : ualavu {
-    edu maari h : ualavu = 14695981039346656037;
-    edu maari i : ualavu = 0;
+seyal hash_sorgal(s : sorgal) : u_alavu {
+    edu maari h : u_alavu = 14695981039346656037;
+    edu maari i : u_alavu = 0;
     @(i < s.alavu) varai {
-        h = h ^ (s[i] aaga ualavu);
+        h = h ^ (s[i] aaga u_alavu);
         h = h * 1099511628211;
         i += 1;
     }
@@ -35,18 +35,18 @@ vagai Attavanai<K, V> vaguppu {
         states : *en8;
         cap : en;
         count : en;
-        hash_fn : seyal(K) : ualavu;
+        hash_fn : seyal(K) : u_alavu;
         eq_fn : seyal(K, K) : boolium;
 
     pothu:
-        uruvakku(capacity : en, hfn : seyal(K) : ualavu, efn : seyal(K, K) : boolium) {
+        uruvakku(capacity : en, hfn : seyal(K) : u_alavu, efn : seyal(K, K) : boolium) {
             suya.cap = capacity;
             suya.count = 0;
             suya.hash_fn = hfn;
             suya.eq_fn = efn;
-            suya.keys = malloc((capacity aaga ualavu) * alavu_of(K)) aaga *K;
-            suya.vals = malloc((capacity aaga ualavu) * alavu_of(V)) aaga *V;
-            suya.states = malloc(capacity aaga ualavu) aaga *en8;
+            suya.keys = malloc((capacity aaga u_alavu) * alavu_of(K)) aaga *K;
+            suya.vals = malloc((capacity aaga u_alavu) * alavu_of(V)) aaga *V;
+            suya.states = malloc(capacity aaga u_alavu) aaga *en8;
             edu maari i : en = 0;
             @(i < capacity) varai {
                 suya.states[i] = 0;
@@ -56,8 +56,8 @@ vagai Attavanai<K, V> vaguppu {
 
         // Insert or update key -> val ("podu")
         seyal podu(key : K, val : V) : boolium {
-            edu h : ualavu = suya.hash_fn(key);
-            edu ucap : ualavu = suya.cap aaga ualavu;
+            edu h : u_alavu = suya.hash_fn(key);
+            edu ucap : u_alavu = suya.cap aaga u_alavu;
             edu maari idx : en = (h % ucap) aaga en;
             edu maari first_del : en = -1;
             edu maari step : en = 0;
@@ -91,8 +91,8 @@ vagai Attavanai<K, V> vaguppu {
 
         // Lookup key, returning fallback if not found ("edukkavum")
         seyal edukkavum(key : K, fallback : V) : V {
-            edu h : ualavu = suya.hash_fn(key);
-            edu ucap : ualavu = suya.cap aaga ualavu;
+            edu h : u_alavu = suya.hash_fn(key);
+            edu ucap : u_alavu = suya.cap aaga u_alavu;
             edu maari idx : en = (h % ucap) aaga en;
             edu maari step : en = 0;
 
@@ -112,8 +112,8 @@ vagai Attavanai<K, V> vaguppu {
 
         // Check if key exists ("ulladha")
         seyal ulladha(key : K) : boolium {
-            edu h : ualavu = suya.hash_fn(key);
-            edu ucap : ualavu = suya.cap aaga ualavu;
+            edu h : u_alavu = suya.hash_fn(key);
+            edu ucap : u_alavu = suya.cap aaga u_alavu;
             edu maari idx : en = (h % ucap) aaga en;
             edu maari step : en = 0;
 
@@ -129,8 +129,8 @@ vagai Attavanai<K, V> vaguppu {
 
         // Remove key ("neekku")
         seyal neekku(key : K) : boolium {
-            edu h : ualavu = suya.hash_fn(key);
-            edu ucap : ualavu = suya.cap aaga ualavu;
+            edu h : u_alavu = suya.hash_fn(key);
+            edu ucap : u_alavu = suya.cap aaga u_alavu;
             edu maari idx : en = (h % ucap) aaga en;
             edu maari step : en = 0;
 
