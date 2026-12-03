@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ast/AST.hpp"
+#include "semantics/ModuleLoader.hpp"
 #include "semantics/Type.hpp"
 #include <string>
 #include <unordered_map>
@@ -23,11 +24,12 @@ struct Symbol {
     SourceLocation loc;
     bool isLocalVar = false;
     mutable bool isUsed = false;
+    bool isPublic = true;
 };
 
 class SemanticAnalyzer {
 public:
-    void analyze(const Program& program);
+    void analyze(const Program& program, const ModuleGraph* moduleGraph = nullptr);
 
     const std::vector<SemanticError>& errors() const { return errors_; }
     bool hasErrors() const { return !errors_.empty(); }
@@ -41,6 +43,8 @@ public:
     TypePtr lookupTypeNode(const TypeNode* node) const;
     const std::vector<std::unique_ptr<Stmt>>& instantiatedDecls() const { return instantiatedDecls_; }
     std::string getResolvedGenericName(const Expr* e) const;
+    std::string getResolvedSymbolName(const Expr* e) const;
+    std::string resolveSymbolAlias(const std::string& name) const;
     TypePtr getTryReturnType(const Expr* e) const;
 
     struct CapturedVar {
@@ -65,6 +69,14 @@ private:
     std::unordered_map<const TypeNode*, TypePtr> typeNodeTypes_;
     std::unordered_map<std::string, int64_t> constIntValues_;
     std::unordered_map<const Expr*, std::string> resolvedGenericNames_;
+    std::unordered_map<const Expr*, std::string> resolvedSymbolNames_;
+    std::unordered_map<std::string, std::string> symbolAliasTargets_;
+    struct ModuleMember {
+        std::string localName;
+        std::string actualName;
+        Symbol sym;
+    };
+    std::unordered_map<const Type*, std::unordered_map<std::string, ModuleMember>> moduleMembers_;
     std::unordered_map<const Expr*, TypePtr> tryReturnTypes_;
     std::unordered_map<const LambdaExpr*, std::vector<CapturedVar>> lambdaCaptures_;
     std::unordered_map<const CallExpr*, std::vector<const Expr*>> resolvedCallArgs_;
@@ -106,6 +118,10 @@ private:
     TypePtr resolveTypeNode(const TypeNode* node);
     void predeclareTopLevel(const Stmt* stmt);
     void predeclareTypeDecl(const Stmt* stmt);
+    void registerImportBindings(const ImportDecl* imp, const ModuleGraph* moduleGraph);
+    const ModuleMember* lookupModuleMember(const std::string& modAlias, const std::string& memberName,
+                                           const SourceLocation& loc, bool reportIfMissing = true);
+    void checkSymbolVisibility(const Symbol& sym, const SourceLocation& useLoc);
 
     void checkTopLevelDecl(const Stmt* stmt);
     void checkFuncDecl(const FuncDecl* fn, const TypePtr& ownerClass = nullptr);

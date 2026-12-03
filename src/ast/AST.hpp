@@ -28,8 +28,10 @@ struct PrimitiveTypeNode : TypeNode {
 struct NamedTypeNode : TypeNode {
     std::string name;
     std::vector<std::unique_ptr<TypeNode>> typeArgs;
-    NamedTypeNode(SourceLocation l, std::string n, std::vector<std::unique_ptr<TypeNode>> args = {})
-        : name(std::move(n)), typeArgs(std::move(args)) { loc = std::move(l); }
+    std::string qualifier; // optional module alias (e.g. M.Type)
+    NamedTypeNode(SourceLocation l, std::string n, std::vector<std::unique_ptr<TypeNode>> args = {},
+                  std::string qual = "")
+        : name(std::move(n)), typeArgs(std::move(args)), qualifier(std::move(qual)) { loc = std::move(l); }
 };
 
 struct PointerTypeNode : TypeNode {
@@ -185,9 +187,11 @@ struct StructLitExpr : Expr {
     std::string typeName;
     std::vector<std::unique_ptr<TypeNode>> typeArgs;
     std::vector<FieldInit> fields;
+    std::string qualifier; // optional module alias (e.g. M.Point { x: 1 })
     StructLitExpr(SourceLocation l, std::string tn, std::vector<FieldInit> f,
-                  std::vector<std::unique_ptr<TypeNode>> args = {})
-        : typeName(std::move(tn)), typeArgs(std::move(args)), fields(std::move(f)) { loc = std::move(l); }
+                  std::vector<std::unique_ptr<TypeNode>> args = {}, std::string qual = "")
+        : typeName(std::move(tn)), typeArgs(std::move(args)), fields(std::move(f)),
+          qualifier(std::move(qual)) { loc = std::move(l); }
 };
 
 struct ArrayLitExpr : Expr {
@@ -249,6 +253,7 @@ struct BlockStmt : Stmt {
 struct VarDeclStmt : Stmt {
     bool isConst = false;   // maradha
     bool isMutable = false; // maari
+    bool isPublic = true;   // top-level pothu/thani visibility
     std::string name;
     std::unique_ptr<TypeNode> typeAnnotation; // nullptr when inferred via :=
     std::unique_ptr<Expr> initializer;
@@ -340,6 +345,7 @@ struct ContinueStmt : Stmt {
 
 // Declarations
 struct Decl : Stmt {
+    bool isPublic = true; // top-level pothu/thani visibility
     virtual ~Decl() = default;
 };
 
@@ -364,7 +370,6 @@ struct FuncDecl : Decl {
     std::vector<Param> params;
     std::unique_ptr<TypeNode> returnType; // nullptr means inmai (void)
     std::unique_ptr<BlockStmt> body;
-    bool isPublic = true; // used for class methods
 };
 
 struct ConstructorDecl {
@@ -431,12 +436,20 @@ struct TypeAliasDecl : Decl {
     std::unique_ptr<TypeNode> targetType;
 };
 
+struct ImportItem {
+    std::string name;
+    std::string alias; // optional local alias via `name aaga alias`
+    SourceLocation loc;
+};
+
 struct ImportDecl : Decl {
     std::string path;
     std::string libName;
     bool isDollarLib = false;
-    std::vector<std::string> items; // empty = import all
-    std::string alias;              // non-empty = module alias
+    bool isReexport = false;           // true when prefixed with `pothu`
+    std::vector<std::string> items;    // empty = import all
+    std::vector<ImportItem> itemSpecs; // full item list with optional aliases
+    std::string alias;                 // non-empty = module alias
 };
 
 struct Program {

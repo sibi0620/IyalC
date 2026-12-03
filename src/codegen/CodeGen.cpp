@@ -446,7 +446,8 @@ void CodeGen::appendCallArgs(std::vector<llvm::Value*>& args, const CallExpr* ca
         TypePtr aTy = sema_.getExprType(a);
         if (isExt && aTy && aTy->kind == TypeKind::FUNCTION) {
             if (auto* id = dynamic_cast<const IdentExpr*>(a)) {
-                if (llvm::Function* rawFn = module_->getFunction(id->name)) {
+                std::string targetFn = sema_.resolveSymbolAlias(id->name);
+                if (llvm::Function* rawFn = module_->getFunction(targetFn)) {
                     args.push_back(rawFn);
                     continue;
                 }
@@ -1582,6 +1583,7 @@ void CodeGen::genMatch(const MatchStmt* stmt) {
 llvm::Value* CodeGen::genLValuePtr(const Expr* expr, TypePtr* outType) {
     if (auto* id = dynamic_cast<const IdentExpr*>(expr)) {
         VarSlot* slot = lookupVar(id->name);
+        if (!slot) slot = lookupVar(sema_.resolveSymbolAlias(id->name));
         if (!slot) return nullptr;
         if (outType) *outType = slot->iyalType;
         return slot->ptr;
@@ -1594,6 +1596,14 @@ llvm::Value* CodeGen::genLValuePtr(const Expr* expr, TypePtr* outType) {
     }
     if (auto* mem = dynamic_cast<const MemberExpr*>(expr)) {
         TypePtr objTy = sema_.getExprType(mem->object.get());
+        if (objTy->kind == TypeKind::MODULE) {
+            std::string target = sema_.getResolvedSymbolName(expr);
+            if (target.empty()) target = mem->member;
+            VarSlot* slot = lookupVar(target);
+            if (!slot) return nullptr;
+            if (outType) *outType = slot->iyalType;
+            return slot->ptr;
+        }
         llvm::Value* basePtr = nullptr;
         TypePtr structTy = objTy;
         if (objTy->kind == TypeKind::POINTER) {
@@ -1716,11 +1726,13 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
         return slot ? builder_->CreateLoad(slot->llvmType, slot->ptr) : nullptr;
     }
     if (auto* id = dynamic_cast<const IdentExpr*>(expr)) {
+        std::string target = sema_.resolveSymbolAlias(id->name);
         VarSlot* slot = lookupVar(id->name);
+        if (!slot && target != id->name) slot = lookupVar(target);
         if (slot) {
-            return builder_->CreateLoad(slot->llvmType, slot->ptr, id->name);
+            return builder_->CreateLoad(slot->llvmType, slot->ptr, target);
         }
-        if (llvm::Function* fn = module_->getFunction(id->name)) {
+        if (llvm::Function* fn = module_->getFunction(target)) {
             return packClosure(getOrCreateFnThunk(fn), llvm::ConstantPointerNull::get(ptrTy_));
         }
         return nullptr;
@@ -1848,6 +1860,17 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
             builder_->CreateStore(llvm::ConstantInt::get(i64Ty_, tag), tagPtr);
             return builder_->CreateLoad(uTy, tmp);
         }
+        if (objTy->kind == TypeKind::MODULE) {
+            std::string target = sema_.getResolvedSymbolName(expr);
+            if (target.empty()) target = mem->member;
+            if (VarSlot* slot = lookupVar(target)) {
+                return builder_->CreateLoad(slot->llvmType, slot->ptr, target);
+            }
+            if (llvm::Function* fn = module_->getFunction(target)) {
+                return packClosure(getOrCreateFnThunk(fn), llvm::ConstantPointerNull::get(ptrTy_));
+            }
+            return nullptr;
+        }
         llvm::Value* fieldPtr = genLValuePtr(expr);
         if (fieldPtr) {
             return builder_->CreateLoad(toLLVMType(ty), fieldPtr, mem->member);
@@ -1927,22 +1950,29 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
         return builder_->CreateLoad(stTy, tmp);
     }
     if (auto* call = dynamic_cast<const CallExpr*>(expr)) {
+        auto emitClassCtor = [&](const std::string& clsName) -> llvm::Value* {
+            llvm::Function* fn = builder_->GetInsertBlock()->getParent();
+            llvm::Type* clsLLVM = toLLVMType(ty);
+            llvm::AllocaInst* tmp = createEntryAlloca(fn, clsLLVM, clsName + ".obj");
+            llvm::Function* ctorFn = module_->getFunction(clsName + "__uruvakku_0");
+            if (ctorFn) {
+                std::vector<llvm::Value*> args{tmp};
+                TypePtr ctorIyalTy = (!ty->constructorTypes.empty()) ? ty->constructorTypes[0] : nullptr;
+                appendCallArgs(args, call, ctorFn->getFunctionType(), 1, false, ctorIyalTy);
+                builder_->CreateCall(ctorFn, args);
+            }
+            return builder_->CreateLoad(clsLLVM, tmp);
+        };
+
         // Class constructor call or generic function call: Name[<T>](args...)
         if (auto* id = dynamic_cast<const IdentExpr*>(call->callee.get())) {
-            std::string resolvedName = sema_.getResolvedGenericName(expr);
-            std::string targetName = resolvedName.empty() ? id->name : resolvedName;
+            std::string resolvedGen = sema_.getResolvedGenericName(expr);
+            std::string resolvedSym = sema_.getResolvedSymbolName(expr);
+            std::string targetName = !resolvedGen.empty()
+                                         ? resolvedGen
+                                         : (!resolvedSym.empty() ? resolvedSym : sema_.resolveSymbolAlias(id->name));
             if (ty && ty->kind == TypeKind::CLASS) {
-                llvm::Function* fn = builder_->GetInsertBlock()->getParent();
-                llvm::Type* clsLLVM = toLLVMType(ty);
-                llvm::AllocaInst* tmp = createEntryAlloca(fn, clsLLVM, targetName + ".obj");
-                llvm::Function* ctorFn = module_->getFunction(targetName + "__uruvakku_0");
-                if (ctorFn) {
-                    std::vector<llvm::Value*> args{tmp};
-                    TypePtr ctorIyalTy = (!ty->constructorTypes.empty()) ? ty->constructorTypes[0] : nullptr;
-                    appendCallArgs(args, call, ctorFn->getFunctionType(), 1, false, ctorIyalTy);
-                    builder_->CreateCall(ctorFn, args);
-                }
-                return builder_->CreateLoad(clsLLVM, tmp);
+                return emitClassCtor(targetName);
             }
             llvm::Function* calleeFn = module_->getFunction(targetName);
             if (calleeFn) {
@@ -1979,10 +2009,16 @@ llvm::Value* CodeGen::genExpr(const Expr* expr) {
                 return builder_->CreateLoad(uTy, tmp);
             }
             if (objTy->kind == TypeKind::MODULE) {
-                llvm::Function* modFn = module_->getFunction(mem->member);
+                std::string targetName = sema_.getResolvedSymbolName(expr);
+                if (targetName.empty()) targetName = mem->member;
+                if (ty && ty->kind == TypeKind::CLASS) {
+                    return emitClassCtor(targetName);
+                }
+                llvm::Function* modFn = module_->getFunction(targetName);
                 if (!modFn) return nullptr;
+                bool isExt = externFuncs_.count(targetName) > 0;
                 std::vector<llvm::Value*> args;
-                appendCallArgs(args, call, modFn->getFunctionType(), 0, false, sema_.getExprType(call->callee.get()));
+                appendCallArgs(args, call, modFn->getFunctionType(), 0, isExt, sema_.getExprType(call->callee.get()));
                 return builder_->CreateCall(modFn, args);
             }
             TypePtr baseTy = (objTy->kind == TypeKind::POINTER) ? objTy->elementType : objTy;

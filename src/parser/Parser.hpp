@@ -76,6 +76,8 @@ private:
 
     // Expressions
     bool hasTernaryColonAhead() const;
+    bool isStructLitAhead() const;
+    std::vector<FieldInit> parseStructLitFields();
     std::unique_ptr<Expr> parseExpr();
     std::unique_ptr<Expr> parseTernary();
     std::unique_ptr<Expr> parseCast();

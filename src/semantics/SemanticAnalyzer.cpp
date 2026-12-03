@@ -205,7 +205,8 @@ bool SemanticAnalyzer::evalConstInt(const Expr* e, int64_t& out) const {
         return true;
     }
     if (auto* id = dynamic_cast<const IdentExpr*>(e)) {
-        auto it = constIntValues_.find(id->name);
+        std::string resolved = resolveSymbolAlias(id->name);
+        auto it = constIntValues_.find(resolved);
         if (it != constIntValues_.end()) {
             out = it->second;
             return true;
@@ -291,7 +292,12 @@ TypePtr SemanticAnalyzer::getVarType(const VarDeclStmt* v) const {
 TypePtr SemanticAnalyzer::lookupType(const std::string& name) const {
     const Symbol* sym = lookupSymbol(name);
     if (sym && sym->isType) return sym->type;
-    auto it = instantiatedTypes_.find(name);
+    std::string resolved = resolveSymbolAlias(name);
+    if (resolved != name) {
+        const Symbol* rsym = lookupSymbol(resolved);
+        if (rsym && rsym->isType) return rsym->type;
+    }
+    auto it = instantiatedTypes_.find(resolved);
     if (it != instantiatedTypes_.end() && it->second && it->second->kind != TypeKind::FUNCTION) {
         return it->second;
     }
@@ -301,7 +307,12 @@ TypePtr SemanticAnalyzer::lookupType(const std::string& name) const {
 TypePtr SemanticAnalyzer::lookupValueType(const std::string& name) const {
     const Symbol* sym = lookupSymbol(name);
     if (sym && !sym->isType) return sym->type;
-    auto it = instantiatedTypes_.find(name);
+    std::string resolved = resolveSymbolAlias(name);
+    if (resolved != name) {
+        const Symbol* rsym = lookupSymbol(resolved);
+        if (rsym && !rsym->isType) return rsym->type;
+    }
+    auto it = instantiatedTypes_.find(resolved);
     if (it != instantiatedTypes_.end() && it->second && it->second->kind == TypeKind::FUNCTION) {
         return it->second;
     }
@@ -315,13 +326,28 @@ TypePtr SemanticAnalyzer::lookupTypeNode(const TypeNode* node) const {
         return t ? t : types::error();
     }
     if (auto* named = dynamic_cast<const NamedTypeNode*>(node)) {
+        std::string targetName = named->name;
+        if (!named->qualifier.empty()) {
+            const Symbol* modSym = lookupSymbol(named->qualifier);
+            if (modSym && modSym->type && modSym->type->kind == TypeKind::MODULE) {
+                auto mit = moduleMembers_.find(modSym->type.get());
+                if (mit != moduleMembers_.end()) {
+                    auto memIt = mit->second.find(named->name);
+                    if (memIt != mit->second.end()) {
+                        targetName = memIt->second.actualName;
+                    }
+                }
+            }
+        } else {
+            targetName = resolveSymbolAlias(targetName);
+        }
         if (!named->typeArgs.empty()) {
             std::vector<TypePtr> args;
             args.reserve(named->typeArgs.size());
             for (const auto& ta : named->typeArgs) args.push_back(lookupTypeNode(ta.get()));
-            return lookupType(mangleGenericName(named->name, args));
+            return lookupType(mangleGenericName(targetName, args));
         }
-        return lookupType(named->name);
+        return lookupType(targetName);
     }
     if (auto* ptr = dynamic_cast<const PointerTypeNode*>(node)) {
         return types::pointer(lookupTypeNode(ptr->pointee.get()));
@@ -349,6 +375,16 @@ TypePtr SemanticAnalyzer::lookupTypeNode(const TypeNode* node) const {
 std::string SemanticAnalyzer::getResolvedGenericName(const Expr* e) const {
     auto it = resolvedGenericNames_.find(e);
     return it != resolvedGenericNames_.end() ? it->second : "";
+}
+
+std::string SemanticAnalyzer::getResolvedSymbolName(const Expr* e) const {
+    auto it = resolvedSymbolNames_.find(e);
+    return it != resolvedSymbolNames_.end() ? it->second : "";
+}
+
+std::string SemanticAnalyzer::resolveSymbolAlias(const std::string& name) const {
+    auto it = symbolAliasTargets_.find(name);
+    return it != symbolAliasTargets_.end() ? it->second : name;
 }
 
 TypePtr SemanticAnalyzer::getTryReturnType(const Expr* e) const {
@@ -458,12 +494,27 @@ TypePtr SemanticAnalyzer::resolveTypeNode(const TypeNode* node) {
         return t ? t : types::error();
     }
     if (auto* named = dynamic_cast<const NamedTypeNode*>(node)) {
-        if (!named->typeArgs.empty()) {
-            return instantiateGenericType(named->name, named->typeArgs, named->loc);
+        std::string targetName = named->name;
+        if (!named->qualifier.empty()) {
+            const ModuleMember* mem = lookupModuleMember(named->qualifier, named->name, named->loc);
+            if (!mem) return types::error();
+            checkSymbolVisibility(mem->sym, named->loc);
+            if (!mem->sym.isType) {
+                error(named->loc, "'" + named->qualifier + "." + named->name + "' is not a type");
+                return types::error();
+            }
+            targetName = mem->actualName;
+        } else {
+            const Symbol* sym = lookupSymbol(named->name);
+            if (sym) checkSymbolVisibility(*sym, named->loc);
+            targetName = resolveSymbolAlias(targetName);
         }
-        TypePtr t = lookupType(named->name);
+        if (!named->typeArgs.empty()) {
+            return instantiateGenericType(targetName, named->typeArgs, named->loc);
+        }
+        TypePtr t = lookupType(targetName);
         if (!t) {
-            error(named->loc, "Unknown type '" + named->name + "'");
+            error(named->loc, "Unknown type '" + (named->qualifier.empty() ? named->name : (named->qualifier + "." + named->name)) + "'");
             return types::error();
         }
         return t;
@@ -500,7 +551,134 @@ TypePtr SemanticAnalyzer::resolveTypeNode(const TypeNode* node) {
     return types::error();
 }
 
-void SemanticAnalyzer::analyze(const Program& program) {
+void SemanticAnalyzer::checkSymbolVisibility(const Symbol& sym, const SourceLocation& useLoc) {
+    if (sym.isPublic || sym.isLocalVar) return;
+    if (sym.loc.filename.empty() || useLoc.filename.empty()) return;
+    if (sym.loc.filename != useLoc.filename) {
+        error(useLoc, "Symbol '" + sym.name + "' is declared 'thani' (private) in '" + sym.loc.filename + "'");
+    }
+}
+
+const SemanticAnalyzer::ModuleMember* SemanticAnalyzer::lookupModuleMember(
+    const std::string& modAlias, const std::string& memberName, const SourceLocation& loc, bool reportIfMissing) {
+    const Symbol* modSym = lookupSymbol(modAlias);
+    if (!modSym || !modSym->type || modSym->type->kind != TypeKind::MODULE) {
+        if (reportIfMissing) error(loc, "'" + modAlias + "' is not an imported module alias");
+        return nullptr;
+    }
+    modSym->isUsed = true;
+    auto mit = moduleMembers_.find(modSym->type.get());
+    if (mit == moduleMembers_.end()) {
+        if (reportIfMissing) error(loc, "Module '" + modSym->type->name + "' has no exported members");
+        return nullptr;
+    }
+    auto memIt = mit->second.find(memberName);
+    if (memIt == mit->second.end()) {
+        if (reportIfMissing) {
+            error(loc, "Module '" + modSym->type->name + "' has no exported member '" + memberName + "'");
+        }
+        return nullptr;
+    }
+    return &memIt->second;
+}
+
+void SemanticAnalyzer::registerImportBindings(const ImportDecl* imp, const ModuleGraph* moduleGraph) {
+    if (!imp) return;
+
+    auto resolveDeclSymbol = [&](const std::string& origName, ModuleMember& outMember) -> bool {
+        outMember.actualName = origName;
+        if (const Symbol* sym = lookupSymbol(origName)) {
+            outMember.sym = *sym;
+            return true;
+        }
+        if (auto it = genericClasses_.find(origName); it != genericClasses_.end()) {
+            auto gt = std::make_shared<Type>();
+            gt->kind = TypeKind::CLASS;
+            gt->name = origName;
+            outMember.sym = Symbol{origName, gt, false, true, true, it->second->loc, false, false, it->second->isPublic};
+            return true;
+        }
+        if (auto it = genericStructs_.find(origName); it != genericStructs_.end()) {
+            auto gt = std::make_shared<Type>();
+            gt->kind = TypeKind::STRUCT;
+            gt->name = origName;
+            outMember.sym = Symbol{origName, gt, false, true, true, it->second->loc, false, false, it->second->isPublic};
+            return true;
+        }
+        if (auto it = genericEnums_.find(origName); it != genericEnums_.end()) {
+            auto gt = std::make_shared<Type>();
+            gt->kind = TypeKind::ENUM;
+            gt->name = origName;
+            outMember.sym = Symbol{origName, gt, false, true, true, it->second->loc, false, false, it->second->isPublic};
+            return true;
+        }
+        if (auto it = genericFuncs_.find(origName); it != genericFuncs_.end()) {
+            auto gt = std::make_shared<Type>();
+            gt->kind = TypeKind::FUNCTION;
+            gt->name = origName;
+            outMember.sym = Symbol{origName, gt, false, true, false, it->second->loc, false, false, it->second->isPublic};
+            return true;
+        }
+        return false;
+    };
+
+    if (!imp->alias.empty()) {
+        auto modTy = std::make_shared<Type>();
+        modTy->kind = TypeKind::MODULE;
+        modTy->name = !imp->libName.empty() ? imp->libName : imp->path;
+        auto& members = moduleMembers_[modTy.get()];
+
+        auto bindOne = [&](const std::string& origName, const std::string& localName) {
+            ModuleMember m;
+            m.localName = localName;
+            if (!resolveDeclSymbol(origName, m)) return;
+            members[localName] = m;
+            if (m.sym.type && m.sym.type->kind == TypeKind::FUNCTION) {
+                modTy->methods[localName] = MethodInfo{localName, m.sym.type, m.sym.isPublic};
+            }
+        };
+
+        if (!imp->itemSpecs.empty()) {
+            for (const auto& spec : imp->itemSpecs) {
+                bindOne(spec.name, spec.alias.empty() ? spec.name : spec.alias);
+            }
+        } else if (!imp->items.empty()) {
+            for (const auto& item : imp->items) {
+                bindOne(item, item);
+            }
+        } else if (moduleGraph) {
+            if (const ModuleUnit* unit = moduleGraph->resolveImportUnit(imp)) {
+                for (const auto& [symName, symMeta] : unit->exports) {
+                    if (symMeta.isPublic) {
+                        bindOne(symName, symName);
+                    }
+                }
+            }
+        }
+
+        if (!declareSymbol({imp->alias, modTy, false, true, false, imp->loc})) {
+            error(imp->loc, "Duplicate module alias '" + imp->alias + "'");
+        }
+        return;
+    }
+
+    // Non-module-aliased per-item renaming (`seku math { sqrt_thasam aaga sq }`)
+    for (const auto& spec : imp->itemSpecs) {
+        if (spec.alias.empty() || spec.alias == spec.name) continue;
+        ModuleMember m;
+        if (!resolveDeclSymbol(spec.name, m)) continue;
+        checkSymbolVisibility(m.sym, spec.loc.line > 0 ? spec.loc : imp->loc);
+        symbolAliasTargets_[spec.alias] = spec.name;
+        Symbol aliasedSym = m.sym;
+        aliasedSym.name = spec.alias;
+        aliasedSym.loc = spec.loc.line > 0 ? spec.loc : imp->loc;
+        if (!declareSymbol(aliasedSym)) {
+            error(aliasedSym.loc, "Duplicate import alias '" + spec.alias + "'");
+        }
+    }
+}
+
+void SemanticAnalyzer::analyze(const Program& program, const ModuleGraph* moduleGraph) {
     scopes_.clear();
     errors_.clear();
     warnings_.clear();
@@ -509,6 +687,9 @@ void SemanticAnalyzer::analyze(const Program& program) {
     typeNodeTypes_.clear();
     constIntValues_.clear();
     resolvedGenericNames_.clear();
+    resolvedSymbolNames_.clear();
+    symbolAliasTargets_.clear();
+    moduleMembers_.clear();
     tryReturnTypes_.clear();
     lambdaCaptures_.clear();
     resolvedCallArgs_.clear();
@@ -529,23 +710,10 @@ void SemanticAnalyzer::analyze(const Program& program) {
     for (const auto& decl : program.declarations) {
         predeclareTopLevel(decl.get());
     }
-    // Pass 1c: Register aliased module imports (`$lib { ... } ithai alias aga serku`)
+    // Pass 1c: Register aliased module imports and per-item import aliases
     for (const auto& decl : program.declarations) {
         if (auto* imp = dynamic_cast<const ImportDecl*>(decl.get())) {
-            if (!imp->alias.empty()) {
-                auto modTy = std::make_shared<Type>();
-                modTy->kind = TypeKind::MODULE;
-                modTy->name = imp->libName;
-                for (const auto& item : imp->items) {
-                    const Symbol* sym = lookupSymbol(item);
-                    if (sym && sym->type && sym->type->kind == TypeKind::FUNCTION) {
-                        modTy->methods[item] = MethodInfo{item, sym->type, true};
-                    }
-                }
-                if (!declareSymbol({imp->alias, modTy, false, true, false, imp->loc})) {
-                    error(imp->loc, "Duplicate module alias '" + imp->alias + "'");
-                }
-            }
+            registerImportBindings(imp, moduleGraph);
         }
     }
     // Pass 2: Type-check bodies and statements
@@ -563,7 +731,7 @@ void SemanticAnalyzer::predeclareTypeDecl(const Stmt* stmt) {
         auto t = std::make_shared<Type>();
         t->kind = TypeKind::STRUCT;
         t->name = st->name;
-        if (!declareSymbol({st->name, t, false, true, true, st->loc})) {
+        if (!declareSymbol({st->name, t, false, true, true, st->loc, false, false, st->isPublic})) {
             error(st->loc, "Duplicate type declaration '" + st->name + "'");
         }
     } else if (auto* en = dynamic_cast<const EnumDecl*>(stmt)) {
@@ -581,7 +749,7 @@ void SemanticAnalyzer::predeclareTypeDecl(const Stmt* stmt) {
             }
             t->enumVariants[v.name] = val++;
         }
-        if (!declareSymbol({en->name, t, false, true, true, en->loc})) {
+        if (!declareSymbol({en->name, t, false, true, true, en->loc, false, false, en->isPublic})) {
             error(en->loc, "Duplicate type declaration '" + en->name + "'");
         }
     } else if (auto* cls = dynamic_cast<const ClassDecl*>(stmt)) {
@@ -592,19 +760,19 @@ void SemanticAnalyzer::predeclareTypeDecl(const Stmt* stmt) {
         auto t = std::make_shared<Type>();
         t->kind = TypeKind::CLASS;
         t->name = cls->name;
-        if (!declareSymbol({cls->name, t, false, true, true, cls->loc})) {
+        if (!declareSymbol({cls->name, t, false, true, true, cls->loc, false, false, cls->isPublic})) {
             error(cls->loc, "Duplicate class declaration '" + cls->name + "'");
         }
     } else if (auto* iface = dynamic_cast<const InterfaceDecl*>(stmt)) {
         auto t = std::make_shared<Type>();
         t->kind = TypeKind::INTERFACE;
         t->name = iface->name;
-        if (!declareSymbol({iface->name, t, false, true, true, iface->loc})) {
+        if (!declareSymbol({iface->name, t, false, true, true, iface->loc, false, false, iface->isPublic})) {
             error(iface->loc, "Duplicate interface declaration '" + iface->name + "'");
         }
     } else if (auto* alias = dynamic_cast<const TypeAliasDecl*>(stmt)) {
         TypePtr target = resolveTypeNode(alias->targetType.get());
-        if (!declareSymbol({alias->name, target, false, true, true, alias->loc})) {
+        if (!declareSymbol({alias->name, target, false, true, true, alias->loc, false, false, alias->isPublic})) {
             error(alias->loc, "Duplicate type alias '" + alias->name + "'");
         }
     }
@@ -696,7 +864,7 @@ void SemanticAnalyzer::predeclareTopLevel(const Stmt* stmt) {
             ft->defaultArgs.push_back(p.defaultValue.get());
         }
         ft->returnType = resolveTypeNode(fn->returnType.get());
-        if (!declareSymbol({fn->name, ft, false, true, false, fn->loc})) {
+        if (!declareSymbol({fn->name, ft, false, true, false, fn->loc, false, false, fn->isPublic})) {
             error(fn->loc, "Duplicate function declaration '" + fn->name + "'");
         }
     } else if (auto* ext = dynamic_cast<const ExternDecl*>(stmt)) {
@@ -710,7 +878,7 @@ void SemanticAnalyzer::predeclareTopLevel(const Stmt* stmt) {
         }
         ft->returnType = resolveTypeNode(ext->returnType.get());
         ft->isVariadic = ext->isVariadic;
-        if (!declareSymbol({ext->name, ft, false, true, false, ext->loc})) {
+        if (!declareSymbol({ext->name, ft, false, true, false, ext->loc, false, false, ext->isPublic})) {
             error(ext->loc, "Duplicate extern function '" + ext->name + "'");
         }
     } else if (auto* vd = dynamic_cast<const VarDeclStmt*>(stmt)) {
@@ -1000,7 +1168,7 @@ void SemanticAnalyzer::checkVarDecl(const VarDeclStmt* decl) {
         }
     }
     bool isLocal = scopes_.size() > 1;
-    if (!declareSymbol({decl->name, varTy, decl->isMutable, decl->isConst, false, decl->loc, isLocal, false})) {
+    if (!declareSymbol({decl->name, varTy, decl->isMutable, decl->isConst, false, decl->loc, isLocal, false, decl->isPublic})) {
         error(decl->loc, "Redeclaration of '" + decl->name + "' in the same scope");
     }
 }
@@ -1262,15 +1430,20 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
             result = sym->type;
         }
     } else if (auto* id = dynamic_cast<const IdentExpr*>(expr)) {
-        if (!id->typeArgs.empty() && genericEnums_.count(id->name)) {
-            result = instantiateGenericType(id->name, id->typeArgs, id->loc);
+        std::string resolved = resolveSymbolAlias(id->name);
+        if (!id->typeArgs.empty() && genericEnums_.count(resolved)) {
+            result = instantiateGenericType(resolved, id->typeArgs, id->loc);
         } else {
             size_t depth = 0;
             const Symbol* sym = lookupSymbolWithDepth(id->name, &depth);
             if (!sym) {
                 error(id->loc, "Undeclared identifier '" + id->name + "'");
             } else {
+                checkSymbolVisibility(*sym, id->loc);
                 sym->isUsed = true;
+                if (resolved != id->name) {
+                    resolvedSymbolNames_[expr] = resolved;
+                }
                 if (!sym->isType) {
                     recordCaptureIfNeeded(id->name, sym->type, depth);
                 }
@@ -1443,11 +1616,24 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
                 error(mem->loc, "'" + baseTy->toString() + "' has no member '" + mem->member + "' (available: 'alavu')");
             }
         } else if (baseTy->kind == TypeKind::MODULE) {
-            auto mIt = baseTy->methods.find(mem->member);
-            if (mIt != baseTy->methods.end()) {
-                result = mIt->second.funcType;
+            auto modIt = moduleMembers_.find(baseTy.get());
+            if (modIt != moduleMembers_.end()) {
+                auto memIt = modIt->second.find(mem->member);
+                if (memIt != modIt->second.end()) {
+                    checkSymbolVisibility(memIt->second.sym, mem->loc);
+                    resolvedSymbolNames_[expr] = memIt->second.actualName;
+                    result = memIt->second.sym.type;
+                } else {
+                    error(mem->loc, "Module '" + baseTy->name + "' did not export symbol '" + mem->member + "'");
+                }
             } else {
-                error(mem->loc, "Module '" + baseTy->name + "' did not import symbol '" + mem->member + "'");
+                auto mIt = baseTy->methods.find(mem->member);
+                if (mIt != baseTy->methods.end()) {
+                    resolvedSymbolNames_[expr] = mIt->first;
+                    result = mIt->second.funcType;
+                } else {
+                    error(mem->loc, "Module '" + baseTy->name + "' did not import symbol '" + mem->member + "'");
+                }
             }
         } else if (baseTy->kind != TypeKind::ERROR_TYPE) {
             error(mem->loc, "Member access '.' on non-composite type '" + objTy->toString() + "'");
@@ -1455,18 +1641,19 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
     } else if (auto* call = dynamic_cast<const CallExpr*>(expr)) {
         // Constructor call or generic call: ClassName[<T>](args...) or func<T>(args...)
         if (auto* id = dynamic_cast<const IdentExpr*>(call->callee.get())) {
+            std::string realName = resolveSymbolAlias(id->name);
             if (!id->typeArgs.empty()) {
-                if (genericClasses_.count(id->name)) {
-                    TypePtr clsTy = instantiateGenericType(id->name, id->typeArgs, id->loc);
+                if (genericClasses_.count(realName)) {
+                    TypePtr clsTy = instantiateGenericType(realName, id->typeArgs, id->loc);
                     checkClassConstructorCall(call, clsTy);
                     resolvedGenericNames_[expr] = clsTy->name;
                     result = clsTy;
                     exprTypes_[expr] = result;
                     return result;
                 }
-                if (genericFuncs_.count(id->name)) {
+                if (genericFuncs_.count(realName)) {
                     std::string mangled;
-                    TypePtr fnTy = instantiateGenericFunc(id->name, id->typeArgs, id->loc, &mangled);
+                    TypePtr fnTy = instantiateGenericFunc(realName, id->typeArgs, id->loc, &mangled);
                     resolvedGenericNames_[expr] = mangled;
                     resolveCallArguments(call, fnTy);
                     result = fnTy->returnType;
@@ -1475,6 +1662,10 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
                 }
             }
             const Symbol* sym = lookupSymbol(id->name);
+            if (sym) {
+                checkSymbolVisibility(*sym, id->loc);
+                if (realName != id->name) resolvedSymbolNames_[expr] = realName;
+            }
             if (sym && sym->isType && sym->type->kind == TypeKind::CLASS) {
                 TypePtr clsTy = sym->type;
                 checkClassConstructorCall(call, clsTy);
@@ -1484,8 +1675,21 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
             }
         }
         TypePtr calleeTy = checkExpr(call->callee.get());
+        if (auto* mem = dynamic_cast<const MemberExpr*>(call->callee.get())) {
+            TypePtr objTy = getExprType(mem->object.get());
+            if (objTy && objTy->kind == TypeKind::MODULE && calleeTy && calleeTy->kind == TypeKind::CLASS) {
+                checkClassConstructorCall(call, calleeTy);
+                std::string resolved = getResolvedSymbolName(call->callee.get());
+                if (!resolved.empty()) resolvedSymbolNames_[expr] = resolved;
+                result = calleeTy;
+                exprTypes_[expr] = result;
+                return result;
+            }
+        }
         if (calleeTy->kind == TypeKind::FUNCTION) {
             resolveCallArguments(call, calleeTy);
+            std::string resolved = getResolvedSymbolName(call->callee.get());
+            if (!resolved.empty()) resolvedSymbolNames_[expr] = resolved;
             result = calleeTy->returnType;
         } else if (calleeTy->kind != TypeKind::ERROR_TYPE) {
             error(call->loc, "Expression of type '" + calleeTy->toString() + "' is not callable");
@@ -1517,14 +1721,31 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
             error(se->loc, "Cannot slice value of type '" + tTy->toString() + "'");
         }
     } else if (auto* sl = dynamic_cast<const StructLitExpr*>(expr)) {
+        std::string realTypeName = sl->typeName;
+        if (!sl->qualifier.empty()) {
+            const ModuleMember* mem = lookupModuleMember(sl->qualifier, sl->typeName, sl->loc);
+            if (!mem) {
+                exprTypes_[expr] = types::error();
+                return types::error();
+            }
+            checkSymbolVisibility(mem->sym, sl->loc);
+            realTypeName = mem->actualName;
+        } else {
+            const Symbol* sym = lookupSymbol(sl->typeName);
+            if (sym) checkSymbolVisibility(*sym, sl->loc);
+            realTypeName = resolveSymbolAlias(realTypeName);
+        }
         TypePtr stTy = sl->typeArgs.empty()
-                           ? lookupType(sl->typeName)
-                           : instantiateGenericType(sl->typeName, sl->typeArgs, sl->loc);
+                           ? lookupType(realTypeName)
+                           : instantiateGenericType(realTypeName, sl->typeArgs, sl->loc);
         if (!sl->typeArgs.empty() && stTy && stTy->kind == TypeKind::STRUCT) {
             resolvedGenericNames_[expr] = stTy->name;
+        } else if (stTy) {
+            resolvedSymbolNames_[expr] = stTy->name;
         }
         if (!stTy || (stTy->kind != TypeKind::STRUCT && stTy->kind != TypeKind::CLASS)) {
-            error(sl->loc, "'" + sl->typeName + "' is not a 'kattamaippu' or 'vaguppu'");
+            error(sl->loc, "'" + (sl->qualifier.empty() ? sl->typeName : (sl->qualifier + "." + sl->typeName)) +
+                               "' is not a 'kattamaippu' or 'vaguppu'");
         } else {
             for (const auto& fi : sl->fields) {
                 TypePtr vTy = checkExpr(fi.value.get());

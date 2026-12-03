@@ -14,20 +14,37 @@ void DiagnosticEngine::setSource(std::string source) {
     splitLines();
 }
 
-void DiagnosticEngine::splitLines() {
-    lines_.clear();
-    std::istringstream iss(source_);
+std::vector<std::string> DiagnosticEngine::splitLinesInto(const std::string& text) {
+    std::vector<std::string> out;
+    std::istringstream iss(text);
     std::string line;
     while (std::getline(iss, line)) {
         if (!line.empty() && line.back() == '\r') {
             line.pop_back();
         }
-        lines_.push_back(line);
+        out.push_back(std::move(line));
     }
+    return out;
 }
 
-std::string DiagnosticEngine::getLine(uint32_t lineNum) const {
-    if (lineNum == 0 || lineNum > lines_.size()) return "";
+void DiagnosticEngine::splitLines() {
+    lines_ = splitLinesInto(source_);
+}
+
+void DiagnosticEngine::registerSource(const std::string& filename, const std::string& source) {
+    if (filename.empty()) return;
+    fileLines_[filename] = splitLinesInto(source);
+}
+
+std::string DiagnosticEngine::getLine(const std::string& filename, uint32_t lineNum) const {
+    if (lineNum == 0) return "";
+    if (!filename.empty()) {
+        if (auto it = fileLines_.find(filename); it != fileLines_.end()) {
+            if (lineNum <= it->second.size()) return it->second[lineNum - 1];
+            return "";
+        }
+    }
+    if (lineNum > lines_.size()) return "";
     return lines_[lineNum - 1];
 }
 
@@ -59,7 +76,7 @@ std::string DiagnosticEngine::format(const Diagnostic& diag) const {
     os << diag.loc.filename << ":" << diag.loc.line << ":" << diag.loc.column
        << ": " << lvlStr << ": " << diag.message << "\n";
 
-    std::string lineText = getLine(diag.loc.line);
+    std::string lineText = getLine(diag.loc.filename, diag.loc.line);
     if (!lineText.empty()) {
         std::string lineNoStr = std::to_string(diag.loc.line);
         std::string pad(lineNoStr.size(), ' ');

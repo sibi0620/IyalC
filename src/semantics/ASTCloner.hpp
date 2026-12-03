@@ -8,8 +8,9 @@ namespace iyal {
 
 class ASTCloner {
 public:
-    explicit ASTCloner(const std::unordered_map<std::string, const TypeNode*>& typeSub)
-        : typeSub_(typeSub) {}
+    explicit ASTCloner(const std::unordered_map<std::string, const TypeNode*>& typeSub,
+                       bool preserveGenerics = false)
+        : typeSub_(typeSub), preserveGenerics_(preserveGenerics) {}
 
     std::unique_ptr<TypeNode> cloneType(const TypeNode* n) const {
         if (!n) return nullptr;
@@ -17,7 +18,7 @@ public:
             return std::make_unique<PrimitiveTypeNode>(p->loc, p->kind);
         }
         if (auto* nm = dynamic_cast<const NamedTypeNode*>(n)) {
-            if (nm->typeArgs.empty()) {
+            if (nm->qualifier.empty() && nm->typeArgs.empty()) {
                 auto it = typeSub_.find(nm->name);
                 if (it != typeSub_.end()) {
                     return cloneType(it->second);
@@ -25,7 +26,7 @@ public:
             }
             std::vector<std::unique_ptr<TypeNode>> args;
             for (const auto& a : nm->typeArgs) args.push_back(cloneType(a.get()));
-            return std::make_unique<NamedTypeNode>(nm->loc, nm->name, std::move(args));
+            return std::make_unique<NamedTypeNode>(nm->loc, nm->name, std::move(args), nm->qualifier);
         }
         if (auto* ptr = dynamic_cast<const PointerTypeNode*>(n)) {
             return std::make_unique<PointerTypeNode>(ptr->loc, cloneType(ptr->pointee.get()));
@@ -97,7 +98,7 @@ public:
             }
             std::vector<std::unique_ptr<TypeNode>> args;
             for (const auto& a : sl->typeArgs) args.push_back(cloneType(a.get()));
-            return std::make_unique<StructLitExpr>(sl->loc, sl->typeName, std::move(fields), std::move(args));
+            return std::make_unique<StructLitExpr>(sl->loc, sl->typeName, std::move(fields), std::move(args), sl->qualifier);
         }
         if (auto* al = dynamic_cast<const ArrayLitExpr*>(e)) {
             std::vector<std::unique_ptr<Expr>> elems;
@@ -145,6 +146,7 @@ public:
             n->loc = vd->loc;
             n->isConst = vd->isConst;
             n->isMutable = vd->isMutable;
+            n->isPublic = vd->isPublic;
             n->name = vd->name;
             n->typeAnnotation = cloneType(vd->typeAnnotation.get());
             n->initializer = cloneExpr(vd->initializer.get());
@@ -231,6 +233,10 @@ public:
         auto n = std::make_unique<FuncDecl>();
         n->loc = fn->loc;
         n->name = newName;
+        if (preserveGenerics_) {
+            n->typeParams = fn->typeParams;
+            n->typeParamBounds = fn->typeParamBounds;
+        }
         n->isPublic = fn->isPublic;
         for (const auto& p : fn->params) {
             n->params.push_back({p.loc, p.name, cloneType(p.type.get()), cloneExpr(p.defaultValue.get())});
@@ -240,10 +246,29 @@ public:
         return n;
     }
 
+    std::unique_ptr<ExternDecl> cloneExtern(const ExternDecl* ext) const {
+        auto n = std::make_unique<ExternDecl>();
+        n->loc = ext->loc;
+        n->abi = ext->abi;
+        n->name = ext->name;
+        n->isVariadic = ext->isVariadic;
+        n->isPublic = ext->isPublic;
+        for (const auto& p : ext->params) {
+            n->params.push_back({p.loc, p.name, cloneType(p.type.get()), cloneExpr(p.defaultValue.get())});
+        }
+        n->returnType = cloneType(ext->returnType.get());
+        return n;
+    }
+
     std::unique_ptr<StructDecl> cloneStruct(const StructDecl* st, const std::string& newName) const {
         auto n = std::make_unique<StructDecl>();
         n->loc = st->loc;
         n->name = newName;
+        if (preserveGenerics_) {
+            n->typeParams = st->typeParams;
+            n->typeParamBounds = st->typeParamBounds;
+        }
+        n->isPublic = st->isPublic;
         for (const auto& f : st->fields) {
             n->fields.push_back({f.loc, f.name, cloneType(f.type.get()), f.isPublic});
         }
@@ -254,6 +279,11 @@ public:
         auto n = std::make_unique<EnumDecl>();
         n->loc = en->loc;
         n->name = newName;
+        if (preserveGenerics_) {
+            n->typeParams = en->typeParams;
+            n->typeParamBounds = en->typeParamBounds;
+        }
+        n->isPublic = en->isPublic;
         for (const auto& v : en->variants) {
             n->variants.push_back(EnumVariantDecl{v.loc, v.name, cloneType(v.payloadType.get())});
         }
@@ -264,6 +294,11 @@ public:
         auto n = std::make_unique<ClassDecl>();
         n->loc = cls->loc;
         n->name = newName;
+        if (preserveGenerics_) {
+            n->typeParams = cls->typeParams;
+            n->typeParamBounds = cls->typeParamBounds;
+        }
+        n->isPublic = cls->isPublic;
         n->interfaces = cls->interfaces;
         for (const auto& f : cls->fields) {
             n->fields.push_back({f.loc, f.name, cloneType(f.type.get()), f.isPublic});
@@ -288,8 +323,75 @@ public:
         return n;
     }
 
+    std::unique_ptr<InterfaceDecl> cloneInterface(const InterfaceDecl* iface) const {
+        auto n = std::make_unique<InterfaceDecl>();
+        n->loc = iface->loc;
+        n->name = iface->name;
+        if (preserveGenerics_) {
+            n->typeParams = iface->typeParams;
+            n->typeParamBounds = iface->typeParamBounds;
+        }
+        n->isPublic = iface->isPublic;
+        for (const auto& m : iface->methods) {
+            n->methods.push_back(cloneFunc(m.get(), m->name));
+        }
+        return n;
+    }
+
+    std::unique_ptr<Stmt> cloneTopLevelDecl(const Stmt* s) const {
+        if (!s) return nullptr;
+        if (auto* fn = dynamic_cast<const FuncDecl*>(s)) return cloneFunc(fn, fn->name);
+        if (auto* ext = dynamic_cast<const ExternDecl*>(s)) return cloneExtern(ext);
+        if (auto* st = dynamic_cast<const StructDecl*>(s)) return cloneStruct(st, st->name);
+        if (auto* en = dynamic_cast<const EnumDecl*>(s)) return cloneEnum(en, en->name);
+        if (auto* cls = dynamic_cast<const ClassDecl*>(s)) return cloneClass(cls, cls->name);
+        if (auto* iface = dynamic_cast<const InterfaceDecl*>(s)) return cloneInterface(iface);
+        if (auto* ta = dynamic_cast<const TypeAliasDecl*>(s)) {
+            auto n = std::make_unique<TypeAliasDecl>();
+            n->loc = ta->loc;
+            n->name = ta->name;
+            n->isPublic = ta->isPublic;
+            n->targetType = cloneType(ta->targetType.get());
+            return n;
+        }
+        if (auto* imp = dynamic_cast<const ImportDecl*>(s)) {
+            auto n = std::make_unique<ImportDecl>();
+            n->loc = imp->loc;
+            n->path = imp->path;
+            n->libName = imp->libName;
+            n->isDollarLib = imp->isDollarLib;
+            n->isReexport = imp->isReexport;
+            n->isPublic = imp->isPublic;
+            n->items = imp->items;
+            n->itemSpecs = imp->itemSpecs;
+            n->alias = imp->alias;
+            return n;
+        }
+        if (auto* td = dynamic_cast<const TestDecl*>(s)) {
+            auto n = std::make_unique<TestDecl>();
+            n->loc = td->loc;
+            n->name = td->name;
+            n->isPublic = td->isPublic;
+            n->body = cloneBlock(td->body.get());
+            return n;
+        }
+        return cloneStmt(s);
+    }
+
+    std::unique_ptr<Program> cloneProgram(const Program& prog) const {
+        auto out = std::make_unique<Program>();
+        out->declarations.reserve(prog.declarations.size());
+        for (const auto& d : prog.declarations) {
+            if (auto cloned = cloneTopLevelDecl(d.get())) {
+                out->declarations.push_back(std::move(cloned));
+            }
+        }
+        return out;
+    }
+
 private:
     const std::unordered_map<std::string, const TypeNode*>& typeSub_;
+    bool preserveGenerics_ = false;
 };
 
 } // namespace iyal

@@ -1,5 +1,6 @@
 #pragma once
 
+#include "diagnostics/DiagnosticEngine.hpp"
 #include "lexer/Lexer.hpp"
 #include "parser/Parser.hpp"
 #include "semantics/ModuleLoader.hpp"
@@ -8,6 +9,7 @@
 #include <filesystem>
 #include <memory>
 #include <string>
+#include <unordered_map>
 #include <unordered_set>
 #include <vector>
 
@@ -23,7 +25,9 @@ struct FrontendDiagnostic {
 struct FrontendResult {
     std::unique_ptr<Program> program;
     std::unique_ptr<SemanticAnalyzer> sema;
+    ModuleGraph moduleGraph;
     std::unordered_set<std::string> loadedFiles;
+    std::unordered_map<std::string, std::string> loadedSources;
     std::vector<FrontendDiagnostic> diagnostics;
     bool hasErrors = false;
 };
@@ -31,7 +35,15 @@ struct FrontendResult {
 inline std::vector<std::string> buildDefaultSearchDirs(
     const std::filesystem::path& exeDir = {},
     const std::vector<std::string>& extraDirs = {}) {
-    std::vector<std::string> dirs{std::filesystem::current_path().string()};
+    std::error_code ec;
+    auto cwd = std::filesystem::current_path(ec);
+    std::vector<std::string> dirs;
+    if (!cwd.empty()) {
+        dirs.push_back(cwd.string());
+        if (std::filesystem::exists(cwd / "src", ec)) {
+            dirs.push_back((cwd / "src").string());
+        }
+    }
     for (const auto& d : extraDirs) {
         if (!d.empty()) dirs.push_back(d);
     }
@@ -42,11 +54,13 @@ inline std::vector<std::string> buildDefaultSearchDirs(
     return dirs;
 }
 
-inline FrontendResult runFrontendPipeline(const std::string& source,
-                                          const std::string& filename,
-                                          const std::vector<std::string>& searchDirs,
-                                          ModuleCache* moduleCache = nullptr,
-                                          bool filterMainFileWarnings = true) {
+inline FrontendResult runFrontendPipeline(
+    const std::string& source,
+    const std::string& filename,
+    const std::vector<std::string>& searchDirs,
+    ModuleCache* moduleCache = nullptr,
+    bool filterMainFileWarnings = true,
+    const std::unordered_map<std::string, std::string>& packageRoots = {}) {
     FrontendResult res;
 
     Lexer lexer(source, filename);
@@ -63,7 +77,7 @@ inline FrontendResult runFrontendPipeline(const std::string& source,
         res.hasErrors = true;
     }
 
-    ModuleLoader loader(searchDirs, moduleCache);
+    ModuleLoader loader(searchDirs, moduleCache, packageRoots);
     if (!res.hasErrors) {
         if (!loader.resolveImports(*res.program, filename)) {
             for (const auto& e : loader.errors()) {
@@ -72,11 +86,13 @@ inline FrontendResult runFrontendPipeline(const std::string& source,
             }
         }
         res.loadedFiles = loader.loadedFiles();
+        res.loadedSources = loader.loadedSources();
+        res.moduleGraph = loader.graph();
     }
 
     res.sema = std::make_unique<SemanticAnalyzer>();
     if (!res.hasErrors) {
-        res.sema->analyze(*res.program);
+        res.sema->analyze(*res.program, &res.moduleGraph);
         for (const auto& e : res.sema->errors()) {
             res.diagnostics.push_back({false, e.loc, e.message, e.hint});
             res.hasErrors = true;
@@ -89,6 +105,19 @@ inline FrontendResult runFrontendPipeline(const std::string& source,
     }
 
     return res;
+}
+
+inline void populateDiagnosticsFromFrontend(DiagnosticEngine& diag, const FrontendResult& fe) {
+    for (const auto& [path, text] : fe.loadedSources) {
+        diag.registerSource(path, text);
+    }
+    for (const auto& d : fe.diagnostics) {
+        if (d.isWarning) {
+            diag.reportWarning(d.loc, d.message, d.hint);
+        } else {
+            diag.reportError(d.loc, d.message, d.hint);
+        }
+    }
 }
 
 } // namespace iyal

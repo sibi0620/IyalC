@@ -118,10 +118,18 @@ target_link_libraries(iyal-lsp PRIVATE iyal_semantics iyal_diagnostics)
 # Code Formatter (iyal-fmt)
 add_executable(iyal-fmt src/fmt/main.cpp)
 
-# Phase 8: Driver & FFI
+# Phase 8: Compiler Pipeline & CLI Driver
 if(IYAL_ENABLE_LLVM)
+    add_library(iyal_compiler STATIC
+        src/compiler/BuildCache.cpp
+        src/compiler/CompilerPipeline.cpp
+        src/compiler/ProjectManifest.cpp
+        src/compiler/Toolchain.cpp
+    )
+    target_link_libraries(iyal_compiler PUBLIC iyal_codegen iyal_diagnostics)
+
     add_executable(iyalc src/driver/main.cpp)
-    target_link_libraries(iyalc PRIVATE iyal_codegen iyal_diagnostics)
+    target_link_libraries(iyalc PRIVATE iyal_compiler)
 
     add_executable(test_phase8 tests/test_phase8.cpp)
     target_link_libraries(test_phase8 PRIVATE iyal_codegen)
@@ -193,6 +201,16 @@ if(IYAL_ENABLE_LLVM)
     add_test(
         NAME V09_GameSystemsNetApp
         COMMAND test_v09_features
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+
+    add_executable(test_v10_imports_arch tests/test_v10_imports_arch.cpp)
+    target_link_libraries(test_v10_imports_arch PRIVATE iyal_compiler)
+    target_compile_definitions(test_v10_imports_arch PRIVATE IYAL_BUILD_BIN_DIR="$<TARGET_FILE_DIR:iyalc>")
+    add_dependencies(test_v10_imports_arch iyalc)
+    add_test(
+        NAME V10_ImportSystemAndArchitecture
+        COMMAND test_v10_imports_arch
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
 
