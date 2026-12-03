@@ -1,0 +1,133 @@
+// Iyal Standard Library: Non-Blocking Event-Loop Reactor (std/reactor.iyal)
+// Multiplexes multiple TCP/UDP sockets in a single thread using poll/WSAPoll.
+
+seku ninaivu { malloc, free }
+
+veliyil "C" seyal iyal_net_poll_multi(
+    fds : *en,
+    req_events : *en32,
+    out_events : *en32,
+    count : en32,
+    timeout_ms : en32
+) : en32;
+
+maradha REACTOR_READ : en32 = 1 aaga en32;
+maradha REACTOR_WRITE : en32 = 2 aaga en32;
+maradha REACTOR_ERR : en32 = 4 aaga en32;
+
+vagai Reactor vaguppu {
+    thani:
+        fds : *en;
+        req_events : *en32;
+        out_events : *en32;
+        len : en;
+        cap : en;
+
+        seyal grow() : inmai {
+            edu new_cap : en = suya.cap * 2;
+            edu nfds : *en = malloc((new_cap aaga ualavu) * alavu_of(en)) aaga *en;
+            edu nreq : *en32 = malloc((new_cap aaga ualavu) * alavu_of(en32)) aaga *en32;
+            edu nout : *en32 = malloc((new_cap aaga ualavu) * alavu_of(en32)) aaga *en32;
+            edu maari i : en = 0;
+            @(i < suya.len) varai {
+                nfds[i] = suya.fds[i];
+                nreq[i] = suya.req_events[i];
+                nout[i] = suya.out_events[i];
+                i += 1;
+            }
+            free(suya.fds aaga *ezhuthu);
+            free(suya.req_events aaga *ezhuthu);
+            free(suya.out_events aaga *ezhuthu);
+            suya.fds = nfds;
+            suya.req_events = nreq;
+            suya.out_events = nout;
+            suya.cap = new_cap;
+        }
+
+    pothu:
+        uruvakku(initial_cap : en = 16) {
+            @(initial_cap <= 0) enil {
+                suya.cap = 16;
+            } illayanil {
+                suya.cap = initial_cap;
+            }
+            suya.len = 0;
+            suya.fds = malloc((suya.cap aaga ualavu) * alavu_of(en)) aaga *en;
+            suya.req_events = malloc((suya.cap aaga ualavu) * alavu_of(en32)) aaga *en32;
+            suya.out_events = malloc((suya.cap aaga ualavu) * alavu_of(en32)) aaga *en32;
+        }
+
+        seyal add_fd(fd : en, events : en32) : inmai {
+            edu maari i : en = 0;
+            @(i < suya.len) varai {
+                @(suya.fds[i] == fd) enil {
+                    suya.req_events[i] = events;
+                    thiruppu;
+                }
+                i += 1;
+            }
+            @(suya.len >= suya.cap) enil {
+                suya.grow();
+            }
+            suya.fds[suya.len] = fd;
+            suya.req_events[suya.len] = events;
+            suya.out_events[suya.len] = 0 aaga en32;
+            suya.len += 1;
+        }
+
+        seyal remove_fd(fd : en) : boolium {
+            edu maari i : en = 0;
+            @(i < suya.len) varai {
+                @(suya.fds[i] == fd) enil {
+                    edu last : en = suya.len - 1;
+                    suya.fds[i] = suya.fds[last];
+                    suya.req_events[i] = suya.req_events[last];
+                    suya.out_events[i] = suya.out_events[last];
+                    suya.len -= 1;
+                    thiruppu aam;
+                }
+                i += 1;
+            }
+            thiruppu illai;
+        }
+
+        seyal wait(timeout_ms : en32) : en32 {
+            @(suya.len <= 0) enil { thiruppu 0 aaga en32; }
+            thiruppu iyal_net_poll_multi(
+                suya.fds, suya.req_events, suya.out_events,
+                suya.len aaga en32, timeout_ms
+            );
+        }
+
+        seyal count() : en { thiruppu suya.len; }
+
+        seyal fd_at(idx : en) : en {
+            @(idx < 0 || idx >= suya.len) enil { thiruppu -1; }
+            thiruppu suya.fds[idx];
+        }
+
+        seyal events_at(idx : en) : en32 {
+            @(idx < 0 || idx >= suya.len) enil { thiruppu 0 aaga en32; }
+            thiruppu suya.out_events[idx];
+        }
+
+        seyal azhikkavum() : inmai {
+            @(suya.fds != verumai) enil {
+                free(suya.fds aaga *ezhuthu);
+                suya.fds = verumai;
+            }
+            @(suya.req_events != verumai) enil {
+                free(suya.req_events aaga *ezhuthu);
+                suya.req_events = verumai;
+            }
+            @(suya.out_events != verumai) enil {
+                free(suya.out_events aaga *ezhuthu);
+                suya.out_events = verumai;
+            }
+            suya.len = 0;
+        }
+
+        azhi() {
+            suya.azhikkavum();
+        }
+}

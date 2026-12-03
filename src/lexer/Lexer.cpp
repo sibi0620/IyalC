@@ -15,7 +15,7 @@ struct KeywordEntry {
 };
 
 // Keep lexicographically sorted by text for zero-allocation binary search.
-constexpr std::array<KeywordEntry, 62> kSortedKeywords = {{
+constexpr std::array<KeywordEntry, 66> kSortedKeywords = {{
     {"aaga", TokenKind::KW_AAGA},
     {"aam", TokenKind::KW_AAM},
     {"aga", TokenKind::KW_AGA},
@@ -73,11 +73,15 @@ constexpr std::array<KeywordEntry, 62> kSortedKeywords = {{
     {"uen8", TokenKind::KW_UEN8},
     {"ul", TokenKind::KW_UL},
     {"uruvakku", TokenKind::KW_URUVAKKU},
+    {"v4f32", TokenKind::KW_V4F32},
+    {"v4f64", TokenKind::KW_V4F64},
+    {"v4i32", TokenKind::KW_V4I32},
     {"vagai", TokenKind::KW_VAGAI},
     {"vaguppu", TokenKind::KW_VAGUPPU},
     {"varai", TokenKind::KW_VARAI},
     {"veliyil", TokenKind::KW_VELIYIL},
     {"verumai", TokenKind::KW_VERUMAI},
+    {"virivu", TokenKind::KW_VIRIVU},
 }};
 
 TokenKind lookupKeyword(std::string_view ident) {
@@ -165,6 +169,10 @@ const char* tokenKindToString(TokenKind kind) {
         case TokenKind::KW_AZHI: return "azhi";
         case TokenKind::KW_OPPU: return "oppu";
         case TokenKind::KW_SOTHANAI: return "sothanai";
+        case TokenKind::KW_VIRIVU: return "virivu";
+        case TokenKind::KW_V4F32: return "v4f32";
+        case TokenKind::KW_V4F64: return "v4f64";
+        case TokenKind::KW_V4I32: return "v4i32";
         case TokenKind::LPAREN: return "(";
         case TokenKind::RPAREN: return ")";
         case TokenKind::LBRACE: return "{";
@@ -182,6 +190,7 @@ const char* tokenKindToString(TokenKind kind) {
         case TokenKind::CARET: return "^";
         case TokenKind::DOLLAR: return "$";
         case TokenKind::QUESTION: return "?";
+        case TokenKind::QUESTION_QUESTION: return "??";
         case TokenKind::EQ: return "=";
         case TokenKind::PLUS_EQ: return "+=";
         case TokenKind::MINUS_EQ: return "-=";
@@ -476,7 +485,9 @@ Token Lexer::nextToken() {
         case '@': return makeToken(TokenKind::AT, startOff, startLine, startCol);
         case '^': return makeToken(TokenKind::CARET, startOff, startLine, startCol);
         case '$': return makeToken(TokenKind::DOLLAR, startOff, startLine, startCol);
-        case '?': return makeToken(TokenKind::QUESTION, startOff, startLine, startCol);
+        case '?':
+            if (match('?')) return makeToken(TokenKind::QUESTION_QUESTION, startOff, startLine, startCol);
+            return makeToken(TokenKind::QUESTION, startOff, startLine, startCol);
         case '+':
             if (match('=')) return makeToken(TokenKind::PLUS_EQ, startOff, startLine, startCol);
             return makeToken(TokenKind::PLUS, startOff, startLine, startCol);

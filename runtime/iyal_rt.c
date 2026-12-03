@@ -651,3 +651,60 @@ int32_t iyal_munmap_anon(void* ptr, int64_t bytes) {
     return (int32_t)munmap(ptr, (size_t)bytes);
 #endif
 }
+
+int32_t iyal_net_poll_multi(const int64_t* fds, const int32_t* req_events,
+                            int32_t* out_events, int32_t count, int32_t timeout_ms) {
+    if (!fds || !req_events || !out_events || count <= 0) return 0;
+    const int32_t maxStack = 64;
+#ifdef _WIN32
+    WSAPOLLFD stackBuf[64];
+    WSAPOLLFD* pfd = (count <= maxStack) ? stackBuf : (WSAPOLLFD*)malloc((size_t)count * sizeof(WSAPOLLFD));
+    if (!pfd) return -1;
+    for (int32_t i = 0; i < count; ++i) {
+        pfd[i].fd = (SOCKET)fds[i];
+        short ev = 0;
+        if (req_events[i] & 1) ev |= POLLRDNORM;
+        if (req_events[i] & 2) ev |= POLLWRNORM;
+        pfd[i].events = ev;
+        pfd[i].revents = 0;
+        out_events[i] = 0;
+    }
+    int r = WSAPoll(pfd, (ULONG)count, timeout_ms);
+    if (r > 0) {
+        for (int32_t i = 0; i < count; ++i) {
+            int32_t out = 0;
+            if (pfd[i].revents & (POLLRDNORM | POLLRDBAND | POLLHUP)) out |= 1;
+            if (pfd[i].revents & POLLWRNORM) out |= 2;
+            if (pfd[i].revents & (POLLERR | POLLNVAL)) out |= 4;
+            out_events[i] = out;
+        }
+    }
+    if (pfd != stackBuf) free(pfd);
+    return r;
+#else
+    struct pollfd stackBuf[64];
+    struct pollfd* pfd = (count <= maxStack) ? stackBuf : (struct pollfd*)malloc((size_t)count * sizeof(struct pollfd));
+    if (!pfd) return -1;
+    for (int32_t i = 0; i < count; ++i) {
+        pfd[i].fd = (int)fds[i];
+        short ev = 0;
+        if (req_events[i] & 1) ev |= POLLIN;
+        if (req_events[i] & 2) ev |= POLLOUT;
+        pfd[i].events = ev;
+        pfd[i].revents = 0;
+        out_events[i] = 0;
+    }
+    int r = poll(pfd, (nfds_t)count, timeout_ms);
+    if (r > 0) {
+        for (int32_t i = 0; i < count; ++i) {
+            int32_t out = 0;
+            if (pfd[i].revents & (POLLIN | POLLHUP)) out |= 1;
+            if (pfd[i].revents & POLLOUT) out |= 2;
+            if (pfd[i].revents & (POLLERR | POLLNVAL)) out |= 4;
+            out_events[i] = out;
+        }
+    }
+    if (pfd != stackBuf) free(pfd);
+    return r;
+#endif
+}

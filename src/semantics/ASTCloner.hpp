@@ -213,9 +213,17 @@ public:
             n->loc = ms->loc;
             n->scrutinee = cloneExpr(ms->scrutinee.get());
             for (const auto& arm : ms->arms) {
-                n->arms.push_back({arm.loc, cloneExpr(arm.pattern.get()), arm.bindingName, cloneBlock(arm.body.get())});
+                n->arms.push_back({arm.loc, cloneExpr(arm.pattern.get()), arm.bindingName,
+                                   cloneBlock(arm.body.get()), cloneExpr(arm.guard.get())});
             }
             n->defaultArm = cloneBlock(ms->defaultArm.get());
+            return n;
+        }
+        if (auto* dd = dynamic_cast<const DestructureDeclStmt*>(s)) {
+            auto n = std::make_unique<DestructureDeclStmt>();
+            n->loc = dd->loc;
+            n->bindings = dd->bindings;
+            n->initializer = cloneExpr(dd->initializer.get());
             return n;
         }
         if (auto* rs = dynamic_cast<const ReturnStmt*>(s)) {
@@ -238,6 +246,10 @@ public:
             n->typeParamBounds = fn->typeParamBounds;
         }
         n->isPublic = fn->isPublic;
+        n->isInline = fn->isInline;
+        n->isNoInline = fn->isNoInline;
+        n->isExportC = fn->isExportC;
+        n->isConst = fn->isConst;
         for (const auto& p : fn->params) {
             n->params.push_back({p.loc, p.name, cloneType(p.type.get()), cloneExpr(p.defaultValue.get())});
         }
@@ -269,6 +281,8 @@ public:
             n->typeParamBounds = st->typeParamBounds;
         }
         n->isPublic = st->isPublic;
+        n->isPacked = st->isPacked;
+        n->alignment = st->alignment;
         for (const auto& f : st->fields) {
             n->fields.push_back({f.loc, f.name, cloneType(f.type.get()), f.isPublic});
         }
@@ -299,6 +313,8 @@ public:
             n->typeParamBounds = cls->typeParamBounds;
         }
         n->isPublic = cls->isPublic;
+        n->isPacked = cls->isPacked;
+        n->alignment = cls->alignment;
         n->interfaces = cls->interfaces;
         for (const auto& f : cls->fields) {
             n->fields.push_back({f.loc, f.name, cloneType(f.type.get()), f.isPublic});
@@ -346,6 +362,14 @@ public:
         if (auto* en = dynamic_cast<const EnumDecl*>(s)) return cloneEnum(en, en->name);
         if (auto* cls = dynamic_cast<const ClassDecl*>(s)) return cloneClass(cls, cls->name);
         if (auto* iface = dynamic_cast<const InterfaceDecl*>(s)) return cloneInterface(iface);
+        if (auto* extb = dynamic_cast<const ExtBlockDecl*>(s)) {
+            auto n = std::make_unique<ExtBlockDecl>();
+            n->loc = extb->loc;
+            n->targetName = extb->targetName;
+            n->isPublic = extb->isPublic;
+            for (const auto& m : extb->methods) n->methods.push_back(cloneFunc(m.get(), m->name));
+            return n;
+        }
         if (auto* ta = dynamic_cast<const TypeAliasDecl*>(s)) {
             auto n = std::make_unique<TypeAliasDecl>();
             n->loc = ta->loc;

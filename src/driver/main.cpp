@@ -26,12 +26,18 @@ void printUsage() {
               << "  -L <dir>          Add library search directory (also '-Ldir')\n"
               << "  --target <triple> Cross-compilation target triple (e.g. x86_64-linux-gnu)\n"
               << "  --emit-llvm       Emit LLVM IR (.ll)\n"
+              << "  --emit-mir        Emit lowered Iyal MIR CFG (.mir)\n"
               << "  -c                Emit object file (.o/.obj)\n"
+              << "  --lib             Package static archive (lib<name>.a)\n"
+              << "  --shared          Package shared library (.so/.dll)\n"
+              << "  --emit-header <h> Emit C/C++ FFI header (.h)\n"
+              << "  --sanitize=<list> Enable address and/or undefined sanitizers\n"
               << "  -g                Emit DWARF debug information\n"
               << "  --run             Execute directly in memory via LLVM ORC JIT\n"
               << "  --test            Compile or execute 'sothanai' test blocks\n"
               << "  --repl            Start an interactive Iyal REPL session\n"
               << "  --cache           Enable incremental object file caching (.iyal-cache)\n"
+              << "  --incremental     Enable per-module separate compilation (.iyal-cache/mods)\n"
               << "  --cache-dir <dir> Custom incremental object cache directory\n"
               << "  --timings         Print per-stage compilation timings\n"
               << "  -O0|-O1|-O2|-O3   Optimization level (default: -O0)\n"
@@ -106,8 +112,27 @@ int main(int argc, char** argv) {
             break;
         } else if (arg == "--emit-llvm") {
             opts.emitLLVM = true;
+        } else if (arg == "--emit-mir") {
+            opts.emitMIR = true;
         } else if (arg == "-c") {
             opts.emitObj = true;
+        } else if (arg == "--incremental") {
+            opts.incrementalModules = true;
+            opts.useCache = true;
+        } else if (arg == "--lib") {
+            opts.emitLib = true;
+        } else if (arg == "--shared") {
+            opts.emitShared = true;
+        } else if (arg == "--emit-header" && i + 1 < argc) {
+            opts.emitHeaderPath = argv[++i];
+        } else if (arg.rfind("--sanitize=", 0) == 0) {
+            std::string list = arg.substr(11);
+            if (list.find("address") != std::string::npos || list.find("asan") != std::string::npos) {
+                opts.sanitizeAddress = true;
+            }
+            if (list.find("undefined") != std::string::npos || list.find("ubsan") != std::string::npos) {
+                opts.sanitizeUndefined = true;
+            }
         } else if (arg == "-g") {
             opts.emitDebug = true;
         } else if (arg == "--run") {

@@ -3,6 +3,7 @@
 #include <cctype>
 #include <cstdlib>
 #include <filesystem>
+#include <fstream>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -221,7 +222,94 @@ struct DocState {
     std::string text;
     std::string path;
     std::unordered_map<std::string, iyal::Symbol> symbols;
+    std::shared_ptr<iyal::SemanticAnalyzer> sema;
 };
+
+void discoverWorkspaceManifest(const std::string& filePath,
+                               std::vector<std::string>& searchDirs,
+                               std::unordered_map<std::string, std::string>& pkgRoots) {
+    if (filePath.empty() || filePath == "<input>") return;
+    std::error_code ec;
+    fs::path dir = fs::weakly_canonical(fs::path(filePath), ec).parent_path();
+    for (int depth = 0; depth < 8 && !dir.empty(); ++depth) {
+        fs::path toml = dir / "iyal.toml";
+        if (fs::exists(toml, ec)) {
+            searchDirs.push_back(dir.string());
+            if (fs::exists(dir / "src", ec)) searchDirs.push_back((dir / "src").string());
+            if (fs::exists(dir / ".iyal-deps", ec)) searchDirs.push_back((dir / ".iyal-deps").string());
+            std::ifstream ifs(toml, std::ios::binary);
+            std::string line;
+            std::string section;
+            while (std::getline(ifs, line)) {
+                size_t a = line.find_first_not_of(" \t\r\n");
+                if (a == std::string::npos || line[a] == '#') continue;
+                size_t b = line.find_last_not_of(" \t\r\n");
+                std::string clean = line.substr(a, b - a + 1);
+                if (clean.front() == '[' && clean.back() == ']') {
+                    section = clean.substr(1, clean.size() - 2);
+                    continue;
+                }
+                if (section == "dependencies") {
+                    size_t eq = clean.find('=');
+                    if (eq == std::string::npos) continue;
+                    std::string pkg = clean.substr(0, eq);
+                    while (!pkg.empty() && (pkg.back() == ' ' || pkg.back() == '\t')) pkg.pop_back();
+                    std::string rhs = clean.substr(eq + 1);
+                    if (rhs.find("git") != std::string::npos) {
+                        fs::path depDir = dir / ".iyal-deps" / pkg;
+                        if (fs::exists(depDir, ec)) {
+                            pkgRoots[pkg] = depDir.string();
+                            searchDirs.push_back(depDir.string());
+                            if (fs::exists(depDir / "src", ec)) searchDirs.push_back((depDir / "src").string());
+                        }
+                    } else {
+                        size_t q1 = rhs.find_first_of("\"'");
+                        if (q1 != std::string::npos) {
+                            size_t q2 = rhs.find(rhs[q1], q1 + 1);
+                            if (q2 != std::string::npos) {
+                                std::string rel = rhs.substr(q1 + 1, q2 - q1 - 1);
+                                fs::path depDir = fs::weakly_canonical(dir / rel, ec);
+                                if (!depDir.empty()) {
+                                    pkgRoots[pkg] = depDir.string();
+                                    searchDirs.push_back(depDir.string());
+                                    if (fs::exists(depDir / "src", ec)) searchDirs.push_back((depDir / "src").string());
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            break;
+        }
+        fs::path parent = dir.parent_path();
+        if (parent == dir) break;
+        dir = parent;
+    }
+}
+
+std::string dotPrefixBeforeCursor(const std::string& text, int line0, int char0) {
+    int curLine = 0;
+    size_t idx = 0;
+    while (idx < text.size() && curLine < line0) {
+        if (text[idx] == '\n') ++curLine;
+        ++idx;
+    }
+    size_t cursor = idx + static_cast<size_t>(std::max(0, char0));
+    if (cursor > text.size()) cursor = text.size();
+    auto isIdent = [](char c) {
+        return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
+    };
+    // Skip any partially typed member identifier
+    size_t pos = cursor;
+    while (pos > idx && isIdent(text[pos - 1])) --pos;
+    if (pos == idx || text[pos - 1] != '.') return "";
+    size_t dotPos = pos - 1;
+    size_t endBase = dotPos;
+    size_t startBase = endBase;
+    while (startBase > idx && isIdent(text[startBase - 1])) --startBase;
+    if (startBase == endBase) return "";
+    return text.substr(startBase, endBase - startBase);
+}
 
 struct DiagItem {
     uint32_t line = 1;
@@ -239,10 +327,15 @@ void analyzeAndPublish(const std::string& uri, const std::string& text,
     state.text = text;
     state.path = filePath;
 
+    std::vector<std::string> extraDirs;
+    std::unordered_map<std::string, std::string> pkgRoots;
+    discoverWorkspaceManifest(filePath, extraDirs, pkgRoots);
+
     auto fe = iyal::runFrontendPipeline(
-        text, filePath, iyal::buildDefaultSearchDirs(), &modCache, true);
+        text, filePath, iyal::buildDefaultSearchDirs({}, extraDirs), &modCache, true, pkgRoots);
     if (!fe.hasErrors && fe.sema) {
         state.symbols = fe.sema->allDeclaredSymbols();
+        state.sema = std::shared_ptr<iyal::SemanticAnalyzer>(std::move(fe.sema));
     }
 
     std::vector<DiagItem> diags;
@@ -397,25 +490,74 @@ int main(int argc, char** argv) {
             std::ostringstream oss;
             oss << "{\"jsonrpc\":\"2.0\",\"id\":" << idJson << ",\"result\":[";
             bool first = true;
-            for (const auto& kw : keywordDocs()) {
-                if (!first) oss << ",";
-                first = false;
-                oss << "{\"label\":\"" << jsonEscape(kw.first) << "\",\"kind\":14}";
-            }
+            bool handledDot = false;
             if (const JsonVal* params = msg.get("params")) {
-                if (const JsonVal* td = params->get("textDocument")) {
+                const JsonVal* td = params->get("textDocument");
+                const JsonVal* pos = params->get("position");
+                if (td) {
                     auto it = docs.find(td->getStr("uri"));
-                    if (it != docs.end()) {
-                        for (const auto& sym : it->second.symbols) {
+                    if (it != docs.end() && pos) {
+                        std::string prefix = dotPrefixBeforeCursor(
+                            it->second.text, pos->getInt("line"), pos->getInt("character"));
+                        if (!prefix.empty()) {
+                            auto symIt = it->second.symbols.find(prefix);
+                            iyal::TypePtr baseTy;
+                            if (symIt != it->second.symbols.end() && symIt->second.type) {
+                                baseTy = symIt->second.type;
+                            } else if (it->second.sema) {
+                                baseTy = it->second.sema->lookupType(prefix);
+                                if (!baseTy) baseTy = it->second.sema->lookupValueType(prefix);
+                            }
+                            if (baseTy && baseTy->kind == iyal::TypeKind::POINTER) {
+                                baseTy = baseTy->elementType;
+                            }
+                            if (baseTy) {
+                                handledDot = true;
+                                auto emitItem = [&](const std::string& label, int kind, const std::string& detail) {
+                                    if (!first) oss << ",";
+                                    first = false;
+                                    oss << "{\"label\":\"" << jsonEscape(label) << "\",\"kind\":" << kind;
+                                    if (!detail.empty()) oss << ",\"detail\":\"" << jsonEscape(detail) << "\"";
+                                    oss << "}";
+                                };
+                                if (baseTy->kind == iyal::TypeKind::MODULE && it->second.sema) {
+                                    for (const auto& kv : it->second.sema->getModuleMembers(baseTy.get())) {
+                                        int kind = kv.second.isType ? 7
+                                                 : (kv.second.type && kv.second.type->kind == iyal::TypeKind::FUNCTION ? 3 : 21);
+                                        emitItem(kv.first, kind, kv.second.type ? kv.second.type->toString() : "");
+                                    }
+                                } else {
+                                    for (const auto& f : baseTy->fields) {
+                                        emitItem(f.name, 5, f.type ? f.type->toString() : "");
+                                    }
+                                    for (const auto& m : baseTy->methods) {
+                                        emitItem(m.first, 2, m.second.funcType ? m.second.funcType->toString() : "");
+                                    }
+                                    for (const auto& ev : baseTy->enumVariants) {
+                                        emitItem(ev.first, 20, baseTy->name);
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    if (!handledDot) {
+                        for (const auto& kw : keywordDocs()) {
                             if (!first) oss << ",";
                             first = false;
-                            int kind = sym.second.isType ? 7 : 6;
-                            std::string detail = sym.second.type ? sym.second.type->toString() : "";
-                            oss << "{\"label\":\"" << jsonEscape(sym.first) << "\",\"kind\":" << kind;
-                            if (!detail.empty()) {
-                                oss << ",\"detail\":\"" << jsonEscape(detail) << "\"";
+                            oss << "{\"label\":\"" << jsonEscape(kw.first) << "\",\"kind\":14}";
+                        }
+                        if (it != docs.end()) {
+                            for (const auto& sym : it->second.symbols) {
+                                if (!first) oss << ",";
+                                first = false;
+                                int kind = sym.second.isType ? 7 : 6;
+                                std::string detail = sym.second.type ? sym.second.type->toString() : "";
+                                oss << "{\"label\":\"" << jsonEscape(sym.first) << "\",\"kind\":" << kind;
+                                if (!detail.empty()) {
+                                    oss << ",\"detail\":\"" << jsonEscape(detail) << "\"";
+                                }
+                                oss << "}";
                             }
-                            oss << "}";
                         }
                     }
                 }

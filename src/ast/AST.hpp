@@ -259,6 +259,18 @@ struct VarDeclStmt : Stmt {
     std::unique_ptr<Expr> initializer;
 };
 
+struct DestructureBinding {
+    SourceLocation loc;
+    std::string fieldName;
+    std::string localName;
+    bool isMutable = false;
+};
+
+struct DestructureDeclStmt : Stmt {
+    std::vector<DestructureBinding> bindings;
+    std::unique_ptr<Expr> initializer;
+};
+
 struct AssignStmt : Stmt {
     TokenKind op = TokenKind::EQ; // EQ, PLUS_EQ, MINUS_EQ, STAR_EQ, SLASH_EQ, PERCENT_EQ
     std::unique_ptr<Expr> target;
@@ -323,6 +335,7 @@ struct MatchArm {
     std::unique_ptr<Expr> pattern;
     std::string bindingName; // optional for tagged union: nilai Enum.Variant(val) { ... }
     std::unique_ptr<BlockStmt> body;
+    std::unique_ptr<Expr> guard; // optional @(cond) guard
 };
 
 struct MatchStmt : Stmt {
@@ -370,6 +383,10 @@ struct FuncDecl : Decl {
     std::vector<Param> params;
     std::unique_ptr<TypeNode> returnType; // nullptr means inmai (void)
     std::unique_ptr<BlockStmt> body;
+    bool isInline = false;
+    bool isNoInline = false;
+    bool isExportC = false;
+    bool isConst = false; // maradha seyal compile-time function
 };
 
 struct ConstructorDecl {
@@ -392,6 +409,8 @@ struct StructDecl : Decl {
     std::vector<std::string> typeParams;
     std::unordered_map<std::string, std::vector<std::string>> typeParamBounds;
     std::vector<FieldDecl> fields;
+    bool isPacked = false;
+    uint32_t alignment = 0;
 };
 
 struct EnumVariantDecl {
@@ -417,12 +436,19 @@ struct ClassDecl : Decl {
     std::unique_ptr<BlockStmt> destructor;
     SourceLocation destructorLoc;
     std::vector<std::unique_ptr<FuncDecl>> methods;
+    bool isPacked = false;
+    uint32_t alignment = 0;
 };
 
 struct InterfaceDecl : Decl {
     std::string name;
     std::vector<std::string> typeParams;
     std::unordered_map<std::string, std::vector<std::string>> typeParamBounds;
+    std::vector<std::unique_ptr<FuncDecl>> methods;
+};
+
+struct ExtBlockDecl : Decl {
+    std::string targetName;
     std::vector<std::unique_ptr<FuncDecl>> methods;
 };
 

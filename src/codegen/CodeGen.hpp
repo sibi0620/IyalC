@@ -34,11 +34,18 @@ public:
     ~CodeGen();
 
     bool generate(const Program& program, bool emitDebugInfo = false, const std::string& sourceFile = "",
-                  bool testMode = false);
+                  bool testMode = false, const std::string& onlyModulePath = "");
 
     // Phase 5: Optimization pipeline
+    void setSanitizers(bool asan, bool ubsan) {
+        sanitizeAsan_ = asan;
+        sanitizeUbsan_ = ubsan;
+    }
+    void setEmitMain(bool emit) { emitMain_ = emit; }
     void optimize(OptLevel level, bool enableIyalPasses = true);
 
+    std::string generateCHeader(const Program& program) const;
+    bool emitCHeaderFile(const Program& program, const std::string& path, std::string& errOut) const;
     std::string emitIRString() const;
     bool emitIRFile(const std::string& path, std::string& errOut) const;
     bool emitObjectFile(const std::string& path, std::string& errOut) const;
@@ -103,6 +110,9 @@ private:
     TypePtr currentReturnType_;
     size_t lambdaCounter_ = 0;
     bool testMode_ = false;
+    bool emitMain_ = true;
+    bool sanitizeAsan_ = false;
+    bool sanitizeUbsan_ = false;
     llvm::GlobalVariable* testFailGlobal_ = nullptr;
     std::vector<std::pair<std::string, llvm::Function*>> testFuncs_;
 
@@ -155,7 +165,8 @@ private:
     llvm::Type* toLLVMType(const TypePtr& type);
     llvm::Type* typeNodeToLLVM(const TypeNode* node);
     void registerTypeDecl(const Stmt* stmt);
-    void declareFunction(const FuncDecl* fn, const std::string& mangledName, const TypePtr& ownerClass = nullptr);
+    void declareFunction(const FuncDecl* fn, const std::string& mangledName,
+                         const TypePtr& ownerClass = nullptr, bool linkOnceOdr = false);
     void declareExtern(const ExternDecl* ext);
 
     void genTopLevel(const Stmt* stmt);
@@ -167,6 +178,7 @@ private:
     void genBlock(const BlockStmt* block, bool createScope = true);
     void genStmt(const Stmt* stmt);
     void genVarDecl(const VarDeclStmt* decl);
+    void genDestructureDecl(const DestructureDeclStmt* decl);
     void genAssign(const AssignStmt* stmt);
     void genIf(const IfStmt* stmt);
     void genWhile(const WhileStmt* stmt);

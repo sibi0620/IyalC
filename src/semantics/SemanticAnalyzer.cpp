@@ -194,8 +194,51 @@ void SemanticAnalyzer::warn(const SourceLocation& loc, const std::string& msg, c
     warnings_.push_back(SemanticError{loc, msg, hint});
 }
 
-bool SemanticAnalyzer::evalConstInt(const Expr* e, int64_t& out) const {
-    if (!e) return false;
+bool SemanticAnalyzer::evalConstBool(const Expr* be, const std::unordered_map<std::string, int64_t>& env,
+                                     bool& bOut, int& steps, int depth) const {
+    if (!be || --steps <= 0 || depth > 64) return false;
+    if (auto* bl = dynamic_cast<const BoolLitExpr*>(be)) {
+        bOut = bl->value;
+        return true;
+    }
+    if (auto* un = dynamic_cast<const UnaryExpr*>(be)) {
+        if (un->op == TokenKind::BANG && evalConstBool(un->operand.get(), env, bOut, steps, depth)) {
+            bOut = !bOut;
+            return true;
+        }
+        return false;
+    }
+    if (auto* bin = dynamic_cast<const BinaryExpr*>(be)) {
+        if (bin->op == TokenKind::AMP_AMP || bin->op == TokenKind::PIPE_PIPE) {
+            bool lb = false, rb = false;
+            if (!evalConstBool(bin->lhs.get(), env, lb, steps, depth) ||
+                !evalConstBool(bin->rhs.get(), env, rb, steps, depth)) {
+                return false;
+            }
+            bOut = (bin->op == TokenKind::AMP_AMP) ? (lb && rb) : (lb || rb);
+            return true;
+        }
+        int64_t l = 0, r = 0;
+        if (!evalConstExpr(bin->lhs.get(), env, l, steps, depth) ||
+            !evalConstExpr(bin->rhs.get(), env, r, steps, depth)) {
+            return false;
+        }
+        switch (bin->op) {
+            case TokenKind::EQ_EQ:   bOut = (l == r); return true;
+            case TokenKind::BANG_EQ: bOut = (l != r); return true;
+            case TokenKind::LT:      bOut = (l < r);  return true;
+            case TokenKind::LT_EQ:   bOut = (l <= r); return true;
+            case TokenKind::GT:      bOut = (l > r);  return true;
+            case TokenKind::GT_EQ:   bOut = (l >= r); return true;
+            default: return false;
+        }
+    }
+    return false;
+}
+
+bool SemanticAnalyzer::evalConstExpr(const Expr* e, const std::unordered_map<std::string, int64_t>& env,
+                                     int64_t& out, int& steps, int depth) const {
+    if (!e || --steps <= 0 || depth > 64) return false;
     if (auto* il = dynamic_cast<const IntLitExpr*>(e)) {
         out = static_cast<int64_t>(il->value);
         return true;
@@ -204,7 +247,34 @@ bool SemanticAnalyzer::evalConstInt(const Expr* e, int64_t& out) const {
         out = static_cast<int64_t>(static_cast<unsigned char>(cl->value));
         return true;
     }
+    if (auto* ce = dynamic_cast<const CastExpr*>(e)) {
+        int64_t inner = 0;
+        if (!evalConstExpr(ce->expr.get(), env, inner, steps, depth)) return false;
+        TypePtr dstTy = lookupTypeNode(ce->targetType.get());
+        if (dstTy && (dstTy->isInteger() || dstTy->kind == TypeKind::EZHUTHU || dstTy->kind == TypeKind::BOOLIUM)) {
+            unsigned bits = dstTy->bitWidth();
+            if (bits == 1) {
+                out = (inner != 0) ? 1 : 0;
+            } else if (bits < 64) {
+                uint64_t mask = (uint64_t{1} << bits) - 1;
+                uint64_t masked = static_cast<uint64_t>(inner) & mask;
+                if (!dstTy->isUnsigned() && dstTy->kind != TypeKind::EZHUTHU && (masked & (uint64_t{1} << (bits - 1)))) {
+                    out = static_cast<int64_t>(masked | ~mask);
+                } else {
+                    out = static_cast<int64_t>(masked);
+                }
+            } else {
+                out = inner;
+            }
+            return true;
+        }
+        return false;
+    }
     if (auto* id = dynamic_cast<const IdentExpr*>(e)) {
+        if (auto itEnv = env.find(id->name); itEnv != env.end()) {
+            out = itEnv->second;
+            return true;
+        }
         std::string resolved = resolveSymbolAlias(id->name);
         auto it = constIntValues_.find(resolved);
         if (it != constIntValues_.end()) {
@@ -215,14 +285,17 @@ bool SemanticAnalyzer::evalConstInt(const Expr* e, int64_t& out) const {
     }
     if (auto* un = dynamic_cast<const UnaryExpr*>(e)) {
         int64_t v = 0;
-        if (!evalConstInt(un->operand.get(), v)) return false;
+        if (!evalConstExpr(un->operand.get(), env, v, steps, depth)) return false;
         if (un->op == TokenKind::MINUS) { out = -v; return true; }
         if (un->op == TokenKind::TILDE) { out = ~v; return true; }
         return false;
     }
     if (auto* bin = dynamic_cast<const BinaryExpr*>(e)) {
         int64_t l = 0, r = 0;
-        if (!evalConstInt(bin->lhs.get(), l) || !evalConstInt(bin->rhs.get(), r)) return false;
+        if (!evalConstExpr(bin->lhs.get(), env, l, steps, depth) ||
+            !evalConstExpr(bin->rhs.get(), env, r, steps, depth)) {
+            return false;
+        }
         switch (bin->op) {
             case TokenKind::PLUS:    out = l + r; return true;
             case TokenKind::MINUS:   out = l - r; return true;
@@ -238,45 +311,109 @@ bool SemanticAnalyzer::evalConstInt(const Expr* e, int64_t& out) const {
         }
     }
     if (auto* tern = dynamic_cast<const TernaryExpr*>(e)) {
-        auto evalConstBool = [&](const Expr* be, bool& bOut, auto& self) -> bool {
-            if (!be) return false;
-            if (auto* bl = dynamic_cast<const BoolLitExpr*>(be)) {
-                bOut = bl->value;
-                return true;
-            }
-            if (auto* un = dynamic_cast<const UnaryExpr*>(be)) {
-                if (un->op == TokenKind::BANG && self(un->operand.get(), bOut, self)) {
-                    bOut = !bOut;
-                    return true;
-                }
-                return false;
-            }
-            if (auto* bin = dynamic_cast<const BinaryExpr*>(be)) {
-                if (bin->op == TokenKind::AMP_AMP || bin->op == TokenKind::PIPE_PIPE) {
-                    bool lb = false, rb = false;
-                    if (!self(bin->lhs.get(), lb, self) || !self(bin->rhs.get(), rb, self)) return false;
-                    bOut = (bin->op == TokenKind::AMP_AMP) ? (lb && rb) : (lb || rb);
-                    return true;
-                }
-                int64_t l = 0, r = 0;
-                if (!evalConstInt(bin->lhs.get(), l) || !evalConstInt(bin->rhs.get(), r)) return false;
-                switch (bin->op) {
-                    case TokenKind::EQ_EQ:   bOut = (l == r); return true;
-                    case TokenKind::BANG_EQ: bOut = (l != r); return true;
-                    case TokenKind::LT:      bOut = (l < r);  return true;
-                    case TokenKind::LT_EQ:   bOut = (l <= r); return true;
-                    case TokenKind::GT:      bOut = (l > r);  return true;
-                    case TokenKind::GT_EQ:   bOut = (l >= r); return true;
-                    default: return false;
-                }
-            }
-            return false;
-        };
         bool condVal = false;
-        if (!evalConstBool(tern->cond.get(), condVal, evalConstBool)) return false;
-        return evalConstInt(condVal ? tern->thenExpr.get() : tern->elseExpr.get(), out);
+        if (!evalConstBool(tern->cond.get(), env, condVal, steps, depth)) return false;
+        return evalConstExpr(condVal ? tern->thenExpr.get() : tern->elseExpr.get(), env, out, steps, depth);
+    }
+    if (auto* call = dynamic_cast<const CallExpr*>(e)) {
+        auto* id = dynamic_cast<const IdentExpr*>(call->callee.get());
+        if (!id) return false;
+        std::string fnName = resolveSymbolAlias(id->name);
+        auto fnIt = constFuncs_.find(fnName);
+        if (fnIt == constFuncs_.end()) return false;
+        const FuncDecl* fn = fnIt->second;
+        if (call->args.size() != fn->params.size() || !fn->body) return false;
+
+        std::unordered_map<std::string, int64_t> fnEnv;
+        for (size_t i = 0; i < fn->params.size(); ++i) {
+            int64_t av = 0;
+            if (!evalConstExpr(call->args[i].get(), env, av, steps, depth)) return false;
+            fnEnv[fn->params[i].name] = av;
+        }
+
+        enum class Flow { None, Return, Break, Continue };
+        auto execBlock = [&](const BlockStmt* blk, auto& selfBlock, Flow& flow) -> bool {
+            if (!blk) return true;
+            for (const auto& s : blk->statements) {
+                if (--steps <= 0) return false;
+                if (auto* vd = dynamic_cast<const VarDeclStmt*>(s.get())) {
+                    int64_t val = 0;
+                    if (!evalConstExpr(vd->initializer.get(), fnEnv, val, steps, depth + 1)) return false;
+                    fnEnv[vd->name] = val;
+                } else if (auto* as = dynamic_cast<const AssignStmt*>(s.get())) {
+                    auto* lid = dynamic_cast<const IdentExpr*>(as->target.get());
+                    if (!lid || !fnEnv.count(lid->name)) return false;
+                    int64_t val = 0;
+                    if (!evalConstExpr(as->value.get(), fnEnv, val, steps, depth + 1)) return false;
+                    switch (as->op) {
+                        case TokenKind::EQ:       fnEnv[lid->name] = val; break;
+                        case TokenKind::PLUS_EQ:  fnEnv[lid->name] += val; break;
+                        case TokenKind::MINUS_EQ: fnEnv[lid->name] -= val; break;
+                        case TokenKind::STAR_EQ:  fnEnv[lid->name] *= val; break;
+                        case TokenKind::SLASH_EQ: if (val == 0) return false; fnEnv[lid->name] /= val; break;
+                        case TokenKind::PERCENT_EQ: if (val == 0) return false; fnEnv[lid->name] %= val; break;
+                        default: return false;
+                    }
+                } else if (auto* rs = dynamic_cast<const ReturnStmt*>(s.get())) {
+                    if (!rs->value || !evalConstExpr(rs->value.get(), fnEnv, out, steps, depth + 1)) return false;
+                    flow = Flow::Return;
+                    return true;
+                } else if (dynamic_cast<const BreakStmt*>(s.get())) {
+                    flow = Flow::Break;
+                    return true;
+                } else if (dynamic_cast<const ContinueStmt*>(s.get())) {
+                    flow = Flow::Continue;
+                    return true;
+                } else if (auto* ifs = dynamic_cast<const IfStmt*>(s.get())) {
+                    bool taken = false;
+                    bool cond = false;
+                    if (!evalConstBool(ifs->ifBranch.condition.get(), fnEnv, cond, steps, depth + 1)) return false;
+                    if (cond) {
+                        taken = true;
+                        if (!selfBlock(ifs->ifBranch.body.get(), selfBlock, flow)) return false;
+                    } else {
+                        for (const auto& eb : ifs->elseIfBranches) {
+                            if (!evalConstBool(eb.condition.get(), fnEnv, cond, steps, depth + 1)) return false;
+                            if (cond) {
+                                taken = true;
+                                if (!selfBlock(eb.body.get(), selfBlock, flow)) return false;
+                                break;
+                            }
+                        }
+                        if (!taken && ifs->elseBranch) {
+                            if (!selfBlock(ifs->elseBranch.get(), selfBlock, flow)) return false;
+                        }
+                    }
+                    if (flow != Flow::None) return true;
+                } else if (auto* ws = dynamic_cast<const WhileStmt*>(s.get())) {
+                    while (true) {
+                        bool cond = false;
+                        if (!evalConstBool(ws->condition.get(), fnEnv, cond, steps, depth + 1)) return false;
+                        if (!cond) break;
+                        Flow loopFlow = Flow::None;
+                        if (!selfBlock(ws->body.get(), selfBlock, loopFlow)) return false;
+                        if (loopFlow == Flow::Return) { flow = Flow::Return; return true; }
+                        if (loopFlow == Flow::Break) break;
+                    }
+                } else if (auto* nb = dynamic_cast<const BlockStmt*>(s.get())) {
+                    if (!selfBlock(nb, selfBlock, flow)) return false;
+                    if (flow != Flow::None) return true;
+                } else {
+                    return false;
+                }
+            }
+            return true;
+        };
+
+        Flow flow = Flow::None;
+        return execBlock(fn->body.get(), execBlock, flow) && flow == Flow::Return;
     }
     return false;
+}
+
+bool SemanticAnalyzer::evalConstInt(const Expr* e, int64_t& out) const {
+    int steps = 10000;
+    return evalConstExpr(e, {}, out, steps, 0);
 }
 
 TypePtr SemanticAnalyzer::getExprType(const Expr* e) const {
@@ -287,6 +424,11 @@ TypePtr SemanticAnalyzer::getExprType(const Expr* e) const {
 TypePtr SemanticAnalyzer::getVarType(const VarDeclStmt* v) const {
     auto it = varTypes_.find(v);
     return it != varTypes_.end() ? it->second : types::error();
+}
+
+TypePtr SemanticAnalyzer::getDestructureInitType(const DestructureDeclStmt* d) const {
+    auto it = destructureTypes_.find(d);
+    return it != destructureTypes_.end() ? it->second : types::error();
 }
 
 TypePtr SemanticAnalyzer::lookupType(const std::string& name) const {
@@ -385,6 +527,18 @@ std::string SemanticAnalyzer::getResolvedSymbolName(const Expr* e) const {
 std::string SemanticAnalyzer::resolveSymbolAlias(const std::string& name) const {
     auto it = symbolAliasTargets_.find(name);
     return it != symbolAliasTargets_.end() ? it->second : name;
+}
+
+std::vector<std::pair<std::string, Symbol>> SemanticAnalyzer::getModuleMembers(const Type* modTy) const {
+    std::vector<std::pair<std::string, Symbol>> out;
+    if (!modTy) return out;
+    auto it = moduleMembers_.find(modTy);
+    if (it == moduleMembers_.end()) return out;
+    out.reserve(it->second.size());
+    for (const auto& kv : it->second) {
+        out.push_back({kv.first, kv.second.sym});
+    }
+    return out;
 }
 
 TypePtr SemanticAnalyzer::getTryReturnType(const Expr* e) const {
@@ -684,6 +838,7 @@ void SemanticAnalyzer::analyze(const Program& program, const ModuleGraph* module
     warnings_.clear();
     exprTypes_.clear();
     varTypes_.clear();
+    destructureTypes_.clear();
     typeNodeTypes_.clear();
     constIntValues_.clear();
     resolvedGenericNames_.clear();
@@ -698,8 +853,10 @@ void SemanticAnalyzer::analyze(const Program& program, const ModuleGraph* module
     genericEnums_.clear();
     genericClasses_.clear();
     genericFuncs_.clear();
+    constFuncs_.clear();
     instantiatedTypes_.clear();
     instantiatedDecls_.clear();
+    mirProgram_ = MIRProgram{};
     pushScope(); // Global scope
 
     // Pass 1: Pre-declare types (structs, enums, classes, aliases)
@@ -720,6 +877,15 @@ void SemanticAnalyzer::analyze(const Program& program, const ModuleGraph* module
     for (const auto& decl : program.declarations) {
         checkTopLevelDecl(decl.get());
     }
+    // Pass 3: Lower to typed MIR CFG & analyze return paths
+    if (errors_.empty()) {
+        mirProgram_ = MIRBuilder::build(program, *this);
+        for (const auto& mf : mirProgram_.functions) {
+            if (mf.hasMissingReturnPath) {
+                warn(mf.loc, "Not all control paths return a value in '" + mf.name + "'");
+            }
+        }
+    }
 }
 
 void SemanticAnalyzer::predeclareTypeDecl(const Stmt* stmt) {
@@ -731,6 +897,11 @@ void SemanticAnalyzer::predeclareTypeDecl(const Stmt* stmt) {
         auto t = std::make_shared<Type>();
         t->kind = TypeKind::STRUCT;
         t->name = st->name;
+        t->isPacked = st->isPacked;
+        t->alignment = st->alignment;
+        if (st->alignment != 0 && (st->alignment & (st->alignment - 1)) != 0) {
+            error(st->loc, "'@align(" + std::to_string(st->alignment) + ")' requires a power of two");
+        }
         if (!declareSymbol({st->name, t, false, true, true, st->loc, false, false, st->isPublic})) {
             error(st->loc, "Duplicate type declaration '" + st->name + "'");
         }
@@ -760,6 +931,11 @@ void SemanticAnalyzer::predeclareTypeDecl(const Stmt* stmt) {
         auto t = std::make_shared<Type>();
         t->kind = TypeKind::CLASS;
         t->name = cls->name;
+        t->isPacked = cls->isPacked;
+        t->alignment = cls->alignment;
+        if (cls->alignment != 0 && (cls->alignment & (cls->alignment - 1)) != 0) {
+            error(cls->loc, "'@align(" + std::to_string(cls->alignment) + ")' requires a power of two");
+        }
         if (!declareSymbol({cls->name, t, false, true, true, cls->loc, false, false, cls->isPublic})) {
             error(cls->loc, "Duplicate class declaration '" + cls->name + "'");
         }
@@ -852,6 +1028,9 @@ void SemanticAnalyzer::predeclareTopLevel(const Stmt* stmt) {
             t->methods[m->name] = MethodInfo{m->name, ft, true};
         }
     } else if (auto* fn = dynamic_cast<const FuncDecl*>(stmt)) {
+        if (fn->isConst && fn->typeParams.empty()) {
+            constFuncs_[fn->name] = fn;
+        }
         if (!fn->typeParams.empty()) {
             genericFuncs_[fn->name] = fn;
             return;
@@ -883,6 +1062,23 @@ void SemanticAnalyzer::predeclareTopLevel(const Stmt* stmt) {
         }
     } else if (auto* vd = dynamic_cast<const VarDeclStmt*>(stmt)) {
         checkVarDecl(vd);
+    } else if (auto* extb = dynamic_cast<const ExtBlockDecl*>(stmt)) {
+        TypePtr targetTy = lookupType(extb->targetName);
+        if (!targetTy || (targetTy->kind != TypeKind::STRUCT && targetTy->kind != TypeKind::CLASS)) {
+            error(extb->loc, "'virivu " + extb->targetName + "' requires an existing 'kattamaippu' or 'vaguppu'");
+            return;
+        }
+        for (const auto& m : extb->methods) {
+            auto ft = std::make_shared<Type>();
+            ft->kind = TypeKind::FUNCTION;
+            for (const auto& p : m->params) {
+                ft->paramTypes.push_back(resolveTypeNode(p.type.get()));
+                ft->paramNames.push_back(p.name);
+                ft->defaultArgs.push_back(p.defaultValue.get());
+            }
+            ft->returnType = resolveTypeNode(m->returnType.get());
+            targetTy->methods[m->name] = MethodInfo{m->name, ft, m->isPublic};
+        }
     }
 }
 
@@ -893,6 +1089,15 @@ void SemanticAnalyzer::checkTopLevelDecl(const Stmt* stmt) {
     } else if (auto* cls = dynamic_cast<const ClassDecl*>(stmt)) {
         if (!cls->typeParams.empty()) return;
         checkClassDecl(cls);
+    } else if (auto* extb = dynamic_cast<const ExtBlockDecl*>(stmt)) {
+        TypePtr targetTy = lookupType(extb->targetName);
+        if (!targetTy || (targetTy->kind != TypeKind::STRUCT && targetTy->kind != TypeKind::CLASS)) return;
+        TypePtr prevClass = currentClass_;
+        currentClass_ = targetTy;
+        for (const auto& m : extb->methods) {
+            checkFuncDecl(m.get(), targetTy);
+        }
+        currentClass_ = prevClass;
     } else if (auto* td = dynamic_cast<const TestDecl*>(stmt)) {
         TypePtr prevRet = currentReturnType_;
         currentReturnType_ = types::inmai();
@@ -1046,6 +1251,8 @@ void SemanticAnalyzer::checkStmt(const Stmt* stmt) {
         checkBlock(b, true);
     } else if (auto* vd = dynamic_cast<const VarDeclStmt*>(stmt)) {
         checkVarDecl(vd);
+    } else if (auto* dd = dynamic_cast<const DestructureDeclStmt*>(stmt)) {
+        checkDestructureDecl(dd);
     } else if (auto* as = dynamic_cast<const AssignStmt*>(stmt)) {
         checkAssign(as);
     } else if (auto* es = dynamic_cast<const ExprStmt*>(stmt)) {
@@ -1170,6 +1377,32 @@ void SemanticAnalyzer::checkVarDecl(const VarDeclStmt* decl) {
     bool isLocal = scopes_.size() > 1;
     if (!declareSymbol({decl->name, varTy, decl->isMutable, decl->isConst, false, decl->loc, isLocal, false, decl->isPublic})) {
         error(decl->loc, "Redeclaration of '" + decl->name + "' in the same scope");
+    }
+}
+
+void SemanticAnalyzer::checkDestructureDecl(const DestructureDeclStmt* decl) {
+    TypePtr initTy = checkExpr(decl->initializer.get());
+    destructureTypes_[decl] = initTy;
+    if (!initTy || (initTy->kind != TypeKind::STRUCT && initTy->kind != TypeKind::CLASS)) {
+        if (initTy && initTy->kind != TypeKind::ERROR_TYPE) {
+            error(decl->loc, "Destructuring requires a 'kattamaippu' or 'vaguppu', got '" +
+                                 initTy->toString() + "'");
+        }
+        return;
+    }
+    for (const auto& b : decl->bindings) {
+        auto fIt = initTy->fieldIndex.find(b.fieldName);
+        if (fIt == initTy->fieldIndex.end()) {
+            error(b.loc, "Type '" + initTy->name + "' has no field '" + b.fieldName + "'");
+            continue;
+        }
+        const FieldInfo& fi = initTy->fields[fIt->second];
+        if (!fi.isPublic && (!currentClass_ || currentClass_->name != initTy->name)) {
+            error(b.loc, "Field '" + b.fieldName + "' of '" + initTy->name + "' is 'thani' (private)");
+        }
+        if (!declareSymbol({b.localName, fi.type, b.isMutable, false, false, b.loc, true, false, true})) {
+            error(b.loc, "Redeclaration of '" + b.localName + "' in the same scope");
+        }
     }
 }
 
@@ -1315,11 +1548,18 @@ void SemanticAnalyzer::checkForeach(const ForeachStmt* stmt) {
 void SemanticAnalyzer::checkBlockWithExtraVar(const BlockStmt* block,
                                               const std::string& varName,
                                               const TypePtr& varTy,
-                                              const SourceLocation& loc) {
+                                              const SourceLocation& loc,
+                                              const Expr* guardExpr) {
     if (!block) return;
     pushScope();
     if (!varName.empty()) {
         declareSymbol({varName, varTy, false, false, false, loc});
+    }
+    if (guardExpr) {
+        TypePtr gTy = checkExpr(guardExpr);
+        if (gTy->kind != TypeKind::BOOLIUM && gTy->kind != TypeKind::ERROR_TYPE) {
+            error(guardExpr->loc, "Match guard must be 'boolium', got '" + gTy->toString() + "'");
+        }
     }
     for (const auto& s : block->statements) {
         checkStmt(s.get());
@@ -1353,7 +1593,7 @@ void SemanticAnalyzer::checkMatch(const MatchStmt* stmt) {
                                 bindName = id->name;
                             }
                         }
-                        checkBlockWithExtraVar(arm.body.get(), bindName, payloadTy, arm.loc);
+                        checkBlockWithExtraVar(arm.body.get(), bindName, payloadTy, arm.loc, arm.guard.get());
                         continue;
                     }
                 }
@@ -1364,6 +1604,12 @@ void SemanticAnalyzer::checkMatch(const MatchStmt* stmt) {
             error(arm.loc,
                   "Match pattern type '" + patTy->toString() + "' does not match '" +
                       scrTy->toString() + "'");
+        }
+        if (arm.guard) {
+            TypePtr gTy = checkExpr(arm.guard.get());
+            if (gTy->kind != TypeKind::BOOLIUM && gTy->kind != TypeKind::ERROR_TYPE) {
+                error(arm.guard->loc, "Match guard must be 'boolium', got '" + gTy->toString() + "'");
+            }
         }
         checkBlock(arm.body.get(), true);
     }
@@ -1479,6 +1725,61 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
     } else if (auto* bin = dynamic_cast<const BinaryExpr*>(expr)) {
         TypePtr l = checkExpr(bin->lhs.get());
         TypePtr r = checkExpr(bin->rhs.get());
+        // Check user-defined operator overloading on kattamaippu / vaguppu
+        if (l->kind == TypeKind::STRUCT || l->kind == TypeKind::CLASS) {
+            const char* opName = nullptr;
+            switch (bin->op) {
+                case TokenKind::PLUS:    opName = "__add"; break;
+                case TokenKind::MINUS:   opName = "__sub"; break;
+                case TokenKind::STAR:    opName = "__mul"; break;
+                case TokenKind::SLASH:   opName = "__div"; break;
+                case TokenKind::PERCENT: opName = "__mod"; break;
+                case TokenKind::EQ_EQ:   opName = "__eq"; break;
+                case TokenKind::BANG_EQ: opName = "__ne"; break;
+                default: break;
+            }
+            if (opName && l->methods.count(opName)) {
+                const TypePtr& mFnTy = l->methods.at(opName).funcType;
+                if (mFnTy && mFnTy->paramTypes.size() == 1 && isAssignable(mFnTy->paramTypes[0], r)) {
+                    resolvedSymbolNames_[expr] = l->name + "__" + opName;
+                    result = mFnTy->returnType;
+                    exprTypes_[expr] = result;
+                    return result;
+                }
+            }
+        }
+        if (bin->op == TokenKind::QUESTION_QUESTION) {
+            if (l->kind == TypeKind::POINTER || l->kind == TypeKind::NULL_TYPE) {
+                if (l->kind == TypeKind::NULL_TYPE) {
+                    result = r;
+                } else if (isAssignable(l, r) || isAssignable(r, l)) {
+                    result = l;
+                } else {
+                    error(bin->loc, "Incompatible types in null-coalesce '?\?': '" + l->toString() + "' and '" + r->toString() + "'");
+                }
+            } else if (l->kind == TypeKind::ENUM && l->isTaggedUnion()) {
+                std::string okName = l->enumPayloads.count("Ok") ? "Ok"
+                                   : l->enumPayloads.count("Ulladhu") ? "Ulladhu"
+                                   : "";
+                if (okName.empty()) {
+                    error(bin->loc, "Null-coalesce '?\?' on tagged enum requires an 'Ok' or 'Ulladhu' payload variant");
+                } else {
+                    TypePtr okTy = l->enumPayloads.at(okName);
+                    bool litOk = (okTy->isInteger() && dynamic_cast<const IntLitExpr*>(bin->rhs.get())) ||
+                                 (okTy->isFloat() && dynamic_cast<const FloatLitExpr*>(bin->rhs.get()));
+                    if (litOk) {
+                        exprTypes_[bin->rhs.get()] = okTy;
+                    } else if (!isAssignable(okTy, r)) {
+                        error(bin->loc, "Null-coalesce '?\?' fallback expected '" + okTy->toString() + "', got '" + r->toString() + "'");
+                    }
+                    result = okTy;
+                }
+            } else if (l->kind != TypeKind::ERROR_TYPE) {
+                error(bin->loc, "Null-coalesce '?\?' requires a pointer or 'Mudivu'/'Thervu' tagged union, got '" + l->toString() + "'");
+            }
+            exprTypes_[expr] = result;
+            return result;
+        }
         switch (bin->op) {
             case TokenKind::PLUS:
                 if (l->kind == TypeKind::SORGAL && r->kind == TypeKind::SORGAL) {
@@ -1592,7 +1893,8 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
                     error(mem->loc, "Field '" + mem->member + "' of '" + baseTy->name + "' is 'thani' (private)");
                 }
                 result = f.type;
-            } else if (baseTy->kind == TypeKind::CLASS && baseTy->methods.count(mem->member)) {
+            } else if ((baseTy->kind == TypeKind::CLASS || baseTy->kind == TypeKind::STRUCT) &&
+                       baseTy->methods.count(mem->member)) {
                 const auto& m = baseTy->methods.at(mem->member);
                 if (!m.isPublic && (!currentClass_ || currentClass_->name != baseTy->name)) {
                     error(mem->loc, "Method '" + mem->member + "' of '" + baseTy->name + "' is 'thani' (private)");
@@ -1614,6 +1916,12 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
                 result = types::ualavu();
             } else {
                 error(mem->loc, "'" + baseTy->toString() + "' has no member '" + mem->member + "' (available: 'alavu')");
+            }
+        } else if (baseTy->isSimdVec()) {
+            if (mem->member == "x" || mem->member == "y" || mem->member == "z" || mem->member == "w") {
+                result = baseTy->simdElementType();
+            } else {
+                error(mem->loc, "'" + baseTy->toString() + "' has no lane '" + mem->member + "' (use x, y, z, w)");
             }
         } else if (baseTy->kind == TypeKind::MODULE) {
             auto modIt = moduleMembers_.find(baseTy.get());
@@ -1703,6 +2011,8 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
         if (arrTy->kind == TypeKind::ARRAY || arrTy->kind == TypeKind::POINTER ||
             arrTy->kind == TypeKind::SLICE) {
             result = arrTy->elementType;
+        } else if (arrTy->isSimdVec()) {
+            result = arrTy->simdElementType();
         } else if (arrTy->kind == TypeKind::SORGAL) {
             result = types::ezhuthu();
         } else if (arrTy->kind != TypeKind::ERROR_TYPE) {
@@ -1868,6 +2178,62 @@ TypePtr SemanticAnalyzer::checkExpr(const Expr* expr) {
             result = (mc->name == "atomic_store") ? types::inmai()
                    : (mc->name == "atomic_cas")   ? types::boolium()
                                                   : types::en();
+        } else if (mc->name == "v4f32" || mc->name == "v4f64" || mc->name == "v4i32") {
+            TypePtr vecTy = (mc->name == "v4f32") ? types::v4f32()
+                          : (mc->name == "v4f64") ? types::v4f64()
+                                                  : types::v4i32();
+            TypePtr elemTy = vecTy->simdElementType();
+            if (mc->args.size() != 1 && mc->args.size() != 4) {
+                error(mc->loc, "'" + mc->name + "!' expects 1 splat value or 4 lane values");
+            } else {
+                for (const auto& a : mc->args) {
+                    TypePtr at = checkExpr(a.get());
+                    bool litOk = (elemTy->isInteger() && dynamic_cast<const IntLitExpr*>(a.get())) ||
+                                 (elemTy->isFloat() && (dynamic_cast<const FloatLitExpr*>(a.get()) ||
+                                                        dynamic_cast<const IntLitExpr*>(a.get())));
+                    if (litOk) {
+                        exprTypes_[a.get()] = elemTy;
+                    } else if (!at->isNumeric() && at->kind != TypeKind::ERROR_TYPE) {
+                        error(a->loc, "'" + mc->name + "!' lane must be numeric, got '" + at->toString() + "'");
+                    }
+                }
+            }
+            result = vecTy;
+        } else if (mc->name == "simd_dot4") {
+            if (mc->args.size() != 2) {
+                error(mc->loc, "'simd_dot4!' expects 2 SIMD vector arguments");
+            } else {
+                TypePtr a = checkExpr(mc->args[0].get());
+                TypePtr b = checkExpr(mc->args[1].get());
+                if (!a->isSimdVec() || !a->equals(*b)) {
+                    error(mc->loc, "'simd_dot4!' requires matching SIMD vector types");
+                } else {
+                    result = a->simdElementType();
+                }
+            }
+        } else if (mc->name == "simd_hadd") {
+            if (mc->args.size() != 1) {
+                error(mc->loc, "'simd_hadd!' expects 1 SIMD vector argument");
+            } else {
+                TypePtr a = checkExpr(mc->args[0].get());
+                if (!a->isSimdVec()) {
+                    error(mc->loc, "'simd_hadd!' requires a SIMD vector type");
+                } else {
+                    result = a->simdElementType();
+                }
+            }
+        } else if (mc->name == "asm") {
+            if (mc->args.empty() || mc->args.size() > 2) {
+                error(mc->loc, "'asm!' expects 1 or 2 string literal arguments (template [, constraints])");
+            } else {
+                for (const auto& a : mc->args) {
+                    checkExpr(a.get());
+                    if (!dynamic_cast<const StringLitExpr*>(a.get())) {
+                        error(a->loc, "'asm!' template/constraints must be string literals");
+                    }
+                }
+            }
+            result = types::en();
         } else {
             error(mc->loc, "Unknown macro '" + mc->name + "!'");
         }

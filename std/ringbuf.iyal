@@ -1,0 +1,63 @@
+// Iyal Standard Library: Generic Ring Buffer (std/ringbuf.iyal)
+// Fixed-capacity circular FIFO queue for game loops, audio, and packet framing.
+
+seku ninaivu { malloc, free }
+
+vagai RingBuf<T> vaguppu {
+    thani:
+        data : *T;
+        head : en;
+        tail : en;
+        count : en;
+        cap : en;
+
+    pothu:
+        uruvakku(capacity : en = 16) {
+            @(capacity <= 0) enil {
+                suya.cap = 16;
+            } illayanil {
+                suya.cap = capacity;
+            }
+            suya.head = 0;
+            suya.tail = 0;
+            suya.count = 0;
+            edu bytes : ualavu = (suya.cap aaga ualavu) * alavu_of(T);
+            suya.data = malloc(bytes) aaga *T;
+        }
+
+        seyal push(val : T) : boolium {
+            @(suya.count >= suya.cap) enil {
+                thiruppu illai;
+            }
+            suya.data[suya.tail] = val;
+            suya.tail = (suya.tail + 1) % suya.cap;
+            suya.count += 1;
+            thiruppu aam;
+        }
+
+        seyal pop(out_val : *T) : boolium {
+            @(suya.count <= 0) enil {
+                thiruppu illai;
+            }
+            *out_val = suya.data[suya.head];
+            suya.head = (suya.head + 1) % suya.cap;
+            suya.count -= 1;
+            thiruppu aam;
+        }
+
+        seyal neelam() : en { thiruppu suya.count; }
+        seyal kalii() : boolium { thiruppu suya.count == 0; }
+        seyal muzhudhu() : boolium { thiruppu suya.count >= suya.cap; }
+
+        seyal azhikkavum() : inmai {
+            @(suya.data != verumai) enil {
+                free(suya.data aaga *ezhuthu);
+                suya.data = verumai;
+            }
+            suya.count = 0;
+        }
+
+        azhi() {
+            suya.azhikkavum();
+        }
+}

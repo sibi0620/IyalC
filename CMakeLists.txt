@@ -52,6 +52,7 @@ add_test(NAME Phase2_LexerParser COMMAND test_phase2)
 
 # Phase 3: Semantic Analysis
 add_library(iyal_semantics STATIC
+    src/semantics/MIRBuilder.cpp
     src/semantics/SemanticAnalyzer.cpp
     src/semantics/ModuleLoader.cpp
 )
@@ -211,6 +212,16 @@ if(IYAL_ENABLE_LLVM)
     add_test(
         NAME V10_ImportSystemAndArchitecture
         COMMAND test_v10_imports_arch
+        WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
+    )
+
+    add_executable(test_v11_next_gen tests/test_v11_next_gen.cpp)
+    target_link_libraries(test_v11_next_gen PRIVATE iyal_compiler)
+    target_compile_definitions(test_v11_next_gen PRIVATE IYAL_BUILD_BIN_DIR="$<TARGET_FILE_DIR:iyalc>")
+    add_dependencies(test_v11_next_gen iyalc iyal-lsp)
+    add_test(
+        NAME V11_NextGenFeatures
+        COMMAND test_v11_next_gen
         WORKING_DIRECTORY ${CMAKE_CURRENT_SOURCE_DIR}
     )
 

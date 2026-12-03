@@ -29,6 +29,9 @@ bool isPrimitiveTypeToken(TokenKind k) {
         case TokenKind::KW_UALAVU:
         case TokenKind::KW_BOOLIUM:
         case TokenKind::KW_INMAI:
+        case TokenKind::KW_V4F32:
+        case TokenKind::KW_V4F64:
+        case TokenKind::KW_V4I32:
             return true;
         default:
             return false;
@@ -117,12 +120,14 @@ void Parser::synchronizeTopLevel() {
             case TokenKind::KW_THANI:
             case TokenKind::KW_SEYAL:
             case TokenKind::KW_VAGAI:
+            case TokenKind::KW_VIRIVU:
             case TokenKind::KW_MARADHA:
             case TokenKind::KW_SOTHANAI:
             case TokenKind::KW_VELIYIL:
             case TokenKind::KW_SER:
             case TokenKind::KW_SEKU:
             case TokenKind::DOLLAR:
+            case TokenKind::AT:
                 return;
             default:
                 advance();
@@ -144,6 +149,33 @@ std::unique_ptr<Program> Parser::parseProgram() {
 }
 
 std::unique_ptr<Stmt> Parser::parseTopLevelDecl() {
+    bool isPacked = false;
+    bool isInline = false;
+    bool isNoInline = false;
+    bool isExportC = false;
+    uint32_t alignment = 0;
+
+    while (check(TokenKind::AT) && peek(1).kind == TokenKind::IDENT) {
+        advance(); // '@'
+        const Token& attr = advance();
+        if (attr.lexeme == "packed") {
+            isPacked = true;
+        } else if (attr.lexeme == "inline") {
+            isInline = true;
+        } else if (attr.lexeme == "noinline") {
+            isNoInline = true;
+        } else if (attr.lexeme == "export_c") {
+            isExportC = true;
+        } else if (attr.lexeme == "align") {
+            expect(TokenKind::LPAREN, "Expected '(' after '@align'");
+            const Token& valTok = expect(TokenKind::INT_LIT, "Expected alignment integer in '@align(N)'");
+            alignment = static_cast<uint32_t>(valTok.intVal);
+            expect(TokenKind::RPAREN, "Expected ')' after '@align' value");
+        } else {
+            reportError(attr.loc, "Unknown compiler attribute '@" + attr.lexeme + "'");
+        }
+    }
+
     bool isPublic = true;
     bool hasVisMod = false;
     bool isPothuMod = false;
@@ -168,17 +200,40 @@ std::unique_ptr<Stmt> Parser::parseTopLevelDecl() {
         return ext;
     }
     if (check(TokenKind::KW_SEYAL)) {
-        return parseFuncDecl(isPublic);
+        auto fn = parseFuncDecl(isPublic);
+        fn->isInline = isInline;
+        fn->isNoInline = isNoInline;
+        fn->isExportC = isExportC;
+        return fn;
     }
     if (check(TokenKind::KW_VAGAI)) {
         auto td = parseTypeDecl();
         if (auto* d = dynamic_cast<Decl*>(td.get())) d->isPublic = isPublic;
+        if (auto* st = dynamic_cast<StructDecl*>(td.get())) {
+            st->isPacked = isPacked;
+            st->alignment = alignment;
+        } else if (auto* cls = dynamic_cast<ClassDecl*>(td.get())) {
+            cls->isPacked = isPacked;
+            cls->alignment = alignment;
+        }
         return td;
+    }
+    if (check(TokenKind::KW_MARADHA) && peek(1).kind == TokenKind::KW_SEYAL) {
+        advance(); // consume 'maradha'
+        auto fn = parseFuncDecl(isPublic);
+        fn->isInline = isInline;
+        fn->isNoInline = isNoInline;
+        fn->isExportC = isExportC;
+        fn->isConst = true;
+        return fn;
     }
     if (check(TokenKind::KW_MARADHA)) {
         auto vd = parseVarDecl(true);
         vd->isPublic = isPublic;
         return vd;
+    }
+    if (check(TokenKind::KW_VIRIVU)) {
+        return parseExtBlockDecl(isPublic);
     }
     if (!hasVisMod && match(TokenKind::KW_SOTHANAI)) {
         SourceLocation loc = previous().loc;
@@ -591,6 +646,39 @@ std::unique_ptr<ClassDecl> Parser::parseClassDecl(const std::string& name, const
     return cls;
 }
 
+std::unique_ptr<ExtBlockDecl> Parser::parseExtBlockDecl(bool isPublic) {
+    SourceLocation loc = peek().loc;
+    expect(TokenKind::KW_VIRIVU, "Expected 'virivu'");
+    const Token& targetTok = expect(TokenKind::IDENT, "Expected target struct/class name after 'virivu'");
+    expect(TokenKind::LBRACE, "Expected '{' after 'virivu' type name");
+    auto ext = std::make_unique<ExtBlockDecl>();
+    ext->loc = loc;
+    ext->targetName = targetTok.lexeme;
+    ext->isPublic = isPublic;
+    bool curPublic = true;
+    while (!check(TokenKind::RBRACE) && !isAtEnd()) {
+        if (match(TokenKind::KW_POTHU)) {
+            if (match(TokenKind::COLON)) {
+                curPublic = true;
+                continue;
+            }
+            ext->methods.push_back(parseFuncDecl(true));
+            continue;
+        }
+        if (match(TokenKind::KW_THANI)) {
+            if (match(TokenKind::COLON)) {
+                curPublic = false;
+                continue;
+            }
+            ext->methods.push_back(parseFuncDecl(false));
+            continue;
+        }
+        ext->methods.push_back(parseFuncDecl(curPublic));
+    }
+    expect(TokenKind::RBRACE, "Expected '}' at end of 'virivu' block");
+    return ext;
+}
+
 std::unique_ptr<TypeNode> Parser::parseType() {
     SourceLocation loc = peek().loc;
     if (match(TokenKind::STAR)) {
@@ -668,6 +756,9 @@ std::unique_ptr<BlockStmt> Parser::parseBlock() {
 }
 
 std::unique_ptr<Stmt> Parser::parseStmt() {
+    if (check(TokenKind::KW_EDU) && peek(1).kind == TokenKind::LBRACE) {
+        return parseDestructureDecl();
+    }
     if (check(TokenKind::KW_EDU)) return parseVarDecl(false);
     if (check(TokenKind::KW_MARADHA)) return parseVarDecl(true);
     if (check(TokenKind::KW_VAGAI)) return parseTypeDecl();
@@ -691,6 +782,33 @@ std::unique_ptr<Stmt> Parser::parseStmt() {
     }
     if (check(TokenKind::LBRACE)) return parseBlock();
     return parseAssignOrExprStmt();
+}
+
+std::unique_ptr<DestructureDeclStmt> Parser::parseDestructureDecl() {
+    SourceLocation loc = peek().loc;
+    expect(TokenKind::KW_EDU, "Expected 'edu'");
+    expect(TokenKind::LBRACE, "Expected '{' in destructuring binding");
+    auto stmt = std::make_unique<DestructureDeclStmt>();
+    stmt->loc = loc;
+    while (!check(TokenKind::RBRACE) && !isAtEnd()) {
+        bool isMut = match(TokenKind::KW_MAARI);
+        const Token& fieldTok = expect(TokenKind::IDENT, "Expected field name in destructuring '{ ... }'");
+        std::string localName = fieldTok.lexeme;
+        if (match(TokenKind::COLON)) {
+            const Token& aliasTok = expect(TokenKind::IDENT, "Expected local variable name after ':'");
+            localName = aliasTok.lexeme;
+        }
+        stmt->bindings.push_back(DestructureBinding{fieldTok.loc, fieldTok.lexeme, std::move(localName), isMut});
+        if (!match(TokenKind::COMMA)) break;
+    }
+    expect(TokenKind::RBRACE, "Expected '}' at end of destructuring pattern");
+    if (!match(TokenKind::COLON_EQ) && !match(TokenKind::EQ)) {
+        reportError(peek().loc, "Expected ':=' or '=' after destructuring pattern");
+        throw ParsePanic();
+    }
+    stmt->initializer = parseExpr();
+    expect(TokenKind::SEMICOLON, "Expected ';' after destructuring declaration");
+    return stmt;
 }
 
 std::unique_ptr<VarDeclStmt> Parser::parseVarDecl(bool isConst) {
@@ -877,8 +995,12 @@ std::unique_ptr<MatchStmt> Parser::parseMatchStmt() {
         if (match(TokenKind::KW_NILAI)) {
             SourceLocation armLoc = previous().loc;
             auto pattern = parseExpr();
+            std::unique_ptr<Expr> guard;
+            if (check(TokenKind::AT) || check(TokenKind::CARET)) {
+                guard = parseCondMarker();
+            }
             auto body = parseBlock();
-            stmt->arms.push_back(MatchArm{armLoc, std::move(pattern), "", std::move(body)});
+            stmt->arms.push_back(MatchArm{armLoc, std::move(pattern), "", std::move(body), std::move(guard)});
         } else if (match(TokenKind::KW_MATRAVAI)) {
             stmt->defaultArm = parseBlock();
         } else {
@@ -944,6 +1066,9 @@ static bool canStartExprToken(TokenKind k) {
         case TokenKind::KW_VERUMAI:
         case TokenKind::KW_SUYA:
         case TokenKind::KW_SORGAL:
+        case TokenKind::KW_V4F32:
+        case TokenKind::KW_V4F64:
+        case TokenKind::KW_V4I32:
         case TokenKind::IDENT:
         case TokenKind::KW_ALAVU_OF:
         case TokenKind::LPAREN:
@@ -996,7 +1121,7 @@ bool Parser::hasTernaryColonAhead() const {
 std::unique_ptr<Expr> Parser::parseExpr() { return parseTernary(); }
 
 std::unique_ptr<Expr> Parser::parseTernary() {
-    auto cond = parseCast();
+    auto cond = parseCoalesce();
     if (match(TokenKind::QUESTION)) {
         SourceLocation loc = previous().loc;
         auto thenExpr = parseExpr();
@@ -1005,6 +1130,16 @@ std::unique_ptr<Expr> Parser::parseTernary() {
         return std::make_unique<TernaryExpr>(loc, std::move(cond), std::move(thenExpr), std::move(elseExpr));
     }
     return cond;
+}
+
+std::unique_ptr<Expr> Parser::parseCoalesce() {
+    auto expr = parseCast();
+    while (match(TokenKind::QUESTION_QUESTION)) {
+        SourceLocation loc = previous().loc;
+        auto rhs = parseCast();
+        expr = std::make_unique<BinaryExpr>(loc, TokenKind::QUESTION_QUESTION, std::move(expr), std::move(rhs));
+    }
+    return expr;
 }
 
 std::unique_ptr<Expr> Parser::parseCast() {
@@ -1278,7 +1413,9 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
     if (match(TokenKind::KW_SUYA)) {
         return std::make_unique<ThisExpr>(tok.loc);
     }
-    if (check(TokenKind::KW_SORGAL) && peek(1).kind == TokenKind::BANG && peek(2).kind == TokenKind::LPAREN) {
+    if ((check(TokenKind::KW_SORGAL) || check(TokenKind::KW_V4F32) ||
+         check(TokenKind::KW_V4F64) || check(TokenKind::KW_V4I32)) &&
+        peek(1).kind == TokenKind::BANG && peek(2).kind == TokenKind::LPAREN) {
         std::string name = advance().lexeme;
         advance(); // '!'
         advance(); // '('

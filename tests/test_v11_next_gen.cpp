@@ -1,0 +1,682 @@
+#include "codegen/CodeGen.hpp"
+#include "diagnostics/DiagnosticEngine.hpp"
+#include "lexer/Lexer.hpp"
+#include "parser/Parser.hpp"
+#include "semantics/Frontend.hpp"
+#include "semantics/MIR.hpp"
+#include "semantics/ModuleLoader.hpp"
+#include "semantics/SemanticAnalyzer.hpp"
+
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <iostream>
+#include <sstream>
+#include <string>
+#include <vector>
+
+using namespace iyal;
+namespace fs = std::filesystem;
+
+#define IYAL_ASSERT(cond)                                                                                     \
+    do {                                                                                                      \
+        if (!(cond)) {                                                                                        \
+            std::cerr << "[FAIL] " << __func__ << ": Assertion failed: " << #cond << " at " << __FILE__      \
+                      << ":" << __LINE__ << "\n";                                                             \
+            return false;                                                                                     \
+        }                                                                                                     \
+    } while (0)
+
+#define IYAL_ASSERT_EQ(a, b)                                                                                  \
+    do {                                                                                                      \
+        if ((a) != (b)) {                                                                                     \
+            std::cerr << "[FAIL] " << __func__ << ": Assertion failed: " << #a << " == " << #b << " (" << (a) \
+                      << " != " << (b) << ") at " << __FILE__ << ":" << __LINE__ << "\n";                     \
+            return false;                                                                                     \
+        }                                                                                                     \
+    } while (0)
+
+struct CwdGuard {
+    fs::path prev;
+    CwdGuard() : prev(fs::current_path()) {}
+    ~CwdGuard() {
+        std::error_code ec;
+        fs::current_path(prev, ec);
+    }
+};
+
+static std::string findBuiltTool(const std::string& name) {
+    std::vector<fs::path> candidates;
+#ifdef IYAL_BUILD_BIN_DIR
+    fs::path buildDir(IYAL_BUILD_BIN_DIR);
+#ifdef _WIN32
+    candidates.push_back(buildDir / (name + ".exe"));
+#else
+    candidates.push_back(buildDir / name);
+#endif
+#endif
+    for (const auto& c : candidates) {
+        if (fs::exists(c)) return c.string();
+    }
+    return "";
+}
+
+static int runShellCmd(const std::string& cmd) {
+#ifdef _WIN32
+    std::string wrapped = "\"" + cmd + "\"";
+    int rc = std::system(wrapped.c_str());
+    return rc;
+#else
+    int rc = std::system(cmd.c_str());
+    if (rc == -1) return -1;
+    if (WIFEXITED(rc)) return WEXITSTATUS(rc);
+    return rc;
+#endif
+}
+
+static std::string runCaptureStdout(const std::string& cmd, int* exitCodeOut = nullptr) {
+    fs::path capFile = fs::temp_directory_path() / "iyal_v11_stdout.txt";
+    std::string full = cmd + " > \"" + capFile.string() + "\" 2>&1";
+    int rc = runShellCmd(full);
+    if (exitCodeOut) *exitCodeOut = rc;
+    std::ifstream ifs(capFile, std::ios::binary);
+    std::string out((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+    ifs.close();
+    std::error_code ec;
+    fs::remove(capFile, ec);
+    return out;
+}
+
+static void writeTextFile(const fs::path& p, const std::string& text) {
+    fs::create_directories(p.parent_path());
+    std::ofstream ofs(p, std::ios::binary);
+    ofs << text;
+}
+
+static int compileSrcAndJitRun(const std::string& src) {
+    FrontendResult fe = runFrontendPipeline(
+        src, "<input>", buildDefaultSearchDirs(fs::current_path()), nullptr, true);
+    if (fe.hasErrors) {
+        DiagnosticEngine diag(src);
+        populateDiagnosticsFromFrontend(diag, fe);
+        diag.printAll(std::cerr);
+        return -998;
+    }
+    CodeGen cg(*fe.sema, "v11_jit");
+    if (!cg.generate(*fe.program)) {
+        for (const auto& e : cg.errors()) std::cerr << "CG error: " << e << "\n";
+        return -997;
+    }
+    cg.optimize(OptLevel::O1, true);
+    std::string err;
+    int rc = cg.runJIT({"v11_test"}, err);
+    if (!err.empty()) {
+        std::cerr << "JIT error: " << err << "\n";
+        return -996;
+    }
+    return rc;
+}
+
+static bool test_attributes_sanitizers_and_lib_header() {
+    std::string iyalc = findBuiltTool("iyalc");
+    IYAL_ASSERT(!iyalc.empty());
+
+    // 1. @packed, @align(16), @inline, @noinline in JIT
+    int rc = compileSrcAndJitRun(R"(
+@packed
+vagai PackedHdr kattamaippu {
+    tag : en8;
+    val : en32;
+}
+
+vagai UnpackedHdr kattamaippu {
+    tag : en8;
+    val : en32;
+}
+
+@align(16)
+vagai SimdPad kattamaippu {
+    x : en32;
+}
+
+@inline
+seyal fast_inc(x : en) : en { thiruppu x + 1; }
+
+@noinline
+seyal slow_mul(a : en, b : en) : en { thiruppu a * b; }
+
+seyal thodakkam() : en {
+    edu ps : en = alavu_of(PackedHdr) aaga en;   // 5 bytes
+    edu us : en = alavu_of(UnpackedHdr) aaga en; // 8 bytes
+    edu as : en = alavu_of(SimdPad) aaga en;     // 16 bytes
+    edu res : en = fast_inc(slow_mul(3, 4));     // 13
+    // 5 + 8 + 16 + 13 = 42
+    thiruppu ps + us + as + res;
+}
+)");
+    IYAL_ASSERT_EQ(rc, 42);
+
+    // 2. --emit-llvm --sanitize=address emits ASan instrumentation on both OSes
+    fs::path tmpDir = fs::temp_directory_path() / "iyal_v11_lib";
+    std::error_code ec;
+    fs::remove_all(tmpDir, ec);
+    fs::create_directories(tmpDir, ec);
+
+    fs::path libSrc = tmpDir / "mymath.iyal";
+    writeTextFile(libSrc, R"(
+@packed
+vagai CPair kattamaippu {
+    a : en32;
+    b : en8;
+}
+
+@export_c
+seyal iyal_add_i32(x : en32, y : en32) : en32 {
+    thiruppu x + y;
+}
+
+@export_c
+seyal iyal_sum_pair(p : *CPair) : en32 {
+    thiruppu p.a + (p.b aaga en32);
+}
+
+seyal thodakkam() : en {
+    thiruppu iyal_add_i32(10 aaga en32, 20 aaga en32) aaga en;
+}
+)");
+
+    fs::path llPath = tmpDir / "asan_test.ll";
+    IYAL_ASSERT_EQ(runShellCmd("\"" + iyalc + "\" \"" + libSrc.string() +
+                               "\" --emit-llvm --sanitize=address -o \"" + llPath.string() + "\""),
+                   0);
+    {
+        std::ifstream ifs(llPath, std::ios::binary);
+        std::string ll((std::istreambuf_iterator<char>(ifs)), std::istreambuf_iterator<char>());
+        IYAL_ASSERT(ll.find("asan.module_ctor") != std::string::npos || ll.find("sanitize_address") != std::string::npos);
+    }
+
+    // 3. --sanitize=undefined native compile & run
+    fs::path ubsanExe = tmpDir /
+#ifdef _WIN32
+                        "ubsan_prog.exe";
+#else
+                        "ubsan_prog";
+#endif
+    IYAL_ASSERT_EQ(runShellCmd("\"" + iyalc + "\" \"" + libSrc.string() +
+                               "\" --sanitize=undefined -o \"" + ubsanExe.string() + "\""),
+                   0);
+    IYAL_ASSERT_EQ(runShellCmd("\"" + ubsanExe.string() + "\""), 30);
+
+    // 4. --lib + --emit-header linked into real C executable
+    fs::path staticLib = tmpDir / "libmymath.a";
+    fs::path headerPath = tmpDir / "mymath.h";
+    IYAL_ASSERT_EQ(runShellCmd("\"" + iyalc + "\" \"" + libSrc.string() +
+                               "\" --lib --emit-header \"" + headerPath.string() +
+                               "\" -o \"" + staticLib.string() + "\""),
+                   0);
+    IYAL_ASSERT(fs::exists(staticLib));
+    IYAL_ASSERT(fs::exists(headerPath));
+
+    fs::path cMain = tmpDir / "caller.c";
+    writeTextFile(cMain, R"(
+#include "mymath.h"
+int main(void) {
+    CPair p;
+    p.a = 20;
+    p.b = 7;
+    int32_t s = iyal_add_i32(15, 25); // 40
+    return (int)(s + iyal_sum_pair(&p)); // 67
+}
+)");
+    fs::path cExe = tmpDir /
+#ifdef _WIN32
+                    "c_caller.exe";
+#else
+                    "c_caller";
+#endif
+    std::string cLinkCmd = "clang \"" + cMain.string() + "\" \"" + staticLib.string() + "\" -o \"" + cExe.string() + "\""
+#ifdef _WIN32
+                           " -lws2_32";
+#else
+                           " -lpthread";
+#endif
+    IYAL_ASSERT_EQ(runShellCmd(cLinkCmd), 0);
+    IYAL_ASSERT_EQ(runShellCmd("\"" + cExe.string() + "\""), 67);
+
+    fs::remove_all(tmpDir, ec);
+    return true;
+}
+
+static bool test_virivu_ops_simd_guards_destructure_coalesce_asm() {
+    int rc = compileSrcAndJitRun(R"(
+vagai Vec2 kattamaippu {
+    x : thasam;
+    y : thasam;
+}
+
+virivu Vec2 {
+    seyal dot(other : Vec2) : thasam {
+        thiruppu suya.x * other.x + suya.y * other.y;
+    }
+
+    seyal __add(rhs : Vec2) : Vec2 {
+        thiruppu Vec2 { x: suya.x + rhs.x, y: suya.y + rhs.y };
+    }
+}
+
+vagai PacketOpt pattiyal {
+    Empty,
+    Val(en)
+}
+
+vagai MaybeRes pattiyal {
+    Ok(en),
+    Err(en)
+}
+
+seyal thodakkam() : en {
+    // 1. virivu method + __add operator overload
+    edu v1 := Vec2 { x: 2.0, y: 3.0 };
+    edu v2 := Vec2 { x: 4.0, y: 1.0 };
+    edu v3 := v1 + v2; // (6.0, 4.0)
+    edu dot_val : en = v3.dot(Vec2 { x: 1.0, y: 2.0 }) aaga en; // 6 + 8 = 14
+
+    // 2. Struct destructuring (`edu { x, y } := ...` and renamed mutable `edu { maari x: dx, y: dy }`)
+    edu { x, y } := v3; // 6, 4
+    edu { maari x: dx, y: dy } := v1;
+    dx += 1.0; // 3.0
+    edu destr_sum : en = (x + y + dx + dy) aaga en; // 6+4+3+3 = 16
+
+    // 3. Hardware SIMD vectors (v4f32, v4i32, simd_dot4!, simd_hadd!, .x/.y/.z/.w, [i])
+    edu sf1 : v4f32 = v4f32!(1.0, 2.0, 3.0, 4.0);
+    edu sf2 : v4f32 = v4f32!(2.0); // splat -> (2, 2, 2, 2)
+    edu sf3 : v4f32 = sf1 + sf2;   // (3, 4, 5, 6)
+    edu sdot : en = simd_dot4!(sf1, sf3) aaga en; // 1*3 + 2*4 + 3*5 + 4*6 = 3+8+15+24 = 50
+    edu vi1 : v4i32 = v4i32!(1, 2, 3, 4);
+    edu vh : en = (simd_hadd!(vi1) + vi1[2] + (sf3.w aaga en32)) aaga en; // 10 + 3 + 6 = 19
+
+    // 4. Null/Result coalescing `??`
+    edu ok_res := MaybeRes.Ok(12);
+    edu err_res := MaybeRes.Err(-1);
+    edu c1 : en = ok_res ?? 100;  // 12
+    edu c2 : en = err_res ?? 18;  // 18
+    edu maari base_val : en = 7;
+    edu p_null : *en = verumai aaga *en;
+    edu p_picked : *en = p_null ?? &base_val;
+    edu c3 : en = *p_picked;      // 7
+
+    // 5. Pattern matching guards `@(cond)`
+    edu box := PacketOpt.Val(15);
+    edu maari g_res : en = 0;
+    poruthu box {
+        nilai PacketOpt.Val(n) @(n > 20) {
+            g_res = 100;
+        }
+        nilai PacketOpt.Val(n) @(n == 15) {
+            g_res = n + 5; // 20
+        }
+        matravai {
+            g_res = 1;
+        }
+    }
+
+    // 6. Inline asm!
+    edu asm_rc : en = asm!("nop"); // 0
+
+    // 14 + 16 + 50 + 19 + 12 + 18 + 7 + 20 + 0 = 156
+    thiruppu dot_val + destr_sum + sdot + vh + c1 + c2 + c3 + g_res + asm_rc;
+}
+)");
+    IYAL_ASSERT_EQ(rc, 156);
+    return true;
+}
+
+static bool test_mir_comptime_and_incremental_separate_compile() {
+    std::string iyalc = findBuiltTool("iyalc");
+    IYAL_ASSERT(!iyalc.empty());
+
+    // 1. maradha seyal compile-time evaluation (fixed array bounds + const folding)
+    int rc = compileSrcAndJitRun(R"(
+maradha seyal ct_fact(n : en) : en {
+    @(n <= 1) enil { thiruppu 1; }
+    thiruppu n * ct_fact(n - 1);
+}
+
+maradha seyal ct_fib(n : en) : en {
+    edu maari a : en = 0;
+    edu maari b : en = 1;
+    edu maari i : en = 0;
+    @(i < n) varai {
+        edu tmp : en = a + b;
+        a = b;
+        b = tmp;
+        i += 1;
+    }
+    thiruppu a;
+}
+
+maradha FACT5 : en = ct_fact(5); // 120
+maradha ARR_N : en = ct_fib(5);  // 5
+
+seyal thodakkam() : en {
+    edu arr : [en; ct_fib(5)] = [1, 2, 3, 4, 5];
+    thiruppu FACT5 + arr[4]; // 125
+}
+)");
+    IYAL_ASSERT_EQ(rc, 125);
+
+    // 2. MIR CFG builder & missing-return check
+    {
+        std::string mirSrc = R"(
+seyal good_fn(c : boolium) : en {
+    @(c) enil { thiruppu 1; }
+    illayanil { thiruppu 2; }
+}
+seyal bad_fn(c : boolium) : en {
+    @(c) enil { thiruppu 1; }
+}
+seyal thodakkam() : en { thiruppu good_fn(aam); }
+)";
+        FrontendResult fe = runFrontendPipeline(mirSrc, "<mir_test>", buildDefaultSearchDirs(), nullptr, true);
+        IYAL_ASSERT(!fe.hasErrors);
+        const MIRProgram& mp = fe.sema->mirProgram();
+        bool sawGood = false, sawBad = false;
+        for (const auto& mf : mp.functions) {
+            if (mf.name == "good_fn") {
+                sawGood = true;
+                IYAL_ASSERT(!mf.hasMissingReturnPath);
+            } else if (mf.name == "bad_fn") {
+                sawBad = true;
+                IYAL_ASSERT(mf.hasMissingReturnPath);
+            }
+        }
+        IYAL_ASSERT(sawGood && sawBad);
+    }
+
+    // 3. CLI --emit-mir + --incremental per-module separate compilation cache reuse
+    fs::path tmpDir = fs::temp_directory_path() / "iyal_v11_inc";
+    std::error_code ec;
+    fs::remove_all(tmpDir, ec);
+    fs::create_directories(tmpDir, ec);
+
+    writeTextFile(tmpDir / "helper_mod.iyal", R"(
+seyal mul3(x : en) : en {
+    thiruppu x * 3;
+}
+)");
+    fs::path mainPath = tmpDir / "main.iyal";
+    writeTextFile(mainPath, R"(
+seku helper_mod { mul3 }
+seyal thodakkam() : en {
+    thiruppu mul3(14); // 42
+}
+)");
+
+    fs::path mirPath = tmpDir / "main.mir";
+    IYAL_ASSERT_EQ(runShellCmd("\"" + iyalc + "\" \"" + mainPath.string() + "\" --emit-mir -o \"" +
+                               mirPath.string() + "\""),
+                   0);
+    IYAL_ASSERT(fs::exists(mirPath));
+
+    CwdGuard cwdGuard;
+    fs::current_path(tmpDir);
+    fs::path outExe = tmpDir /
+#ifdef _WIN32
+                      "app_inc.exe";
+#else
+                      "app_inc";
+#endif
+    int incRc1 = 0;
+    std::string incOut1 = runCaptureStdout(
+        "\"" + iyalc + "\" \"" + mainPath.string() + "\" --incremental --timings -o \"" + outExe.string() + "\"",
+        &incRc1);
+    IYAL_ASSERT_EQ(incRc1, 0);
+    IYAL_ASSERT(incOut1.find("modules_compiled=2") != std::string::npos);
+    IYAL_ASSERT_EQ(runShellCmd("\"" + outExe.string() + "\""), 42);
+
+    // Edit only main.iyal -> helper_mod stays cached (modules_cached=1, modules_compiled=1)!
+    writeTextFile(mainPath, R"(
+seku helper_mod { mul3 }
+seyal thodakkam() : en {
+    thiruppu mul3(15); // 45
+}
+)");
+    int incRc2 = 0;
+    std::string incOut2 = runCaptureStdout(
+        "\"" + iyalc + "\" \"" + mainPath.string() + "\" --incremental --timings -o \"" + outExe.string() + "\"",
+        &incRc2);
+    IYAL_ASSERT_EQ(incRc2, 0);
+    IYAL_ASSERT(incOut2.find("modules_cached=1") != std::string::npos);
+    IYAL_ASSERT(incOut2.find("modules_compiled=1") != std::string::npos);
+    IYAL_ASSERT_EQ(runShellCmd("\"" + outExe.string() + "\""), 45);
+
+    fs::current_path(cwdGuard.prev);
+    fs::remove_all(tmpDir, ec);
+    return true;
+}
+
+static bool test_reactor_allocator_ringbuf_lsp_git_deps() {
+    // 1. Allocator contract, aligned arena, BytesView, RingBuf<en>, & multi-fd Reactor
+    int rc = compileSrcAndJitRun(R"(
+seku ninaivu { AdukkuNinaivu, NinaivuOthukki, BytesView, malloc, free }
+seku ringbuf { RingBuf }
+seku reactor { Reactor, REACTOR_READ }
+seku net { UdpThodarbu }
+seku nool { Nool }
+seku neram { neram_thookam_ms }
+
+seyal alloc_from_trait(a : NinaivuOthukki, n : ualavu) : *ezhuthu {
+    thiruppu a.othukku(n);
+}
+
+seyal thodakkam() : en {
+    edu maari score : en = 0;
+
+    // Allocator + aligned bump alloc + BytesView
+    edu arena := AdukkuNinaivu(256 aaga ualavu);
+    edu p1 : *ezhuthu = alloc_from_trait(arena, 3 aaga ualavu);
+    edu q1 : *ezhuthu = arena.othukku(3 aaga ualavu);
+    edu p2 : *ezhuthu = arena.othukku_aligned(8 aaga ualavu, 16 aaga ualavu);
+    @(p1 != verumai && q1 != verumai && p2 != verumai && (arena.payan_alavu() aaga en) >= 24) enil {
+        score += 20;
+    }
+    edu bv := BytesView { ptr: q1, alavu_len: 3 aaga ualavu };
+    score += bv.alavu_len aaga en; // +3 = 23
+
+    // RingBuf<en>
+    edu rb := RingBuf<en>(4);
+    rb.push(10);
+    rb.push(20);
+    edu maari out_v : en = 0;
+    @(rb.pop(&out_v) && out_v == 10 && rb.neelam() == 1) enil {
+        score += 17; // +17 = 40
+    }
+
+    // Non-blocking multi-fd Reactor + UDP loopback
+    edu srv := UdpThodarbu();
+    @(srv.kattupaduthu("127.0.0.1", 0 aaga uen16)) enil {
+        edu port : uen16 = srv.port() aaga uen16;
+        edu r := Reactor(4);
+        r.add_fd(srv.fd, REACTOR_READ);
+
+        edu sender := Nool(seyal() {
+            neram_thookam_ms(30);
+            edu cli := UdpThodarbu();
+            cli.anuppu_sorgal_to("127.0.0.1", port, "PING");
+            cli.moodu();
+        });
+        edu ready : en32 = r.wait(1500 aaga en32);
+        sender.inai();
+        @(ready > (0 aaga en32) && r.fd_at(0) == srv.fd && (r.events_at(0) & REACTOR_READ) != (0 aaga en32)) enil {
+            score += 30; // +30 = 70
+        }
+        r.remove_fd(srv.fd);
+        @(r.count() == 0) enil { score += 5; } // +5 = 75
+    }
+    srv.moodu();
+
+    thiruppu score;
+}
+)");
+    IYAL_ASSERT_EQ(rc, 75);
+
+    // 2. LSP dot-completion (`M.` module namespace + `v.` struct fields)
+    std::string lspBin = findBuiltTool("iyal-lsp");
+    IYAL_ASSERT(!lspBin.empty());
+    {
+        fs::path tmpDir = fs::temp_directory_path() / "iyal_v11_lsp";
+        std::error_code ec;
+        fs::remove_all(tmpDir, ec);
+        fs::create_directories(tmpDir, ec);
+
+        std::string docSrc =
+            "seku kanitham { sqrt_thasam } ithai K aga serku\n"
+            "vagai Pt kattamaippu { px : en; py : en; }\n"
+            "seyal thodakkam() : en {\n"
+            "    edu p := Pt { px: 1, py: 2 };\n"
+            "    edu x := K.\n"
+            "    edu y := p.\n"
+            "    thiruppu 0;\n"
+            "}\n";
+        // Notice above incomplete lines would fail parse; open valid doc & query right after "K." / "p." or use comment/parseable doc:
+        // Wait: test valid doc where line ends after "K."? Better: valid doc:
+        // line 0: seku kanitham { sqrt_thasam } ithai K aga serku
+        // line 1: vagai Pt kattamaippu { px : en; py : en; }
+        // line 2: seyal thodakkam() : en {
+        // line 3:     edu p := Pt { px: 1, py: 2 };
+        // line 4:     edu r : thasam = K.sqrt_thasam(9.0);
+        // line 5:     thiruppu p.px;
+        // line 6: }
+        // Request completion at line 4, char 31 (right after `K.sqrt` -> prefix is `K`), and line 5, char 16 (`p.px` -> prefix is `p`)!
+        std::string validSrc =
+            "seku kanitham { sqrt_thasam } ithai K aga serku\n"
+            "vagai Pt kattamaippu { px : en; py : en; }\n"
+            "seyal thodakkam() : en {\n"
+            "    edu p := Pt { px: 1, py: 2 };\n"
+            "    edu r : thasam = K.sqrt_thasam(9.0);\n"
+            "    thiruppu p.px;\n"
+            "}\n";
+        fs::path lspDoc = tmpDir / "app.iyal";
+        writeTextFile(lspDoc, validSrc);
+        std::string uri = "file:///" + lspDoc.generic_string();
+#ifndef _WIN32
+        uri = "file://" + lspDoc.generic_string();
+#endif
+        auto esc = [](const std::string& s) {
+            std::string o;
+            for (char c : s) {
+                if (c == '"') o += "\\\"";
+                else if (c == '\\') o += "\\\\";
+                else if (c == '\n') o += "\\n";
+                else o.push_back(c);
+            }
+            return o;
+        };
+        auto lspMsg = [](const std::string& body) {
+            return "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+        };
+        std::string stdinData;
+        stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}");
+        stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                            esc(uri) + "\",\"languageId\":\"iyal\",\"version\":1,\"text\":\"" + esc(validSrc) + "\"}}}");
+        stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                            esc(uri) + "\"},\"position\":{\"line\":4,\"character\":25}}}");
+        stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                            esc(uri) + "\"},\"position\":{\"line\":5,\"character\":16}}}");
+        stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"shutdown\"}");
+        stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+
+        fs::path inFile = tmpDir / "lsp_in.bin";
+        writeTextFile(inFile, stdinData);
+        int lspRc = 0;
+        std::string lspOut = runCaptureStdout("\"" + lspBin + "\" < \"" + inFile.string() + "\"", &lspRc);
+        IYAL_ASSERT_EQ(lspRc, 0);
+        IYAL_ASSERT(lspOut.find("\"label\":\"sqrt_thasam\"") != std::string::npos);
+        IYAL_ASSERT(lspOut.find("\"label\":\"px\"") != std::string::npos);
+        IYAL_ASSERT(lspOut.find("\"label\":\"py\"") != std::string::npos);
+
+        fs::remove_all(tmpDir, ec);
+    }
+
+    // 3. Git dependencies + iyal.lock via iyal.toml
+    std::string iyalc = findBuiltTool("iyalc");
+    IYAL_ASSERT(!iyalc.empty());
+    {
+        CwdGuard cwdGuard;
+        auto removeDirForce = [](const fs::path& dir) {
+            std::error_code e;
+            if (!fs::exists(dir, e)) return;
+            for (fs::recursive_directory_iterator it(dir, fs::directory_options::skip_permission_denied, e), end;
+                 it != end; ++it) {
+                fs::permissions(it->path(), fs::perms::owner_all, fs::perm_options::add, e);
+            }
+            fs::permissions(dir, fs::perms::owner_all, fs::perm_options::add, e);
+            fs::remove_all(dir, e);
+        };
+        fs::path gitRoot = fs::temp_directory_path() / "iyal_v11_git";
+        removeDirForce(gitRoot);
+
+        fs::path repoDir = gitRoot / "remote_pkg";
+        writeTextFile(repoDir / "src" / "gmath.iyal", R"(
+seyal git_double(x : en) : en {
+    thiruppu x * 2;
+}
+)");
+        IYAL_ASSERT_EQ(runShellCmd("git -C \"" + repoDir.string() + "\" init --quiet"), 0);
+        IYAL_ASSERT_EQ(runShellCmd("git -C \"" + repoDir.string() + "\" config user.email test@iyal.dev"), 0);
+        IYAL_ASSERT_EQ(runShellCmd("git -C \"" + repoDir.string() + "\" config user.name IyalTest"), 0);
+        IYAL_ASSERT_EQ(runShellCmd("git -C \"" + repoDir.string() + "\" add ."), 0);
+        IYAL_ASSERT_EQ(runShellCmd("git -C \"" + repoDir.string() + "\" commit --quiet -m \"v1\""), 0);
+
+        std::string repoUrl = "file://" + repoDir.generic_string();
+#ifdef _WIN32
+        repoUrl = "file:///" + repoDir.generic_string();
+#endif
+        fs::path appDir = gitRoot / "consumer";
+        writeTextFile(appDir / "iyal.toml",
+                      "[package]\nname = \"gitapp\"\nversion = \"0.1.0\"\nentry = \"src/main.iyal\"\nopt = \"O1\"\n\n"
+                      "[dependencies]\nremotepkg = { git = \"" + repoUrl + "\" }\n");
+        writeTextFile(appDir / "src" / "main.iyal", R"(
+seku remotepkg/gmath { git_double }
+seyal thodakkam() : en {
+    thiruppu git_double(21); // 42
+}
+)");
+
+        fs::current_path(appDir);
+        IYAL_ASSERT_EQ(runShellCmd("\"" + iyalc + "\" build"), 0);
+        IYAL_ASSERT(fs::exists(appDir / ".iyal-deps" / "remotepkg"));
+        IYAL_ASSERT(fs::exists(appDir / "iyal.lock"));
+        fs::path binOut = appDir / "build" /
+#ifdef _WIN32
+                          "gitapp.exe";
+#else
+                          "gitapp";
+#endif
+        IYAL_ASSERT_EQ(runShellCmd("\"" + binOut.string() + "\""), 42);
+
+        fs::current_path(cwdGuard.prev);
+        removeDirForce(gitRoot);
+    }
+
+    return true;
+}
+
+int main() {
+    std::vector<std::pair<std::string, bool (*)()>> tests = {
+        {"v11_attributes_sanitizers_and_lib_header", test_attributes_sanitizers_and_lib_header},
+        {"v11_virivu_ops_simd_guards_destructure_coalesce_asm", test_virivu_ops_simd_guards_destructure_coalesce_asm},
+        {"v11_mir_comptime_and_incremental_separate_compile", test_mir_comptime_and_incremental_separate_compile},
+        {"v11_reactor_allocator_ringbuf_lsp_git_deps", test_reactor_allocator_ringbuf_lsp_git_deps},
+    };
+
+    int passed = 0;
+    for (const auto& t : tests) {
+        if (t.second()) {
+            std::cout << "[PASS] " << t.first << "\n";
+            ++passed;
+        }
+    }
+    std::cout << "Summary: " << passed << " passed, " << (tests.size() - passed) << " failed.\n";
+    return passed == static_cast<int>(tests.size()) ? 0 : 1;
+}

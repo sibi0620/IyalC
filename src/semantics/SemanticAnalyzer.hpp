@@ -1,6 +1,7 @@
 #pragma once
 
 #include "ast/AST.hpp"
+#include "semantics/MIR.hpp"
 #include "semantics/ModuleLoader.hpp"
 #include "semantics/Type.hpp"
 #include <string>
@@ -38,6 +39,7 @@ public:
 
     TypePtr getExprType(const Expr* e) const;
     TypePtr getVarType(const VarDeclStmt* v) const;
+    TypePtr getDestructureInitType(const DestructureDeclStmt* d) const;
     TypePtr lookupType(const std::string& name) const;
     TypePtr lookupValueType(const std::string& name) const;
     TypePtr lookupTypeNode(const TypeNode* node) const;
@@ -54,6 +56,8 @@ public:
     const std::vector<CapturedVar>& getLambdaCaptures(const LambdaExpr* lam) const;
     const std::vector<const Expr*>& getResolvedCallArgs(const CallExpr* call) const;
     const std::unordered_map<std::string, Symbol>& allDeclaredSymbols() const { return allDeclaredSymbols_; }
+    std::vector<std::pair<std::string, Symbol>> getModuleMembers(const Type* modTy) const;
+    const MIRProgram& mirProgram() const { return mirProgram_; }
 
 private:
     struct LambdaCaptureCtx {
@@ -66,6 +70,7 @@ private:
 
     std::unordered_map<const Expr*, TypePtr> exprTypes_;
     std::unordered_map<const VarDeclStmt*, TypePtr> varTypes_;
+    std::unordered_map<const DestructureDeclStmt*, TypePtr> destructureTypes_;
     std::unordered_map<const TypeNode*, TypePtr> typeNodeTypes_;
     std::unordered_map<std::string, int64_t> constIntValues_;
     std::unordered_map<const Expr*, std::string> resolvedGenericNames_;
@@ -88,8 +93,10 @@ private:
     std::unordered_map<std::string, const EnumDecl*> genericEnums_;
     std::unordered_map<std::string, const ClassDecl*> genericClasses_;
     std::unordered_map<std::string, const FuncDecl*> genericFuncs_;
+    std::unordered_map<std::string, const FuncDecl*> constFuncs_;
     std::unordered_map<std::string, TypePtr> instantiatedTypes_;
     std::vector<std::unique_ptr<Stmt>> instantiatedDecls_;
+    MIRProgram mirProgram_;
 
     TypePtr currentReturnType_;
     TypePtr currentClass_;
@@ -114,6 +121,10 @@ private:
     void error(const SourceLocation& loc, const std::string& msg, const std::string& hint = "");
     void warn(const SourceLocation& loc, const std::string& msg, const std::string& hint = "");
     bool evalConstInt(const Expr* e, int64_t& out) const;
+    bool evalConstExpr(const Expr* e, const std::unordered_map<std::string, int64_t>& env,
+                       int64_t& out, int& steps, int depth) const;
+    bool evalConstBool(const Expr* e, const std::unordered_map<std::string, int64_t>& env,
+                       bool& out, int& steps, int depth) const;
 
     TypePtr resolveTypeNode(const TypeNode* node);
     void predeclareTopLevel(const Stmt* stmt);
@@ -127,9 +138,11 @@ private:
     void checkFuncDecl(const FuncDecl* fn, const TypePtr& ownerClass = nullptr);
     void checkClassDecl(const ClassDecl* cls);
     void checkBlock(const BlockStmt* block, bool createScope = true);
-    void checkBlockWithExtraVar(const BlockStmt* block, const std::string& varName, const TypePtr& varTy, const SourceLocation& loc);
+    void checkBlockWithExtraVar(const BlockStmt* block, const std::string& varName, const TypePtr& varTy,
+                                const SourceLocation& loc, const Expr* guardExpr = nullptr);
     void checkStmt(const Stmt* stmt);
     void checkVarDecl(const VarDeclStmt* decl);
+    void checkDestructureDecl(const DestructureDeclStmt* decl);
     void checkAssign(const AssignStmt* stmt);
     void checkIf(const IfStmt* stmt);
     void checkWhile(const WhileStmt* stmt);

@@ -41,8 +41,19 @@ seyal ninaivu_oppeedu(a : *ezhuthu, b : *ezhuthu, n : ualavu) : en {
     thiruppu 0;
 }
 
+// Zero-allocation read-only byte span view ("BytesView")
+vagai BytesView kattamaippu {
+    ptr : *ezhuthu;
+    alavu_len : ualavu;
+}
+
+// Custom allocator contract ("NinaivuOthukki")
+vagai NinaivuOthukki oppu {
+    seyal othukku(bytes : ualavu) : *ezhuthu;
+}
+
 // Stack-style LIFO / bump arena memory allocator
-vagai AdukkuNinaivu vaguppu {
+vagai AdukkuNinaivu vaguppu : NinaivuOthukki {
     thani:
         buf : *ezhuthu;
         offset : ualavu;
@@ -59,6 +70,19 @@ vagai AdukkuNinaivu vaguppu {
             @(suya.offset + bytes > suya.capacity) enil {
                 thiruppu verumai;
             }
+            edu ptr : *ezhuthu = &suya.buf[suya.offset];
+            suya.offset += bytes;
+            thiruppu ptr;
+        }
+
+        seyal othukku_aligned(bytes : ualavu, align : ualavu) : *ezhuthu {
+            edu a : ualavu = (align == 0) ? (1 aaga ualavu) : align;
+            edu rem : ualavu = suya.offset % a;
+            edu pad : ualavu = (rem == 0) ? (0 aaga ualavu) : (a - rem);
+            @(suya.offset + pad + bytes > suya.capacity) enil {
+                thiruppu verumai;
+            }
+            suya.offset += pad;
             edu ptr : *ezhuthu = &suya.buf[suya.offset];
             suya.offset += bytes;
             thiruppu ptr;

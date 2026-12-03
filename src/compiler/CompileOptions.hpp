@@ -20,15 +20,22 @@ enum class CliSubcommand {
 struct CompileOptions {
     std::string inputPath;
     std::string outputPath;
+    std::string emitHeaderPath;
     std::string cacheDir = ".iyal-cache";
     std::string targetTriple;
     bool emitLLVM = false;
+    bool emitMIR = false;
     bool emitObj = false;
+    bool emitLib = false;
+    bool emitShared = false;
     bool emitDebug = false;
     bool runJitMode = false;
     bool testMode = false;
     bool useCache = false;
+    bool incrementalModules = false;
     bool showTimings = false;
+    bool sanitizeAddress = false;
+    bool sanitizeUndefined = false;
     std::vector<std::string> runArgs;
     std::vector<std::string> extraSearchDirs;
     std::unordered_map<std::string, std::string> packageRoots;

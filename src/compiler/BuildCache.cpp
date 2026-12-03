@@ -60,6 +60,8 @@ std::string BuildCache::computeHash(const std::string& entryPath,
     h = fnv1aUpdate(h, &opt, sizeof(opt));
     h = fnv1aUpdate(h, &opts.emitDebug, sizeof(opts.emitDebug));
     h = fnv1aUpdate(h, &opts.testMode, sizeof(opts.testMode));
+    h = fnv1aUpdate(h, &opts.sanitizeAddress, sizeof(opts.sanitizeAddress));
+    h = fnv1aUpdate(h, &opts.sanitizeUndefined, sizeof(opts.sanitizeUndefined));
     fnv1aStr(h, opts.targetTriple);
     fnv1aStr(h, entryPath);
     fnv1aStr(h, entrySource);

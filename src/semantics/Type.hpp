@@ -40,6 +40,9 @@ enum class TypeKind {
     INTERFACE,  // oppu
     FUNCTION,   // seyal
     MODULE,     // imported module alias
+    V4F32,      // SIMD <4 x float32>
+    V4F64,      // SIMD <4 x float64>
+    V4I32,      // SIMD <4 x int32>
     NULL_TYPE,  // verumai
     ERROR_TYPE
 };
@@ -78,6 +81,8 @@ struct Type {
     // Struct / Class
     std::vector<FieldInfo> fields;
     std::unordered_map<std::string, size_t> fieldIndex;
+    bool isPacked = false;
+    uint32_t alignment = 0;
 
     // Enum / Tagged Union
     std::unordered_map<std::string, int64_t> enumVariants;
@@ -126,6 +131,12 @@ struct Type {
         return isInteger() || isFloat() || kind == TypeKind::EZHUTHU;
     }
 
+    bool isSimdVec() const {
+        return kind == TypeKind::V4F32 || kind == TypeKind::V4F64 || kind == TypeKind::V4I32;
+    }
+
+    TypePtr simdElementType() const;
+
     std::string toString() const {
         switch (kind) {
             case TypeKind::EN: return "en";
@@ -147,6 +158,9 @@ struct Type {
             case TypeKind::UALAVU: return "ualavu";
             case TypeKind::BOOLIUM: return "boolium";
             case TypeKind::INMAI: return "inmai";
+            case TypeKind::V4F32: return "v4f32";
+            case TypeKind::V4F64: return "v4f64";
+            case TypeKind::V4I32: return "v4i32";
             case TypeKind::MODULE: return "module(" + name + ")";
             case TypeKind::NULL_TYPE: return "verumai";
             case TypeKind::ERROR_TYPE: return "<error>";
@@ -229,6 +243,9 @@ inline TypePtr alavu() { static auto t = makePrim(TypeKind::ALAVU); return t; }
 inline TypePtr ualavu() { static auto t = makePrim(TypeKind::UALAVU); return t; }
 inline TypePtr boolium() { static auto t = makePrim(TypeKind::BOOLIUM); return t; }
 inline TypePtr inmai() { static auto t = makePrim(TypeKind::INMAI); return t; }
+inline TypePtr v4f32() { static auto t = makePrim(TypeKind::V4F32); return t; }
+inline TypePtr v4f64() { static auto t = makePrim(TypeKind::V4F64); return t; }
+inline TypePtr v4i32() { static auto t = makePrim(TypeKind::V4I32); return t; }
 inline TypePtr nullType() { static auto t = makePrim(TypeKind::NULL_TYPE); return t; }
 inline TypePtr error() { static auto t = makePrim(TypeKind::ERROR_TYPE); return t; }
 
@@ -273,9 +290,19 @@ inline TypePtr fromTokenKind(TokenKind kind) {
         case TokenKind::KW_UALAVU: return ualavu();
         case TokenKind::KW_BOOLIUM: return boolium();
         case TokenKind::KW_INMAI: return inmai();
+        case TokenKind::KW_V4F32: return v4f32();
+        case TokenKind::KW_V4F64: return v4f64();
+        case TokenKind::KW_V4I32: return v4i32();
         default: return nullptr;
     }
 }
 } // namespace types
+
+inline TypePtr Type::simdElementType() const {
+    if (kind == TypeKind::V4F32) return types::thasam32();
+    if (kind == TypeKind::V4F64) return types::thasam();
+    if (kind == TypeKind::V4I32) return types::en32();
+    return nullptr;
+}
 
 } // namespace iyal

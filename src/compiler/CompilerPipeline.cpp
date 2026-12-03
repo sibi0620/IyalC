@@ -103,21 +103,24 @@ int CompilerPipeline::compileOrRunFile(const CompileOptions& opts, ModuleCache* 
     auto t2 = Clock::now();
     timings.moduleResolveMs = elapsedMs(t1, t2);
 
-    // Stage 3: Incremental Build Cache Check
+    // Stage 3: Incremental Build Cache Check (single-unit cache)
     std::string buildHash;
     std::string cachedObjPath;
     bool cacheHit = false;
-    if (opts.useCache && !diag.hasErrors() && !opts.emitLLVM && !opts.runJitMode) {
+    if (opts.useCache && !opts.incrementalModules && !diag.hasErrors() && !opts.emitLLVM &&
+        !opts.emitMIR && !opts.runJitMode) {
         buildHash = BuildCache::computeHash(opts.inputPath, source, loader.loadedFiles(), opts);
         cacheHit = BuildCache::tryRestoreObject(opts.cacheDir, buildHash, cachedObjPath);
     }
 
-    std::string objToLink;
+    std::vector<std::string> linkObjPaths;
     std::string tmpObj;
     std::unique_ptr<CodeGen> cgPtr;
+    size_t cachedModCount = 0;
+    size_t compiledModCount = 0;
 
     if (!cacheHit) {
-        // Stage 4: Semantic Analysis
+        // Stage 4: Semantic Analysis & MIR Lowering
         auto ts0 = Clock::now();
         SemanticAnalyzer sema;
         if (!diag.hasErrors()) {
@@ -142,86 +145,193 @@ int CompilerPipeline::compileOrRunFile(const CompileOptions& opts, ModuleCache* 
             diag.printAll(std::cerr);
         }
 
-        // Stage 5: LLVM IR Code Generation & Optimization
-        auto tc0 = Clock::now();
-        cgPtr = std::make_unique<CodeGen>(sema, fs::path(opts.inputPath).stem().string(), opts.targetTriple);
-        if (cgPtr->hasErrors() || !cgPtr->generate(*program, opts.emitDebug, opts.inputPath, opts.testMode)) {
-            for (const auto& e : cgPtr->errors()) {
-                std::cerr << "CodeGen error: " << e << "\n";
-            }
-            return 1;
-        }
-        auto tc1 = Clock::now();
-        timings.codegenMs = elapsedMs(tc0, tc1);
-
-        cgPtr->optimize(opts.optLevel, true);
-        auto tc2 = Clock::now();
-        timings.optMs = elapsedMs(tc1, tc2);
-
-        // Stage 6a: In-Memory ORC JIT Execution
-        if (opts.runJitMode) {
-            std::vector<std::string> jitArgs{opts.inputPath};
-            jitArgs.insert(jitArgs.end(), opts.runArgs.begin(), opts.runArgs.end());
-            std::string jitErr;
-            int rc = cgPtr->runJIT(jitArgs, jitErr, opts.libs);
-            auto tEnd = Clock::now();
-            timings.emitLinkMs = elapsedMs(tc2, tEnd);
-            timings.totalMs = elapsedMs(totalStart, tEnd);
-            if (opts.showTimings) printTimings(timings, false);
-            if (!jitErr.empty()) {
-                std::cerr << "JIT error: " << jitErr << "\n";
-                return 1;
-            }
-            return rc;
-        }
-
-        // Stage 6b: Emit LLVM IR
-        if (opts.emitLLVM) {
+        if (opts.emitMIR) {
             std::string out = opts.outputPath.empty()
-                                  ? (fs::path(opts.inputPath).stem().string() + ".ll")
+                                  ? (fs::path(opts.inputPath).stem().string() + ".mir")
                                   : opts.outputPath;
             std::string err;
-            if (!cgPtr->emitIRFile(out, err)) {
-                std::cerr << "Error writing IR: " << err << "\n";
+            if (!sema.mirProgram().emitToFile(out, err)) {
+                std::cerr << "Error writing MIR: " << err << "\n";
                 return 1;
             }
             auto tEnd = Clock::now();
-            timings.emitLinkMs = elapsedMs(tc2, tEnd);
+            timings.emitLinkMs = elapsedMs(ts1, tEnd);
             timings.totalMs = elapsedMs(totalStart, tEnd);
             if (opts.showTimings) printTimings(timings, false);
             return 0;
         }
 
-        // Stage 6c: Emit Object File
-        if (opts.emitObj) {
-            std::string out = opts.outputPath.empty()
-                                  ? (fs::path(opts.inputPath).stem().string() + ".o")
-                                  : opts.outputPath;
+        // Stage 5b: Per-Module Incremental Separate Compilation
+        if (opts.incrementalModules && !opts.emitLLVM && !opts.emitObj && !opts.runJitMode) {
+            std::string modsCacheDir = (fs::path(opts.cacheDir) / "mods").string();
+            auto collectTransitiveDeps = [&](const std::string& unitPath, bool isEntry) {
+                std::unordered_set<std::string> deps;
+                if (isEntry) {
+                    for (const auto& u : loader.graph().loadOrder) deps.insert(u);
+                    return deps;
+                }
+                std::vector<std::string> stack;
+                if (const ModuleUnit* u = loader.graph().findUnit(unitPath)) {
+                    for (const auto& d : u->dependencies) stack.push_back(d);
+                }
+                while (!stack.empty()) {
+                    std::string cur = stack.back();
+                    stack.pop_back();
+                    if (!deps.insert(cur).second) continue;
+                    if (const ModuleUnit* cu = loader.graph().findUnit(cur)) {
+                        for (const auto& d : cu->dependencies) stack.push_back(d);
+                    }
+                }
+                return deps;
+            };
+
+            std::vector<std::string> units = loader.graph().loadOrder;
+            units.push_back(opts.inputPath);
+
+            auto tc0 = Clock::now();
+            for (size_t ui = 0; ui < units.size(); ++ui) {
+                bool isEntry = (ui + 1 == units.size());
+                const std::string& unitPath = units[ui];
+                std::string unitSrc = isEntry ? source : "";
+                if (!isEntry) {
+                    auto sit = loader.loadedSources().find(unitPath);
+                    if (sit != loader.loadedSources().end()) {
+                        unitSrc = sit->second;
+                    } else {
+                        bool rok = false;
+                        unitSrc = readTextFile(unitPath, rok);
+                    }
+                }
+                auto deps = collectTransitiveDeps(unitPath, isEntry);
+                std::string uHash = BuildCache::computeHash(unitPath, unitSrc, deps, opts);
+                std::string modObjPath;
+                if (BuildCache::tryRestoreObject(modsCacheDir, uHash, modObjPath)) {
+                    ++cachedModCount;
+                    linkObjPaths.push_back(modObjPath);
+                    continue;
+                }
+
+                auto unitCg = std::make_unique<CodeGen>(
+                    sema, fs::path(unitPath).stem().string(), opts.targetTriple);
+                unitCg->setSanitizers(opts.sanitizeAddress, opts.sanitizeUndefined);
+                unitCg->setEmitMain(!(opts.emitLib || opts.emitShared));
+                if (unitCg->hasErrors() ||
+                    !unitCg->generate(*program, opts.emitDebug, unitPath, isEntry && opts.testMode, unitPath)) {
+                    for (const auto& e : unitCg->errors()) {
+                        std::cerr << "CodeGen error (" << unitPath << "): " << e << "\n";
+                    }
+                    return 1;
+                }
+                unitCg->optimize(opts.optLevel, true);
+                if (!opts.emitHeaderPath.empty() && isEntry) {
+                    std::string hdrErr;
+                    if (!unitCg->emitCHeaderFile(*program, opts.emitHeaderPath, hdrErr)) {
+                        std::cerr << "Error writing header: " << hdrErr << "\n";
+                        return 1;
+                    }
+                }
+                std::string err;
+                if (!unitCg->emitObjectFile(modObjPath, err)) {
+                    std::cerr << "Error writing module object '" << modObjPath << "': " << err << "\n";
+                    return 1;
+                }
+                ++compiledModCount;
+                linkObjPaths.push_back(modObjPath);
+            }
+            auto tcEnd = Clock::now();
+            timings.codegenMs = elapsedMs(tc0, tcEnd);
+        } else {
+            // Stage 5: Single-Unit LLVM IR Code Generation & Optimization
+            auto tc0 = Clock::now();
+            cgPtr = std::make_unique<CodeGen>(sema, fs::path(opts.inputPath).stem().string(), opts.targetTriple);
+            cgPtr->setSanitizers(opts.sanitizeAddress, opts.sanitizeUndefined);
+            cgPtr->setEmitMain(!(opts.emitLib || opts.emitShared));
+            if (cgPtr->hasErrors() || !cgPtr->generate(*program, opts.emitDebug, opts.inputPath, opts.testMode)) {
+                for (const auto& e : cgPtr->errors()) {
+                    std::cerr << "CodeGen error: " << e << "\n";
+                }
+                return 1;
+            }
+            auto tc1 = Clock::now();
+            timings.codegenMs = elapsedMs(tc0, tc1);
+
+            cgPtr->optimize(opts.optLevel, true);
+            auto tc2 = Clock::now();
+            timings.optMs = elapsedMs(tc1, tc2);
+
+            if (!opts.emitHeaderPath.empty()) {
+                std::string hdrErr;
+                if (!cgPtr->emitCHeaderFile(*program, opts.emitHeaderPath, hdrErr)) {
+                    std::cerr << "Error writing header: " << hdrErr << "\n";
+                    return 1;
+                }
+            }
+
+            // Stage 6a: In-Memory ORC JIT Execution
+            if (opts.runJitMode) {
+                std::vector<std::string> jitArgs{opts.inputPath};
+                jitArgs.insert(jitArgs.end(), opts.runArgs.begin(), opts.runArgs.end());
+                std::string jitErr;
+                int rc = cgPtr->runJIT(jitArgs, jitErr, opts.libs);
+                auto tEnd = Clock::now();
+                timings.emitLinkMs = elapsedMs(tc2, tEnd);
+                timings.totalMs = elapsedMs(totalStart, tEnd);
+                if (opts.showTimings) printTimings(timings, false);
+                if (!jitErr.empty()) {
+                    std::cerr << "JIT error: " << jitErr << "\n";
+                    return 1;
+                }
+                return rc;
+            }
+
+            // Stage 6b: Emit LLVM IR
+            if (opts.emitLLVM) {
+                std::string out = opts.outputPath.empty()
+                                      ? (fs::path(opts.inputPath).stem().string() + ".ll")
+                                      : opts.outputPath;
+                std::string err;
+                if (!cgPtr->emitIRFile(out, err)) {
+                    std::cerr << "Error writing IR: " << err << "\n";
+                    return 1;
+                }
+                auto tEnd = Clock::now();
+                timings.emitLinkMs = elapsedMs(tc2, tEnd);
+                timings.totalMs = elapsedMs(totalStart, tEnd);
+                if (opts.showTimings) printTimings(timings, false);
+                return 0;
+            }
+
+            // Stage 6c: Emit Object File
+            if (opts.emitObj) {
+                std::string out = opts.outputPath.empty()
+                                      ? (fs::path(opts.inputPath).stem().string() + ".o")
+                                      : opts.outputPath;
+                std::string err;
+                if (!cgPtr->emitObjectFile(out, err)) {
+                    std::cerr << "Error writing object file: " << err << "\n";
+                    return 1;
+                }
+                if (opts.useCache && !buildHash.empty()) {
+                    BuildCache::storeObject(opts.cacheDir, buildHash, out);
+                }
+                auto tEnd = Clock::now();
+                timings.emitLinkMs = elapsedMs(tc2, tEnd);
+                timings.totalMs = elapsedMs(totalStart, tEnd);
+                if (opts.showTimings) printTimings(timings, false);
+                return 0;
+            }
+
+            tmpObj = (fs::temp_directory_path() / (fs::path(opts.inputPath).stem().string() + "_iyal_tmp.o")).string();
             std::string err;
-            if (!cgPtr->emitObjectFile(out, err)) {
-                std::cerr << "Error writing object file: " << err << "\n";
+            if (!cgPtr->emitObjectFile(tmpObj, err)) {
+                std::cerr << "Error emitting object file: " << err << "\n";
                 return 1;
             }
             if (opts.useCache && !buildHash.empty()) {
-                BuildCache::storeObject(opts.cacheDir, buildHash, out);
+                BuildCache::storeObject(opts.cacheDir, buildHash, tmpObj);
             }
-            auto tEnd = Clock::now();
-            timings.emitLinkMs = elapsedMs(tc2, tEnd);
-            timings.totalMs = elapsedMs(totalStart, tEnd);
-            if (opts.showTimings) printTimings(timings, false);
-            return 0;
+            linkObjPaths.push_back(tmpObj);
         }
-
-        tmpObj = (fs::temp_directory_path() / (fs::path(opts.inputPath).stem().string() + "_iyal_tmp.o")).string();
-        std::string err;
-        if (!cgPtr->emitObjectFile(tmpObj, err)) {
-            std::cerr << "Error emitting object file: " << err << "\n";
-            return 1;
-        }
-        if (opts.useCache && !buildHash.empty()) {
-            BuildCache::storeObject(opts.cacheDir, buildHash, tmpObj);
-        }
-        objToLink = tmpObj;
     } else {
         if (diag.hasErrors()) {
             diag.printAll(std::cerr);
@@ -235,26 +345,49 @@ int CompilerPipeline::compileOrRunFile(const CompileOptions& opts, ModuleCache* 
             fs::copy_file(cachedObjPath, out, fs::copy_options::overwrite_existing, ec);
             return ec ? 1 : 0;
         }
-        objToLink = cachedObjPath;
+        linkObjPaths.push_back(cachedObjPath);
     }
 
-    // Stage 6d: Native Linking
+    // Stage 6d: Package Static/Shared Library or Link Native Executable
     auto tLinkStart = Clock::now();
-    std::string exeOut = opts.outputPath.empty()
-#ifdef _WIN32
-                             ? (fs::path(opts.inputPath).stem().string() + ".exe")
-#else
-                             ? fs::path(opts.inputPath).stem().string()
-#endif
-                             : opts.outputPath;
-
     std::string linkErr;
-    bool linked = Toolchain::linkExecutable(objToLink, exeOut, exeDir_, opts, linkErr);
+    bool linked = false;
+    if (opts.emitLib || opts.emitShared) {
+        std::string stem = fs::path(opts.inputPath).stem().string();
+        std::string libOut = opts.outputPath;
+        if (libOut.empty()) {
+            if (opts.emitShared) {
+#ifdef _WIN32
+                libOut = stem + ".dll";
+#else
+                libOut = "lib" + stem + ".so";
+#endif
+            } else {
+                libOut = "lib" + stem + ".a";
+            }
+        }
+        linked = Toolchain::packageLibrary(linkObjPaths, libOut, opts.emitShared, exeDir_, opts, linkErr);
+    } else {
+        std::string exeOut = opts.outputPath.empty()
+#ifdef _WIN32
+                                 ? (fs::path(opts.inputPath).stem().string() + ".exe")
+#else
+                                 ? fs::path(opts.inputPath).stem().string()
+#endif
+                                 : opts.outputPath;
+        linked = Toolchain::linkObjects(linkObjPaths, exeOut, exeDir_, opts, linkErr);
+    }
     if (!tmpObj.empty()) fs::remove(tmpObj);
     auto tEnd = Clock::now();
     timings.emitLinkMs = elapsedMs(tLinkStart, tEnd);
     timings.totalMs = elapsedMs(totalStart, tEnd);
-    if (opts.showTimings) printTimings(timings, cacheHit);
+    if (opts.showTimings) {
+        if (opts.incrementalModules) {
+            std::cerr << "[incremental] modules_cached=" << cachedModCount
+                      << ", modules_compiled=" << compiledModCount << "\n";
+        }
+        printTimings(timings, cacheHit);
+    }
 
     if (!linked) {
         std::cerr << linkErr << "\n";

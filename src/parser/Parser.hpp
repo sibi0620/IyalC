@@ -53,6 +53,7 @@ private:
     std::unique_ptr<EnumDecl> parseEnumDecl(const std::string& name, const SourceLocation& loc);
     std::unique_ptr<ClassDecl> parseClassDecl(const std::string& name, const SourceLocation& loc);
     std::unique_ptr<InterfaceDecl> parseInterfaceDecl(const std::string& name, const SourceLocation& loc);
+    std::unique_ptr<ExtBlockDecl> parseExtBlockDecl(bool isPublic = true);
 
     // Types
     std::unique_ptr<TypeNode> parseType();
@@ -61,6 +62,7 @@ private:
     std::unique_ptr<BlockStmt> parseBlock();
     std::unique_ptr<Stmt> parseStmt();
     std::unique_ptr<VarDeclStmt> parseVarDecl(bool isConst);
+    std::unique_ptr<DestructureDeclStmt> parseDestructureDecl();
     std::unique_ptr<Expr> parseCondMarker();
     std::unique_ptr<Stmt> parseCondStartStmt(); // @(cond) or ^(cond) -> enil or varai
     std::unique_ptr<IfStmt> parseIfStmt(std::unique_ptr<Expr> firstCond, const SourceLocation& loc);
@@ -80,6 +82,7 @@ private:
     std::vector<FieldInit> parseStructLitFields();
     std::unique_ptr<Expr> parseExpr();
     std::unique_ptr<Expr> parseTernary();
+    std::unique_ptr<Expr> parseCoalesce();
     std::unique_ptr<Expr> parseCast();
     std::unique_ptr<Expr> parseLogicalOr();
     std::unique_ptr<Expr> parseLogicalAnd();

@@ -92,6 +92,10 @@ enum class TokenKind {
     KW_AZHI,        // destructor ("destroy")
     KW_OPPU,        // interface/trait ("contract")
     KW_SOTHANAI,    // unit test block ("test")
+    KW_VIRIVU,      // struct/type method extension block ("extension")
+    KW_V4F32,       // 4x float32 SIMD vector
+    KW_V4F64,       // 4x float64 SIMD vector
+    KW_V4I32,       // 4x int32 SIMD vector
 
     // Punctuation & Delimiters
     LPAREN,         // (
@@ -111,6 +115,7 @@ enum class TokenKind {
     CARET,          // ^
     DOLLAR,         // $
     QUESTION,       // ?
+    QUESTION_QUESTION, // ??
 
     // Operators
     EQ,             // =
