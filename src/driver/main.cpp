@@ -41,6 +41,7 @@ void printUsage() {
               << "  --cache-dir <dir> Custom incremental object cache directory\n"
               << "  --timings         Print per-stage compilation timings\n"
               << "  -O0|-O1|-O2|-O3   Optimization level (default: -O0)\n"
+              << "  -v, --version     Show compiler version\n"
               << "  -h, --help        Show this help\n";
 }
 
@@ -106,6 +107,9 @@ int main(int argc, char** argv) {
         std::string arg = argv[i];
         if (arg == "-h" || arg == "--help") {
             printUsage();
+            return 0;
+        } else if (arg == "-v" || arg == "--version") {
+            std::cout << "iyalc " << IYAL_VERSION << "\n";
             return 0;
         } else if (arg == "--") {
             for (int j = i + 1; j < argc; ++j) opts.runArgs.push_back(argv[j]);

@@ -1,4 +1,4 @@
-# Iyal Programming Language Specification (v0.8.0)
+# Iyal Programming Language Specification (v0.11.0)
 
 Iyal (**இயல்** — *"nature / chapter / treatise"*) is a statically typed, compiled systems and application language with a **Tanglish** (Tamil-transliterated + English) vocabulary, targeting **LLVM 17+** native machine code and ORC JIT.
 

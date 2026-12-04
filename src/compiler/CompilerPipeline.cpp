@@ -454,7 +454,7 @@ int CompilerPipeline::runTestTarget(const std::string& targetPath, CompileOption
 }
 
 int CompilerPipeline::runInteractiveRepl() {
-    std::cout << "Iyal v0.9.0 Interactive REPL (LLVM ORC JIT). Type ':quit' to exit, ':clear' to reset.\n";
+    std::cout << "Iyal v" << IYAL_VERSION << " Interactive REPL (LLVM ORC JIT). Type ':quit' to exit, ':clear' to reset.\n";
     std::string accumulatedDefs;
     std::string line;
     std::string buffer;

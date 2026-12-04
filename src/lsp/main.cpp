@@ -385,7 +385,7 @@ int main(int argc, char** argv) {
     for (int i = 1; i < argc; ++i) {
         std::string a = argv[i];
         if (a == "--version" || a == "-v") {
-            std::cout << "iyal-lsp 0.8.0\n";
+            std::cout << "iyal-lsp " << IYAL_VERSION << "\n";
             return 0;
         }
     }
@@ -416,7 +416,7 @@ int main(int argc, char** argv) {
                                ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,"
                                "\"hoverProvider\":true,\"definitionProvider\":true,"
                                "\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]}},"
-                               "\"serverInfo\":{\"name\":\"iyal-lsp\",\"version\":\"0.8.0\"}}}";
+                               "\"serverInfo\":{\"name\":\"iyal-lsp\",\"version\":\"" IYAL_VERSION "\"}}}";
             sendLspMessage(resp);
         } else if (method == "textDocument/didOpen") {
             if (const JsonVal* params = msg.get("params")) {

@@ -54,8 +54,7 @@ std::string BuildCache::computeHash(const std::string& entryPath,
                                     const std::unordered_set<std::string>& loadedFiles,
                                     const CompileOptions& opts) {
     uint64_t h = 14695981039346656037ULL;
-    const char* ver = "iyal-0.9.1";
-    h = fnv1aUpdate(h, ver, 10);
+    fnv1aStr(h, std::string("iyal-") + IYAL_VERSION);
     int opt = static_cast<int>(opts.optLevel);
     h = fnv1aUpdate(h, &opt, sizeof(opt));
     h = fnv1aUpdate(h, &opts.emitDebug, sizeof(opts.emitDebug));
