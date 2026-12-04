@@ -1,42 +1,71 @@
 # IyalC — The Iyal Programming Language Compiler (v0.8.0)
 
-Iyal is a statically typed, compiled programming language with a **Tanglish** vocabulary, built in C++17 and targeting **LLVM 17+** via `llvm::IRBuilder`.
+Iyal (**இயல்**) is a statically typed, compiled systems and application language with a **Tanglish** (Tamil-transliterated + English) vocabulary, built in C++17 and targeting **LLVM 17+** (`llvm::IRBuilder` + ORC JIT).
 
-## Features
-- **Tanglish Keywords & Types:** `seyal`, `thodakkam`, `en`, `u_en`, `thasam`, `ezhuthu`, `sorgal`, `alavu`, `u_alavu`, `boolium` (`aam`/`illai`), `edu`, `maradha`, `maari`, `pattiyal`, `kattamaippu`, `vaguppu`, `oppu`, `pothu`, `thani`, `uruvakku`, `azhi`, `suya`, `enil`, `allathu enil`, `illayanil`, `@(cond) varai ... sei ... @(cond) varai`, `poruthu`, `nilai`, `matravai`, `vagai`, `thiruppu`, `veliyil`, `sothanai`.
-- **Modular Compiler Toolchain:** `lexer`, `ast`, `parser`, `semantics`, `codegen`, `diagnostics`, project compiler driver (`iyalc`), Language Server (`iyal-lsp`), and source formatter (`iyal-fmt`).
-- **Execution, Diagnostics & Optimization:** Native binaries (`clang` + `-l`/`-L` external linking & `--target` cross-compilation), LLVM ORC JIT (`--run`, `--repl`, `iyalc test`), DWARF debug info (`-g`), incremental object caching (`--cache`), bare C FFI callbacks, semantic warnings, compile-time `maradha` constant folding, hardware atomics & bit intrinsics, and `-O0`..`-O3` pipelines + `IyalEmptySeiEliminationPass`.
-- **Modern Language Features:** Generic `pattiyal` & `vaguppu`/`kattamaippu`, ternary `cond ? a : b`, `?` propagation (`Thervu<T>`, `Mudivu<T, E>`), RAII `azhi()` destructors, bounds-checked `[T]` slices & `a..b` ranges, closures with captures, string interpolation (`"{expr}"`) & `+` concatenation, `oppu` interfaces (generic constraints and dynamic trait-object vtable dispatch), default parameters & named arguments, native `sothanai` / `urudhi!` unit tests, and CLI `args : [sorgal]`.
-- **Standard Library (`std/`):** Pure-Iyal modules with minimal C runtime bridges across `io`, `sorgal` (`SorgalValar`), `ninaivu`, `pattiyal`, `adukku`, `attavanai`, `mudivu`, `nool`, `atomics` (`AtomicEn`), `neram` (`NeramAlavai`), `json`, `kanitham` (`Vec2`/`Vec3`/`Vec4`/`Mat4`), `path`, `fs`, `http`, `packet` (`PacketBuf`), `cli` (`CliArgs`), `os`, `syscalls`, and `net` (`ValaiThodarbu`/`UdpThodarbu`, DNS, `pollRead`).
+```iyal
+seku attavanai { Attavanai, hashEn, eqEn }
 
-## Building, Installing & Testing (Linux, macOS, Windows MSVC/MinGW)
+seyal thodakkam() : en {
+    edu scores := Attavanai<en, en>(8, hashEn, eqEn);
+    scores.podu(42, 100);
+
+    edu lang := "Iyal";
+    achiduVari($"Vanakkam {lang}!");
+    achiduVari("score=%", scores.edukkavum(42, 0));
+    thiruppu 0;
+}
+```
+
+---
+
+## Key Capabilities
+
+- **Modern Print & String Formatting:** Zero-import `achidu` and `achiduVari` with Jai-style `%` placeholders (supporting primitives, structs, enums, and SIMD vectors) alongside `$"... {expr} ..."` interpolation.
+- **Systems & Memory Control:** Exact-width signed/unsigned primitives (`en8..64`, `u_en8..64`, `alavu`, `u_alavu`), `thasam32`/`thasam64`, RAII `azhi()` destructors, `mudivil` (`defer`), pointers, bounds-checked `[T]` slices, `@packed` & `@align(N)`, `asm!`, atomics, and hardware SIMD (`v4f32`, `v4f64`, `v4i32`, `simd_dot4!`, `simd_hadd!`).
+- **Ergonomic Types & Generics:** `kattamaippu` structs + `virivu` extensions + operator overloading (`__add`, `__sub`, `__mul`, `__div`, `__eq`, `__ne`), `vaguppu` OOP with `pothu`/`thani`, `oppu` interfaces & dynamic trait vtables, generic classes & tagged unions (`Thervu<T>`, `Mudivu<T, E>`), `?` propagation, `??` coalescing, `poruthu` pattern guards, lambdas, and `maradha seyal` compile-time execution.
+- **First-Class C/C++ Interop (`.iyaleffi`):** Declare external C functions via `veliyil "C" seyal`, grouped `veliyil "C" { ... }` blocks, or standalone `.iyaleffi` interface files with `desiredName = cFunc(...)` aliasing; export static/shared libraries with `--emit-header`.
+- **Full Developer Toolchain:** `iyalc` driver (`init`, `build`, `run`, `test`, `clean`, `fmt`, `--run` ORC JIT, `--repl`, `--incremental`, `--cache`, `--sanitize`, `-g`, `-O0..-O3`, `--target`), `iyal-fmt`, `iyal-lsp`, and [VS Code / Vim / Neovim plugins](editors/).
+- **23-File Standard Library (`std/`):** Pure-Iyal camelCase modules across `io`, `sorgal`, `ninaivu`, `pattiyal`, `adukku`, `attavanai`, `ringbuf`, `mudivu`, `nool`, `atomics`, `neram`, `json`, `kanitham`, `path`, `fs`, `http`, `packet`, `cli`, `os`, `syscalls`, `reactor`, `net`, and [`effi.iyaleffi`](std/effi.iyaleffi).
+
+---
+
+## Quick Build & Test (Linux, macOS, Windows MSVC/MinGW)
 
 ```bash
 cmake -B build -G Ninja -DIYAL_ENABLE_LLVM=ON
-cmake --build build
+cmake --build build -j
 ctest --test-dir build --output-on-failure
 cmake --install build --prefix ./dist
 ```
 
-## Usage & Project Workflow
+---
+
+## CLI Quick Usage
 
 ```bash
-# Single file compilation / JIT execution
-./build/iyalc examples/target_program.iyal -O2 -o target_program
-./build/iyalc main.iyal --run
+# Compile natively & run, or execute directly via JIT / REPL
+./build/iyalc examples/01_core_language_tour.iyal -O2 -o tour
+./build/iyalc --run examples/02_types_oop_and_ergonomics.iyal
 ./build/iyalc --repl
 
-# Project management via iyal.toml
+# Project workflow (iyal.toml)
 ./build/iyalc init myapp
 cd myapp
 iyalc run
 iyalc test
 iyalc build
 
-# Source formatting
-iyal-fmt -w src/main.iyal
+# Formatting
+iyal-fmt -w src/
 ```
 
+---
+
 ## Documentation
-- [Language Specification & EBNF](docs/LANGUAGE_SPEC.md)
-- [C/C++ FFI & Calling Convention](docs/FFI_CALLING_CONVENTION.md)
+
+Start at the **[Documentation Index](docs/README.md)** or jump directly to a guide:
+
+- **[Getting Started & Toolchain Guide](docs/GETTING_STARTED.md)** — installation, `iyalc` flags, `iyal.toml`, `sothanai` tests, `iyal-fmt`, `iyal-lsp`, and editor setup
+- **[Language Specification & EBNF](docs/LANGUAGE_SPEC.md)** — syntax, keywords, type system, print/interpolation, generics, traits, SIMD, comptime, intrinsics, and `asm!`
+- **[Standard Library Reference](docs/STDLIB_REFERENCE.md)** — full API manual for all modules in `std/`
+- **[C/C++ FFI & Calling Convention](docs/FFI_CALLING_CONVENTION.md)** — `veliyil`, `.iyaleffi` files, aliasing, `c_sorgal!`/`sorgal!`, callbacks, and `--lib`/`--shared`/`--emit-header`

@@ -1,6 +1,6 @@
-# Iyal Programming Language Specification (v0.8)
+# Iyal Programming Language Specification (v0.8.0)
 
-Iyal (**இயல்** — "nature / chapter / treatise") is a statically typed, compiled systems and application language with a **Tanglish** (Tamil-transliterated + English) vocabulary, compiled to native executables via **LLVM IR** (`llvm::IRBuilder`, targeting LLVM 17+).
+Iyal (**இயல்** — *"nature / chapter / treatise"*) is a statically typed, compiled systems and application language with a **Tanglish** (Tamil-transliterated + English) vocabulary, targeting **LLVM 17+** native machine code and ORC JIT.
 
 ---
 
@@ -10,273 +10,319 @@ Iyal (**இயல்** — "nature / chapter / treatise") is a statically typed,
 - Single-line comments: `// ...` until newline.
 - Multi-line block comments: `/* ... */` (non-nesting).
 
-### 1.2 Identifiers
-`IDENT := [a-zA-Z_][a-zA-Z0-9_]*` (excluding keywords).
+### 1.2 Identifiers & Naming Convention
+`IDENT := [a-zA-Z_][a-zA-Z0-9_]*` (excluding keywords).  
+The Iyal standard library uses **camelCase** for functions and methods (e.g., `achiduVari`, `sorgalTrim`, `alavuKandu`), **PascalCase** for types (`Pattiyal`, `Attavanai`, `ValaiThodarbu`), and **UPPER_SNAKE_CASE** for constants (`KANITHAM_PI`, `REACTOR_READ`).
 
 ### 1.3 Literals
-- **Integer literals (`en` / `u_en`):** `[0-9]+` (decimal), `0x[0-9a-fA-F]+` (hex), `0b[01]+` (binary).
-- **Floating-point literals (`thasam`):** `[0-9]+\.[0-9]+([eE][+-]?[0-9]+)?`.
-- **Character literals (`ezhuthu`):** `'c'` with standard escapes (`\n`, `\t`, `\r`, `\\`, `\'`, `\0`).
-- **String literals (`sorgal`):** `"..."` with standard escapes (`\n`, `\t`, `\r`, `\\`, `\"`, `\0`).
+- **Integer literals (`en` / `u_en` / sized integers):** `[0-9]+` (decimal), `0x[0-9a-fA-F]+` (hex), `0b[01]+` (binary).
+- **Floating-point literals (`thasam` / `thasam32`):** `[0-9]+\.[0-9]+([eE][+-]?[0-9]+)?`.
+- **Character literals (`ezhuthu`):** `'c'` with escapes `\n`, `\t`, `\r`, `\\`, `\'`, `\0`.
+- **String literals (`sorgal`):** `"..."` and `$"..."` with escapes `\n`, `\t`, `\r`, `\\`, `\"`, `\{`, `\}`, `\0`. Both double-quoted and `$"..."` strings support `{expr}` interpolation (see §4).
 - **Boolean literals (`boolium`):** `aam` (`true`), `illai` (`false`).
+- **Null pointer (`*T`):** `verumai`.
 
-### 1.4 Keywords
+### 1.4 Complete Keyword Reference
 
-#### Exact Required Mappings
-| Concept | Iyal Keyword | Notes |
+#### Core Tanglish Keywords
+| Concept | Keyword | Meaning / Usage |
 |---|---|---|
-| `fn` | `seyal` | Function declaration |
-| `main` | `thodakkam` | Program entry point (`seyal thodakkam() : en`) |
-| `int` | `en` | Signed 64-bit integer (`i64`) |
-| `uint` | `u_en` | Unsigned 64-bit integer (`u64`) |
-| `float` | `thasam` | 64-bit IEEE-754 float (`double`) |
-| `char` | `ezhuthu` | 8-bit character (`i8`) |
-| `string` | `sorgal` | Null-terminated UTF-8 string pointer (`i8*` / `ptr`) |
-| `size` | `alavu` | Signed pointer-sized integer (`isize`) |
-| `usize` | `u_alavu` | Unsigned pointer-sized integer (`usize`) |
-| `bool` | `boolium` | 1-bit boolean (`i1`) |
-| `true` | `aam` | Boolean true |
-| `false` | `illai` | Boolean false |
-| `let` | `edu` | Variable binding (immutable by default) |
-| `const` | `maradha` | Compile-time / immutable constant |
-| `mut` | `maari` | Mutability modifier (`edu maari x := 1;`) |
-| `enum` | `pattiyal` | Enumeration type |
-| `struct` | `kattamaippu` | Product / record type |
-| `loop` | `sutri` | Unconditional loop |
-| `for` | `ovvoru` | Counter / C-style loop |
-| `foreach` | `ovvondraga` | Collection iteration loop |
-| `while` | `varai` | Conditional while loop |
-| `continue` | `thodaru` | Skip to next loop iteration |
-| `break` | `niruthu` | Exit innermost loop |
-| `match` | `poruthu` | Pattern / value switch |
-| `case` | `nilai` | Match arm |
-| `default` | `matravai` | Default match arm |
-| `class` | `vaguppu` | Object-oriented class |
-| `public` | `pothu` | Public access modifier |
-| `private` | `thani` | Private access modifier |
-| `constructor` | `uruvakku` | Class constructor |
-| `this` | `suya` | Current object pointer inside class methods |
-| `if` | `enil` | Conditional branch |
-| `else if` | `allathu enil` | Chained conditional branch |
+| `fn` | `seyal` | Function or method declaration |
+| `main` | `thodakkam` | Entry point: `seyal thodakkam() : en` or `(args : [sorgal]) : en` |
+| `let` | `edu` | Immutable local binding (`edu x := 10;`) |
+| `mut` | `maari` | Mutability modifier (`edu maari x := 10;`) |
+| `const` | `maradha` | Compile-time constant & compile-time function (`maradha seyal`) |
+| `return` | `thiruppu` | Return from function (`thiruppu val;`) |
+| `if` | `enil` | Conditional branch (`@(cond) enil { ... }`) |
+| `else if` | `allathu enil` | Chained conditional branch (`^(cond) allathu enil { ... }`) |
 | `else` | `illayanil` | Fallback branch |
-| `do` | `sei` | Required post-loop block for `varai` |
-| `type` | `vagai` | Type declaration prefix (`vagai Name kattamaippu`) |
+| `while` | `varai` | While loop (`@(cond) varai { ... }`) or `sei ... @(cond) varai` |
+| `do` | `sei` | Do-while body (`sei { ... } @(cond) varai`) |
+| `for` | `ovvoru` | C-style for loop (`ovvoru (edu maari i := 0; i < n; i += 1)`) |
+| `foreach` | `ovvondraga` | Iteration loop (`ovvondraga x ul items { ... }`) |
+| `in` | `ul` | Collection separator in `ovvondraga` |
+| `loop` | `sutri` | Infinite loop (`sutri { ... }`) |
+| `break` | `niruthu` | Exit innermost loop |
+| `continue` | `thodaru` | Advance to next loop iteration |
+| `match` | `poruthu` | Pattern / value match with optional `@(guard)` |
+| `case` | `nilai` | Match arm |
+| `default` | `matravai` | Catch-all match arm |
+| `type` | `vagai` | Type definition prefix (`vagai Name kattamaippu / pattiyal / vaguppu / oppu`) |
+| `struct` | `kattamaippu` | Product / record type |
+| `enum` | `pattiyal` | Enumeration or tagged union type |
+| `class` | `vaguppu` | Class with `pothu`/`thani`, `uruvakku`, `azhi()` |
+| `extension` | `virivu` | Extension method / operator block for an existing struct or class |
+| `interface` | `oppu` | Behavioral trait / interface (generic bounds & dynamic vtables) |
+| `public` | `pothu` | Public class visibility section |
+| `private` | `thani` | Private class visibility section |
+| `constructor` | `uruvakku` | Class constructor |
+| `destructor` | `azhi` | RAII class destructor invoked automatically on scope exit |
+| `this` | `suya` | Pointer to current instance (`*Self`) inside methods/constructors |
+| `as` | `aaga` | Explicit type cast (`expr aaga TargetType`) |
+| `sizeof` | `alavu_of` | Compile-time byte size (`alavu_of(T)` -> `u_alavu`) |
+| `defer` | `mudivil` | LIFO scope-exit statement (`mudivil close(fd);`) |
+| `extern` | `veliyil` | External C/ABI declaration (`veliyil "C" seyal ...` or `veliyil "C" { ... }`) |
+| `test` | `sothanai` | Built-in unit test block (`sothanai "desc" { urudhi!(...); }`) |
 
-#### Open Mappings (Chosen & Documented)
-| Concept | Iyal Keyword | Tamil Origin & Rationale |
+#### Import Keywords
+- `seku module { sym1, sym2 }` — Selective import from `.iyal` or `.iyaleffi` module.
+- `$module { ... } ithai Alias aga serku` — Legacy/aliased namespace import.
+- `seku module { ... } ithai Alias aga serku` — Aliased selective import (`Alias.sym`).
+- `ser "path/to/file.iyal";` — Direct file path import.
+
+#### Primitive & SIMD Type Keywords
+| Iyal Type | Meaning | LLVM IR Type |
 |---|---|---|
-| `return` | `thiruppu` | *Thiruppu* ("turn back / return") — clear action verb for returning a value from `seyal`. |
-| `void` | `inmai` | *Inmai* ("non-existence / void") — explicit unit/void return type when a function returns no value. |
-| `extern` | `veliyil` | *Veliyil* ("outside / external") — declares C/C++ FFI symbols defined outside Iyal. |
-| `in` | `ul` | *Ul* ("inside") — used in `ovvondraga x ul items { ... }`. |
-| `as` | `aaga` | *Aaga* ("as / become") — explicit type cast expression `expr aaga TargetType`. |
-| `null` | `verumai` | *Verumai* ("emptiness") — null pointer literal for FFI/pointers. |
-| `import` | `ser` | *Ser* ("join / include") — module/header inclusion (`ser "std/io.iyal";`). |
-| `defer` | `mudivil` | *Mudivil* ("at the end") — LIFO scope/return cleanup (`mudivil free(p);`). |
-| `sizeof` | `alavu_of` | Compile-time byte size of a type (`alavu_of(en32)` → `u_alavu`). |
-| `interface` | `oppu` | *Oppu* ("contract/trait") — behavioral interface used as generic bounds or dynamic trait objects (`{ ptr data, ptr vtable }`). |
-| `destructor` | `azhi` | *Azhi* ("destroy") — RAII scope destructor on `vaguppu` classes. |
-| `test` | `sothanai` | *Sothanai* ("test") — built-in unit test block (`sothanai "name" { urudhi!(cond); }`) executed via `iyalc test` / `--test`. |
+| `en`, `en64` | 64-bit signed integer | `i64` |
+| `en32`, `en16`, `en8` | 32/16/8-bit signed integers | `i32`, `i16`, `i8` |
+| `u_en`, `u_en64` | 64-bit unsigned integer | `i64` |
+| `u_en32`, `u_en16`, `u_en8` | 32/16/8-bit unsigned integers | `i32`, `i16`, `i8` |
+| `alavu` | Pointer-sized signed integer | `i64` (64-bit targets) |
+| `u_alavu` | Pointer-sized unsigned integer (`size_t`) | `i64` (64-bit targets) |
+| `thasam`, `thasam64` | 64-bit IEEE-754 float | `double` |
+| `thasam32` | 32-bit IEEE-754 float | `float` |
+| `ezhuthu` | 8-bit character / byte | `i8` |
+| `sorgal` | Fat UTF-8 string `{ ptr, alavu : u_alavu }` | `%iyal.sorgal` |
+| `boolium` | 1-bit boolean (`aam` / `illai`) | `i1` |
+| `inmai` | Void / unit | `void` |
+| `v4f32`, `v4f64`, `v4i32` | 4-lane hardware SIMD vectors | `<4 x float>`, `<4 x double>`, `<4 x i32>` |
 
 ---
 
-## 2. Syntactic Conventions & Design Choices
+## 2. Bindings, Mutability & Scoping
 
-1. **Type Annotations (`:`):** `edu x : en = 10;` and parameters `(a : en, b : thasam) : en`.
-2. **Assignment (`=`) vs. Inferred Declaration (`:=`):**
-   - `edu y := 2.0;` infers `y` as `thasam`.
-   - `edu maari x : en = 32;` declares mutable `x` with explicit type `en`.
-   - `x = 64;` reassigns mutable variable `x`.
-   - **Rationale:** Separating `:=` (infer type) from `=` (assign/init with explicit type) prevents accidental shadowing and makes type inference visually explicit.
-3. **Condition Markers (`@(cond)` and `^(cond)`):**
-   - `@(cond)` introduces a primary condition (for `enil` and `varai`).
-   - `^(cond)` is an alternate condition marker, idiomatic for `allathu enil` (`^(cond) allathu enil { ... }`).
-   - Both `@(...)` and `^(...)` are accepted interchangeably in condition positions (`enil`, `allathu enil`, `varai`) so the parser is uniform while preserving the exact target syntax.
-4. **Loops (`varai` and `sei ... varai`):**
-   - **While loop:** `@(cond) varai { proc }` — evaluates `cond` before each iteration and executes `{ proc }` while `cond` is `aam`.
-   - **Do-while loop:** `sei { proc } @(cond) varai` — executes `{ proc }` at least once, then evaluates `cond` and repeats while `cond` is `aam`.
-   - Inside either loop, `niruthu` (`break`) exits immediately and `thodaru` (`continue`) jumps to the condition check.
-5. **Imports (`seku`, `$lib`, `ithai ... aga serku`):**
-   - Import aliases (`ithai alias aga serku`) must be non-reserved identifiers; reserved keywords cannot be used as module aliases.
-5. **Type Declarations (`vagai`):**
-   - `vagai Name kattamaippu { field : Type; ... }` (struct)
-   - `vagai Name pattiyal { Variant1, Variant2, ... }` (enum)
-   - `vagai Name vaguppu { pothu: ... thani: ... }` (class)
-   - `vagai Alias = Type;` (type alias)
-   - **Rationale:** Prefixing all user-defined types with `vagai` makes top-level and local type declarations uniform and LL(2)-parseable.
+- **Immutable binding:** `edu x := 42;` or `edu x : en = 42;` (cannot be reassigned).
+- **Mutable binding:** `edu maari x := 0;` or `edu maari x : en = 0;` (reassigned via `=`, `+=`, `-=`, `*=`, `/=`, `%=`).
+- **Compile-time constant:** `maradha BUF_SZ : en = 256;` — folded at compile time and usable in `[T; BUF_SZ]`.
+- **Struct destructuring:**
+  - `edu { x, y } := point;` binds immutable `x` and `y`.
+  - `edu { maari x: dx, y: dy } := point;` renames fields into mutable locals `dx`, `dy`.
+- **Unused warnings:** Locals prefixed with `_` (e.g., `_unused`) silence unused-variable warnings.
 
 ---
 
-## 3. Formal Grammar (EBNF)
+## 3. Operators & Precedence
+
+From lowest to highest precedence:
+1. Assignment: `=`, `+=`, `-=`, `*=`, `/=`, `%=`
+2. Ternary & Coalescing: `cond ? a : b`, `optOrPtr ?? fallback`
+3. Logical OR / AND: `||`, `&&`
+4. Bitwise OR / XOR / AND: `|`, `^`, `&`
+5. Equality & Relational: `==`, `!=`, `<`, `<=`, `>`, `>=`
+6. Shifts: `<<`, `>>`
+7. Additive & Multiplicative: `+`, `-`, `*`, `/`, `%`
+8. Cast: `expr aaga Type`
+9. Unary: `!`, `-`, `~`, `&` (address-of), `*` (dereference)
+10. Postfix: `call(...)`, `obj.member`, `arr[idx]`, `s[a..b]`, `expr?` (error/option propagation)
+
+### Operator Overloading
+
+Inside `vaguppu` or `virivu` blocks, structs/classes can overload binary operators using:
+- `__add` (`+`), `__sub` (`-`), `__mul` (`*`), `__div` (`/`), `__eq` (`==`), `__ne` (`!=`).
+
+---
+
+## 4. Print System & String Interpolation
+
+`achidu` and `achiduVari` are zero-import compiler builtins supporting **Jai-style positional `%` formatting**, **plain argument printing**, and **`$"..."` expression interpolation**:
+
+```iyal
+seyal thodakkam() : en {
+    edu name := "Iyal";
+    edu ver : en = 8;
+    edu pt := Point { x: 3, y: 4 };
+    edu vec := v4i32!(1, 2, 3, 4);
+
+    achiduVari("name: %, ver: %, 100%% ready", name, ver); // positional %; %% escapes %
+    achiduVari($"name: {name}, next: {ver + 1}");          // $"..." inline expressions
+    achiduVari("pt=%, vec=%", pt, vec);                    // formats structs & SIMD vectors!
+    achiduVari(42);                                        // standalone non-string values
+    achiduVari();                                          // blank newline
+    achidu("inline ");
+    thiruppu 0;
+}
+```
+
+Compile-time checks validate that the number of unescaped `%` placeholders matches the trailing arguments and that format templates are string literals.
+
+If `seku io { achiduVari }` or `seku io { ... } ithai IO aga serku` is imported, `IO.achiduVari(...)` also resolves to the rich builtin formatter.
+
+---
+
+## 5. Control Flow & Pattern Matching
+
+### Conditionals
+Conditional expressions are enclosed in `@(...)` or `^(...)` (`^(...)` is idiomatic for `allathu enil`):
+
+```iyal
+@(x == 0) enil {
+    achiduVari("zero");
+} ^(x > 0) allathu enil {
+    achiduVari("positive");
+} illayanil {
+    achiduVari("negative");
+}
+```
+
+### Loops
+```iyal
+// While
+@(i < 10) varai { i += 1; }
+
+// Do-while
+sei { step(); } @(running) varai
+
+// C-style for
+ovvoru (edu maari i : en = 0; i < 10; i += 1) {
+    @(i == 5) enil { niruthu; }
+    @(i % 2 == 0) enil { thodaru; }
+}
+
+// Range / slice foreach (0..n exclusive, 0..=n inclusive)
+ovvondraga i ul 0..10 { achidu("% ", i); }
+ovvondraga item ul mySlice { ... }
+
+// Unconditional infinite loop
+sutri { @(done) enil { niruthu; } }
+```
+
+### Pattern Matching (`poruthu`) with Guards
+
+`poruthu` matches integers, enums, and generic tagged unions (`Thervu<T>`, `Mudivu<T, E>`) with optional `@(guard)` conditions. Generic tagged union arms must specify the concrete type arguments:
+
+```iyal
+poruthu res {
+    nilai Mudivu<en, en>.Ok(val) @(val > 100) { achiduVari("large: %", val); }
+    nilai Mudivu<en, en>.Ok(val)              { achiduVari("ok: %", val); }
+    nilai Mudivu<en, en>.Err(code)            { achiduVari("err: %", code); }
+}
+```
+
+Unexhaustive matches over plain `pattiyal` enums emit a compiler warning (`echarikkai`).
+
+---
+
+## 6. Functions, Closures, Generics, OOP & Traits
+
+### Functions, Default Args & Named Arguments
+```iyal
+seyal connect(host : sorgal, port : u_en16 = 80, tls : boolium = illai) : boolium { ... }
+
+edu ok := connect("example.com", tls: aam);
+```
+
+### Lambdas / Closures
+- Anonymous lambdas `(a : en, b : en) => a + b` can capture surrounding locals into heap/stack closure environments (`TypeKind::FUNCTION`).
+- Captureless lambdas decay directly to C-ABI function pointers for `veliyil "C"` callbacks.
+
+### Classes (`vaguppu`), RAII Destructors (`azhi`) & Extensions (`virivu`)
+
+```iyal
+@align(16)
+vagai Buffer vaguppu {
+    thani:
+        ptr : *ezhuthu;
+        cap : u_alavu;
+    pothu:
+        uruvakku(bytes : u_alavu) {
+            suya.cap = bytes;
+            suya.ptr = malloc(bytes);
+        }
+        azhi() {
+            @(suya.ptr != verumai) enil {
+                free(suya.ptr);
+                suya.ptr = verumai;
+            }
+        }
+}
+
+// Add methods or operator overloads anywhere with `virivu`
+virivu Buffer {
+    seyal sizeBytes() : u_alavu { thiruppu suya.cap; }
+}
+```
+
+When a `vaguppu` with `azhi()` goes out of scope (or hits early `thiruppu`), the compiler runs `azhi()` in reverse declaration order (unless ownership is returned via `thiruppu localObj;`, in which case move elision skips destroying the returned value).
+
+### Interfaces (`oppu`) & Dynamic Trait Objects
+```iyal
+vagai Writer oppu {
+    seyal write(s : sorgal) : en;
+}
+
+seyal writeAll(w : Writer, msg : sorgal) : en {   // Dynamic { data_ptr, vtable_ptr }
+    thiruppu w.write(msg);
+}
+
+seyal writeGeneric<T : Writer>(w : *T, msg : sorgal) : en {   // Monomorphized static dispatch
+    thiruppu w.write(msg);
+}
+```
+
+### Generics & Tagged Unions
+- Generic functions (`seyal id<T>(x : T) : T`), classes (`Pattiyal<T>`, `Attavanai<K, V>`), structs, and tagged unions (`Thervu<T> { Ulladhu(T), Illai }`, `Mudivu<T, E> { Ok(T), Err(E) }`) are monomorphized at compile time.
+- Error/Option propagation (`?`): inside a function returning `Mudivu<T, E>` or `Thervu<T>`, `expr?` unwraps `Ok`/`Ulladhu` or returns `Err`/`Illai` immediately.
+- Coalescing (`??`): `expr ?? defaultVal` works on `Mudivu`, `Thervu`, and nullable pointers (`*T`).
+
+---
+
+## 7. Systems Features: Comptime, Attributes, SIMD, Intrinsics & `asm!`
+
+### Compile-Time Execution (`maradha seyal`)
+Functions marked `maradha seyal` execute inside the compiler interpreter when called in constant contexts (such as `maradha` globals or fixed array lengths):
+
+```iyal
+maradha seyal ctFib(n : en) : en {
+    edu maari a : en = 0; edu maari b : en = 1; edu maari i : en = 0;
+    @(i < n) varai { edu t := a + b; a = b; b = t; i += 1; }
+    thiruppu a;
+}
+
+maradha N : en = ctFib(6); // 8, computed at compile time
+edu buf : [en; ctFib(5)] = [1, 2, 3, 4, 5];
+```
+
+### Attributes (`@...`)
+- `@packed` on `kattamaippu` / `vaguppu` — removes struct padding.
+- `@align(N)` on `kattamaippu` / `vaguppu` — enforces power-of-two byte alignment `N`.
+- `@inline` / `@noinline` on `seyal` — attaches LLVM `AlwaysInline` / `NoInline` hints.
+
+### Hardware SIMD Vectors (`v4f32`, `v4f64`, `v4i32`)
+- Construct with splat or 4-lane initializer: `v4f32!(2.0)` or `v4f32!(1.0, 2.0, 3.0, 4.0)`.
+- Component arithmetic: `+`, `-`, `*`, `/`.
+- Lane access: `.x`, `.y`, `.z`, `.w` and indexing `vec[0]..vec[3]`.
+- Macros: `simd_dot4!(a, b)` (dot product), `simd_hadd!(v)` (horizontal sum).
+
+### Built-In Intrinsics & Inline Assembly
+- **Strings:** `c_sorgal!(s)` -> `*ezhuthu`, `sorgal!(cptr)` -> `sorgal`.
+- **Testing:** `urudhi!(cond)`.
+- **Bit manipulation:** `bit_ctpop!(x)`, `bit_clz!(x)`, `bit_ctz!(x)`, `bit_bswap32!(x)`, `bit_bswap64!(x)`.
+- **Hardware atomics:** `atomic_load!(ptr)`, `atomic_store!(ptr, val)`, `atomic_add!(ptr, delta)`, `atomic_cas!(ptr, expected, desired)`.
+- **Inline assembly:** `asm!("nop")` or `asm!("template", "constraints")` (emits `llvm::InlineAsm`).
+
+---
+
+## 8. Formal Grammar (EBNF Summary)
 
 ```ebnf
 Program        := { TopLevelDecl } ;
-
-TopLevelDecl   := FuncDecl
-                | ExternDecl
-                | TypeDecl
-                | ConstDecl
-                | ImportDecl ;
+TopLevelDecl   := { Attribute } ( FuncDecl | ExternDecl | TypeDecl | ExtensionDecl | ConstDecl | ImportDecl | TestDecl ) ;
+Attribute      := "@" ( "packed" | "inline" | "noinline" | "align" "(" INT_LIT ")" ) ;
 
 ImportDecl     := "ser" STRING_LIT ";"
                 | [ "seku" ] [ "$" ] IDENT [ "{" IDENT { "," IDENT } "}" ]
                   [ "ithai" IDENT ( "aga" | "aaga" ) ( "serku" | "seku" ) ] [ ";" ] ;
 
-ExternDecl     := "veliyil" [ STRING_LIT ] "seyal" IDENT "(" [ ParamList ] ")" [ ":" Type ] ";" ;
+ExternDecl     := "veliyil" [ STRING_LIT ] ( ExternSig | "{" { ExternAliasOrSig } "}" ) ;
+ExternAliasOrSig := [ IDENT "=" ] [ "seyal" ] IDENT "(" [ ExternParams ] ")" [ ":" Type ] ";" ;
 
-FuncDecl       := "seyal" ( IDENT | "thodakkam" ) "(" [ ParamList ] ")" [ ":" Type ] Block ;
-ParamList      := Param { "," Param } ;
-Param          := IDENT ":" Type ;
+FuncDecl       := [ "maradha" ] "seyal" ( IDENT | "thodakkam" ) [ GenParams ] "(" [ ParamList ] ")" [ ":" Type ] Block ;
+ExtensionDecl  := "virivu" IDENT "{" { FuncDecl } "}" ;
+TestDecl       := "sothanai" STRING_LIT Block ;
 
-TypeDecl       := "vagai" IDENT ( StructBody | EnumBody | ClassBody | "=" Type ";" ) ;
-StructBody     := "kattamaippu" "{" { FieldDecl } "}" ;
-FieldDecl      := IDENT ":" Type ";" ;
-EnumBody       := "pattiyal" "{" [ IDENT { "," IDENT } [ "," ] ] "}" ;
-ClassBody      := "vaguppu" "{" { AccessSection } "}" ;
-AccessSection  := ( "pothu" | "thani" ) ":" { ClassMember } ;
-ClassMember    := FieldDecl | ConstructorDecl | FuncDecl ;
-ConstructorDecl:= "uruvakku" "(" [ ParamList ] ")" Block ;
-
-Type           := PrimitiveType | ArrayType | PointerType | IDENT ;
-PrimitiveType  := "en" | "en8" | "en16" | "en32" | "en64"
-                | "u_en" | "u_en8" | "u_en16" | "u_en32" | "u_en64"
-                | "thasam" | "thasam32" | "thasam64"
-                | "ezhuthu" | "sorgal"
-                | "alavu" | "u_alavu" | "boolium" | "inmai" ;
-ArrayType      := "[" Type ";" INT_LIT "]" ;
+Type           := PrimitiveType | VectorType | SliceType | ArrayType | PointerType | FuncType | NamedType ;
+VectorType     := "v4f32" | "v4f64" | "v4i32" ;
+SliceType      := "[" Type "]" ;
+ArrayType      := "[" Type ";" ConstExpr "]" ;
 PointerType    := "*" Type ;
-
-Block          := "{" { Stmt } "}" ;
-
-Stmt           := VarDecl
-                | ConstDecl
-                | TypeDecl
-                | IfStmt
-                | WhileStmt
-                | DoWhileStmt
-                | LoopStmt
-                | ForStmt
-                | ForeachStmt
-                | MatchStmt
-                | ReturnStmt
-                | BreakStmt
-                | ContinueStmt
-                | AssignOrExprStmt ;
-
-VarDecl        := "edu" [ "maari" ] IDENT ( ":" Type "=" Expr | ":=" Expr ) ";" ;
-ConstDecl      := "maradha" IDENT ( ":" Type "=" Expr | ":=" Expr ) ";" ;
-
-CondMarker     := ( "@" | "^" ) "(" Expr ")" ;
-
-IfStmt         := CondMarker "enil" Block
-                  { CondMarker "allathu" "enil" Block }
-                  [ "illayanil" Block ] ;
-
-WhileStmt      := CondMarker "varai" Block ;
-DoWhileStmt    := "sei" Block CondMarker "varai" ;
-
-LoopStmt       := "sutri" Block ;
-ForStmt        := "ovvoru" "(" [ VarDecl | AssignExpr ";" ] [ Expr ] ";" [ AssignExpr ] ")" Block ;
-ForeachStmt    := "ovvondraga" IDENT "ul" Expr Block ;
-
-MatchStmt      := "poruthu" Expr "{" { "nilai" Expr Block } [ "matravai" Block ] "}" ;
-
-ReturnStmt     := "thiruppu" [ Expr ] ";" ;
-BreakStmt      := "niruthu" ";" ;
-ContinueStmt   := "thodaru" ";" ;
-
-AssignOrExprStmt := Expr [ "=" Expr ] ";" ;
-
-Expr           := TernaryExpr ;
-TernaryExpr    := CastExpr [ "?" Expr ":" TernaryExpr ] ;
-CastExpr       := LogicalOr { "aaga" Type } ;
-LogicalOr      := LogicalAnd { "||" LogicalAnd } ;
-LogicalAnd     := Equality { "&&" Equality } ;
-Equality       := Relational { ( "==" | "!=" ) Relational } ;
-Relational     := Additive { ( "<" | "<=" | ">" | ">=" ) Additive } ;
-Additive       := Multiplicative { ( "+" | "-" ) Multiplicative } ;
-Multiplicative := Unary { ( "*" | "/" | "%" ) Unary } ;
-Unary          := ( "!" | "-" | "&" | "*" ) Unary | Postfix ;
-Postfix        := Primary { CallSuffix | MemberSuffix | IndexSuffix } ;
-CallSuffix     := "(" [ ArgList ] ")" ;
-MemberSuffix   := "." IDENT ;
-IndexSuffix    := "[" Expr "]" ;
-ArgList        := Expr { "," Expr } ;
-
-Primary        := INT_LIT | FLOAT_LIT | CHAR_LIT | STRING_LIT
-                | "aam" | "illai" | "verumai" | "suya"
-                | IDENT
-                | StructLit
-                | "(" Expr ")" ;
-StructLit      := IDENT "{" [ FieldInit { "," FieldInit } [ "," ] ] "}" ;
-FieldInit      := IDENT ":" Expr ;
 ```
-
----
-
-## 4. Type System & Scoping Rules
-
-### 4.1 Primitive Types & LLVM Mapping
-| Iyal Type | Size / Signedness | LLVM IR Type |
-|---|---|---|
-| `en`, `en64` | 64-bit signed | `i64` |
-| `en8`, `en16`, `en32` | 8/16/32-bit signed | `i8`, `i16`, `i32` |
-| `u_en`, `u_en64` | 64-bit unsigned | `i64` |
-| `u_en8`, `u_en16`, `u_en32` | 8/16/32-bit unsigned | `i8`, `i16`, `i32` |
-| `alavu` | target pointer-sized signed | `i64` (on 64-bit) |
-| `u_alavu` | target pointer-sized unsigned | `i64` (on 64-bit) |
-| `thasam`, `thasam64` | 64-bit IEEE-754 float | `double` |
-| `thasam32` | 32-bit IEEE-754 float | `float` |
-| `ezhuthu` | 8-bit char | `i8` |
-| `sorgal` | Modern length-tracked string (`s.alavu`) | `%iyal.sorgal = type { ptr, i64 }` |
-| `boolium` | 1-bit boolean | `i1` |
-| `inmai` | unit / void | `void` |
-
-### 4.2 Composite & OOP Types
-- **Structs (`kattamaippu`):** Nominal record types lowered to `llvm::StructType`. Fields are laid out in declaration order.
-- **Enums (`pattiyal`):** Nominal integer-backed enumerations (`i64`), with variants assigned `0, 1, 2, ...`. Accessed as `EnumName.Variant` or `Variant` inside `poruthu`.
-- **Classes (`vaguppu`):** Nominal types lowered to `llvm::StructType` (data fields) + mangled free functions `ClassName__method(suya : *ClassName, ...)`. Access control (`pothu` / `thani`) is enforced during semantic analysis.
-- **Arrays (`[T; N]`):** Fixed-size stack arrays lowered to `llvm::ArrayType`.
-- **Pointers (`*T`):** Opaque pointers (`ptr` in LLVM 17+) with tracked pointee type `T` in the Iyal type checker.
-
-### 4.3 Mutability & Constness
-- `maradha` (`const`): Immutable binding; cannot be reassigned and must be initialized at declaration.
-- `edu x := ...`: Immutable `let` binding; cannot be reassigned after initialization.
-- `edu maari x := ...`: Mutable binding; may be reassigned via `=`, and its fields may be mutated.
-
-### 4.4 Scoping Rules
-- **Lexical block scoping:** Every `{ ... }` introduces a new scope nested inside its enclosing scope.
-- **Shadowing:** Inner scopes may shadow outer `edu`/`maradha` bindings; redeclaring the same name in the *same* scope is a semantic error.
-- **Top-level visibility:** Top-level `seyal`, `veliyil seyal`, `vagai`, and `maradha` declarations are visible across the entire translation unit (order-independent for functions and types).
-- **Class scope:** Inside `vaguppu` methods and `uruvakku` constructors, `suya` is implicitly bound to `*ClassName` (mutable inside non-const methods and constructors), and `thani` members are accessible only within the same class.
-
----
-
-## 5. v0.7–v0.8 Extensions
-
-### 5.1 Compile-Time Constant Folding & Fixed Arrays
-- Integer expressions declared with `maradha` (`+`, `-`, `*`, `/`, `%`, bitwise ops, shifts) are folded at compile time and can size fixed stack arrays directly: `[en; BUF_SIZE]`.
-
-### 5.2 Dynamic Trait Objects (`oppu`)
-- An `oppu` interface value (`vagai Writer oppu { seyal write(s : sorgal) : en; }`) acts as both a static generic constraint `<T : Writer>` and a fat-pointer dynamic trait object `{ ptr data, ptr vtable }` supporting heterogeneous arrays `[Writer; N]` and runtime vtable dispatch.
-
-### 5.3 Slices, Ranges, Ternary `if`, Generic Enums, Propagation (`?`), & String Interpolation
-- **Ternary conditional (`cond ? thenExpr : elseExpr`):** Short-circuiting right-associative conditional expression (`boolium` condition, compatible branch types including `oppu` trait unification and compile-time `maradha` folding), disambiguated cleanly from postfix `?` propagation.
-- `[T]` slices carry `.alavu` (length) and bounds checks; `a..b` / `a..=b` range expressions work in `ovvondraga i ul 0..n` loops.
-- `Thervu<T>` (`Ulladhu`, `Illai`) and `Mudivu<T, E>` (`Sari`, `Thavaru`) support `?` early-return error propagation.
-- Double-quoted strings support inline `{expr}` interpolation (`\"x = {x}\"`).
-
-### 5.4 Built-In Unit Tests (`sothanai`) & `urudhi!`
-- Top-level `sothanai "test description" { ... }` blocks are skipped in normal binary builds and discovered/executed by `iyalc test [file|dir]` or `iyalc <file> --test`.
-- The built-in `urudhi!(cond)` macro checks boolean invariants inside tests and records failures with source location.
-
-### 5.5 Static Diagnostics & Warnings
-- Semantic analysis emits non-fatal warnings (`echarikkai`) in `iyalc` and `iyal-lsp` for non-exhaustive `poruthu` matches over `pattiyal` enums, unused local variables (silenced with `_name`), and unreachable statements after `thiruppu`/`niruthu`/`thodaru`.
-
-### 5.6 Project Manifest (`iyal.toml`) & Tooling
-- `iyalc init [name]`, `iyalc build`, `iyalc run`, `iyalc test`, `iyalc clean`, and `iyalc fmt` read `[package]` (`name`, `version`, `entry`, `opt`, `target`, `libs`, `lib_dirs`), `[link]` (`libs`, `lib_dirs`), and local `[dependencies]` (`dep = { path = "..." }`) from `iyal.toml`, plus `-l`, `-L`, and `--target <triple>` flags.
-- `iyal-fmt [-w|--check] <file|dir>` formats `.iyal` code consistently, and `iyal-lsp` provides diagnostics/hover/definitions/completions.
-
-### 5.7 Intrinsics & Standard Library Modules (`std/`)
-- Built-in intrinsics: `bit_ctpop!`, `bitClz!`, `bitCtz!`, `bit_bswap32!`, `bit_bswap64!`, `atomic_load!`, `atomic_store!`, `atomic_add!`, `atomic_cas!`.
-- Standard modules: `io`, `sorgal`, `ninaivu`, `pattiyal`, `adukku`, `attavanai`, `mudivu`, `nool`, `atomics`, `neram`, `json`, `kanitham` (`Vec2`/`Vec3`/`Vec4`/`Mat4`), `path`, `fs`, `http`, `packet`, `cli`, `os`, `syscalls` (`ninaivuMap`/`ninaivuUnmap`), and `net` (`ValaiThodarbu`/`UdpThodarbu`, DNS, non-blocking, `pollRead`).
