@@ -1,36 +1,150 @@
 # Iyal C/C++ FFI & Calling Convention
 
-## 1. Declaration Syntax
-External C/C++ functions are declared using `veliyil`:
+Iyal compiles directly to native object code through LLVM and shares C's memory layout and platform ABI (System V AMD64 on Linux/macOS, Microsoft x64 on Windows). You can call C/system APIs with zero marshalling glue, bind C functions under idiomatic camelCase names, or export Iyal code as C-callable libraries.
+
+---
+
+## 1. Importing C Functions: Three Ways
+
+### A. Single `veliyil` Declaration
+
+Use `veliyil` ("outside / external") for one-off C symbols. `"C"` is optional and defaults to the platform C ABI:
 
 ```iyal
-veliyil "C" seyal printf(fmt : sorgal, ...) : en;
-veliyil "C" seyal puts(s : sorgal) : en;
-veliyil "C" seyal malloc(bytes : u_alavu) : *ezhuthu;
-veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
+veliyil "C" seyal puts(s : *ezhuthu) : en32;
+veliyil "C" seyal printf(fmt : *ezhuthu, ...) : en32;   // Variadic
 ```
 
-The ABI string `"C"` is optional and defaults to `"C"` (the platform C calling convention: System V AMD64 on Linux/macOS, Win64 x64 on Windows).
+### B. Grouped `veliyil "C" { ... }` Block
 
-## 2. Type Marshalling Table
+Group multiple C runtime declarations without repeating `veliyil "C"` on every line:
+
+```iyal
+veliyil "C" {
+    malloc(bytes : u_alavu) : *ezhuthu;
+    free(ptr : *ezhuthu) : inmai;
+    strLen = strlen(s : *ezhuthu) : u_alavu;   // Alias C `strlen` -> Iyal `strLen`
+    absVal = abs(x : en32) : en32;             // Alias C `abs` -> Iyal `absVal`
+}
+```
+
+### C. Dedicated `.iyaleffi` Interface Files (Recommended for Libraries)
+
+Put external C declarations in a `.iyaleffi` file — no `veliyil` keyword is needed inside `.iyaleffi` files. You can also bind any C symbol to a custom Iyal identifier with `desiredName = [seyal] cSymbol(...)`:
+
+`my_libc.iyaleffi`:
+```iyal
+// Plain C declarations
+malloc(bytes : u_alavu) : *ezhuthu;
+free(ptr : *ezhuthu) : inmai;
+
+// Re-aliased declarations (`seyal` keyword is optional)
+cStrLen = strlen(s : *ezhuthu) : u_alavu;
+cAbs = seyal abs(x : en32) : en32;
+```
+
+Then import it cleanly from any `.iyal` file using standard `seku`:
+
+```iyal
+seku my_libc { cStrLen, cAbs, malloc, free }
+seku my_libc { cAbs } ithai CB aga serku
+
+seyal thodakkam() : en {
+    edu buf : *ezhuthu = malloc(16);
+    free(buf);
+    edu n := cStrLen(c_sorgal!("Vanakkam")) aaga en;
+    edu a := cAbs(-15 aaga en32) aaga en;
+    edu b := CB.cAbs(-5 aaga en32) aaga en;
+    thiruppu n + a + b; // 28
+}
+```
+
+The standard library ships [`std/effi.iyaleffi`](../std/effi.iyaleffi) with all POSIX/Win32 runtime, file, threading, timing, and socket primitives, which can be imported directly via `seku effi { ... }`.
+
+---
+
+## 2. Type Marshalling & `sorgal` Conversion
+
+Because Iyal's modern `sorgal` is a 16-byte length-tracked fat slice (`{ ptr : *ezhuthu, alavu : u_alavu }`) while C APIs expect `const char*` (`*ezhuthu`), use `c_sorgal!` and `sorgal!` at FFI boundaries:
 
 | Iyal Type | C / C++ Equivalent | LLVM IR Type | Notes |
 |---|---|---|---|
-| `en` | `int64_t` | `i64` | Signed 64-bit integer |
-| `u_en` | `uint64_t` | `i64` | Unsigned 64-bit integer |
-| `alavu` | `intptr_t` / `ptrdiff_t` | `i64` | Signed pointer-sized int |
-| `u_alavu` | `size_t` | `i64` | Unsigned pointer-sized int |
-| `thasam` | `double` | `double` | 64-bit IEEE-754 float |
-| `ezhuthu` | `char` / `int8_t` | `i8` | 8-bit character |
-| `sorgal` | `const char*` | `ptr` | Null-terminated UTF-8 string |
-| `boolium` | `bool` | `i1` | Zero-extended to `i8` at ABI boundary |
-| `*T` | `T*` | `ptr` | Opaque pointer |
+| `en`, `en64` | `int64_t` | `i64` | Signed 64-bit integer |
+| `en8`, `en16`, `en32` | `int8_t`, `int16_t`, `int32_t` | `i8`, `i16`, `i32` | Exact-width signed integers |
+| `u_en`, `u_en64` | `uint64_t` | `i64` | Unsigned 64-bit integer |
+| `u_en8`, `u_en16`, `u_en32` | `uint8_t`, `uint16_t`, `uint32_t` | `i8`, `i16`, `i32` | Exact-width unsigned integers |
+| `alavu` | `intptr_t` / `ptrdiff_t` | `i64` (64-bit) | Signed pointer-sized int |
+| `u_alavu` | `size_t` / `uintptr_t` | `i64` (64-bit) | Unsigned pointer-sized int |
+| `thasam`, `thasam64` | `double` | `double` | 64-bit IEEE-754 float |
+| `thasam32` | `float` | `float` | 32-bit IEEE-754 float |
+| `ezhuthu` | `char` / `int8_t` | `i8` | 8-bit character / byte |
+| `boolium` | `bool` / `uint8_t` | `i1` | Extended to byte at C ABI calls |
+| `*T` | `T*` | `ptr` | Opaque pointer (`verumai` = `NULL`) |
+| `sorgal` | `struct { const char* ptr; size_t len; }` | `%iyal.sorgal` | Fat slice passed by value; convert with `c_sorgal!(s)` |
+| `*ezhuthu` | `const char*` / `char*` | `ptr` | C-string pointer; wrap into Iyal with `sorgal!(p)` |
 | `inmai` | `void` | `void` | Unit / void return |
 
-## 3. Calling Convention, Callbacks & Linking
-- **Free functions & `veliyil "C"`:** Unmangled C linkage (`ExternalLinkage`).
-- **Entry point:** `seyal thodakkam() : en` is emitted as `@__iyal_thodakkam` with a generated C ABI `@main() -> i32` wrapper.
-- **OOP methods (`vaguppu`):** Lowered to `ClassName__method(suya : *ClassName, ...)` using C struct layout (`%ClassName = type { ... }`), making it straightforward to pass Iyal struct/class pointers across C FFI boundaries.
-- **Variadic C functions:** Supported via `...` in `veliyil` parameter lists (e.g. `printf`).
-- **C Callbacks (`seyal(...)` parameters on `veliyil`):** Function parameters in `veliyil "C"` declarations lower to raw C function pointers (`ptr`). Passing a named Iyal `seyal` function or captureless inline lambda passes the native C-ABI entry point directly (compatible with `qsort`, SDL/Raylib callbacks, etc.).
-- **Linking external libraries:** Pass `-l<lib>` / `-L<dir>` (and optional `--target <triple>`) on the `iyalc` CLI or set `libs = [...]`, `lib_dirs = [...]`, and `target = "..."` in `iyal.toml`.
+### `c_sorgal!` and `sorgal!`
+
+- `c_sorgal!(s : sorgal) -> *ezhuthu`: Extracts the underlying pointer (null-terminated for string literals and stdlib heap strings).
+- `sorgal!(cstr : *ezhuthu) -> sorgal`: Measures a null-terminated C string via `strlen` semantics and returns a fat `sorgal { ptr, alavu }`. Null-checks should be done before wrapping if a C call can return `verumai`.
+
+---
+
+## 3. Calling Convention, Struct Layout & C Callbacks
+
+- **Free functions & `veliyil`:** Free `seyal` declarations use unmangled external C linkage. Note that `seyal thodakkam()` is emitted as `@__iyal_thodakkam` and wrapped by a generated C entry point `@main(argc, argv) -> i32`.
+- **Structs (`kattamaippu`):** Lowered in field declaration order using standard C alignment. Use `@packed` for byte-packed wire/hardware structs or `@align(N)` (power-of-two) for cache-line or SIMD alignment.
+- **OOP methods (`vaguppu`):** Fields follow C struct layout (`%ClassName`); methods lower to free C-ABI functions named `ClassName__method(suya : *ClassName, ...)`.
+- **Zero-overhead C callbacks:** Passing a named `seyal` or captureless lambda (`(a, b) => ...`) to a `veliyil` parameter typed `seyal(...) : Ret` passes the native C-ABI function pointer directly — compatible with `qsort`, `signal`, GLFW/SDL/Raylib callbacks, and C event loops:
+
+```iyal
+veliyil "C" seyal qsort(base : *ezhuthu, n : u_alavu, sz : u_alavu,
+                        cmp : seyal(*ezhuthu, *ezhuthu) : en32) : inmai;
+
+seyal cmpEn(pa : *ezhuthu, pb : *ezhuthu) : en32 {
+    edu a := *(pa aaga *en);
+    edu b := *(pb aaga *en);
+    @(a < b) enil { thiruppu -1 aaga en32; }
+    @(a > b) enil { thiruppu 1 aaga en32; }
+    thiruppu 0 aaga en32;
+}
+```
+
+---
+
+## 4. Exporting Libraries & Linking
+
+### Building a Static or Shared Library + C Header
+
+Compile an Iyal module as a C-linkable library and emit its matching `.h` header automatically:
+
+```bash
+# Static archive + C header
+iyalc math_lib.iyal --lib --emit-header math_lib.h -o libmath_lib.a
+
+# Shared library (.so on Linux, .dylib on macOS, .dll on Windows)
+iyalc math_lib.iyal --shared --emit-header math_lib.h -o math_lib.so
+```
+
+### Linking External C Libraries
+
+On the CLI:
+
+```bash
+iyalc app.iyal -L./third_party/lib -lraylib -lm -o app
+```
+
+Or permanently in `iyal.toml`:
+
+```toml
+[link]
+libs = ["raylib", "m"]
+lib_dirs = ["./third_party/lib"]
+```
+
+Cross-compile object files or binaries for another architecture/OS:
+
+```bash
+iyalc app.iyal -c --target x86_64-linux-gnu -o app_linux.o
+```
