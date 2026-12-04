@@ -1,0 +1,191 @@
+// ============================================================================
+// Iyal Example 02: Structs, Virivu Extensions, Attributes, Destructuring,
+//                  Match Guards, Coalescing (`??`), Try (`?`), OOP & Generics
+// ----------------------------------------------------------------------------
+// Run this file directly:
+//   iyalc --run examples/02_types_oop_and_ergonomics.iyal
+// Build as a C-callable static library + C header (`--export_c` / `@packed`):
+//   iyalc examples/02_types_oop_and_ergonomics.iyal --lib --emit-header math.h -o libmath.a
+// ============================================================================
+
+seku io { achidu, achidu_en }
+seku pattiyal { Pattiyal }
+seku attavanai { Attavanai, hash_sorgal }
+seku sorgal { sorgal_samam }
+
+// ----------------------------------------------------------------------------
+// 1. Memory Layout & Compiler Attributes
+// ----------------------------------------------------------------------------
+// `@packed` eliminates struct padding (useful for binary network/file wire headers).
+@packed
+vagai NetHeader kattamaippu {
+    version : u_en8;
+    flags   : u_en16;
+    seq     : u_en32;
+}
+
+// `@align(16)` forces 16-byte struct alignment (ideal for cache lines / SIMD data).
+@align(16)
+vagai Vec2 kattamaippu {
+    x : thasam;
+    y : thasam;
+}
+
+// `@inline` hints LLVM to inline hot math helpers; `@export_c` exports C ABI symbol.
+@inline
+@export_c
+seyal iyal_fast_abs(v : en32) : en32 {
+    thiruppu (v < 0) ? -v : v;
+}
+
+// ----------------------------------------------------------------------------
+// 2. Extension Blocks (`virivu`) & Operator Overloading (`__add`, `__sub`, `__eq`)
+// ----------------------------------------------------------------------------
+// Attach methods and operators to any struct/type outside its definition.
+virivu Vec2 {
+    seyal dot(other : Vec2) : thasam {
+        thiruppu suya.x * other.x + suya.y * other.y;
+    }
+
+    seyal __add(rhs : Vec2) : Vec2 {
+        thiruppu Vec2 { x: suya.x + rhs.x, y: suya.y + rhs.y };
+    }
+
+    seyal __sub(rhs : Vec2) : Vec2 {
+        thiruppu Vec2 { x: suya.x - rhs.x, y: suya.y - rhs.y };
+    }
+
+    seyal __eq(rhs : Vec2) : boolium {
+        thiruppu suya.x == rhs.x && suya.y == rhs.y;
+    }
+}
+
+// ----------------------------------------------------------------------------
+// 3. Generic Tagged Unions (`pattiyal`), Error Propagation (`?`) & Coalescing (`??`)
+// ----------------------------------------------------------------------------
+vagai Mudivu<T, E> pattiyal {
+    Ok(T),
+    Err(E)
+}
+
+vagai PacketOpt pattiyal {
+    Empty,
+    Val(en)
+}
+
+seyal parse_positive(n : en) : Mudivu<en, en> {
+    @(n <= 0) enil { thiruppu Mudivu<en, en>.Err(-1); }
+    thiruppu Mudivu<en, en>.Ok(n * 2);
+}
+
+// `?` unwraps `Ok(v)` or early-returns `Err(e)` from the enclosing function.
+seyal double_sum(a : en, b : en) : Mudivu<en, en> {
+    edu va : en = parse_positive(a)?;
+    edu vb : en = parse_positive(b)?;
+    thiruppu Mudivu<en, en>.Ok(va + vb);
+}
+
+// ----------------------------------------------------------------------------
+// 4. OOP Classes (`vaguppu`), RAII Destructors (`azhi`), & Trait Interfaces (`oppu`)
+// ----------------------------------------------------------------------------
+vagai Scorable oppu {
+    seyal weight() : en;
+}
+
+vagai Player vaguppu : Scorable {
+    thani:
+        hp : en;
+    pothu:
+        uruvakku(initial_hp : en) {
+            suya.hp = initial_hp;
+        }
+        seyal take_damage(dmg : en) : inmai {
+            suya.hp -= dmg;
+        }
+        seyal weight() : en {
+            thiruppu suya.hp;
+        }
+        azhi() {
+            // Deterministic RAII cleanup runs automatically when Player leaves scope.
+            suya.hp = 0;
+        }
+}
+
+seyal read_weight(item : Scorable) : en {
+    thiruppu item.weight();
+}
+
+// Generic function over any type `T`
+seyal pick_max<T>(a : T, b : T) : T {
+    thiruppu (a > b) ? a : b;
+}
+
+seyal thodakkam() : en {
+    achidu("=== 02. Types, OOP & Ergonomics ===");
+
+    edu maari total : en = 0;
+
+    // `@packed` struct size check: u_en8(1) + u_en16(2) + u_en32(4) = 7 bytes
+    edu hdr := NetHeader { version: 1 aaga u_en8, flags: 2 aaga u_en16, seq: 100 aaga u_en32 };
+    @(alavu_of(NetHeader) == 7 && hdr.seq == 100) enil {
+        total += 10; // 10
+    }
+
+    // `virivu` methods + overloaded operators (`+`, `==`)
+    edu v1 := Vec2 { x: 2.0, y: 3.0 };
+    edu v2 := Vec2 { x: 4.0, y: 1.0 };
+    edu v3 := v1 + v2; // (6.0, 4.0)
+    @(v3 == Vec2 { x: 6.0, y: 4.0 }) enil {
+        total += v3.dot(Vec2 { x: 1.0, y: 2.0 }) aaga en; // 6 + 8 = +14 -> 24
+    }
+
+    // Struct destructuring (`edu { x, y } := ...` and renamed mutable `edu { maari x: dx, y: dy } := ...`)
+    edu { x, y } := v3;
+    edu { maari x: dx, y: dy } := v1;
+    dx += 1.0; // 3.0
+    total += (x + y + dx + dy) aaga en; // 6+4+3+3 = +16 -> 40
+
+    // Match guards `@(cond)` in `poruthu`
+    edu pkt := PacketOpt.Val(15);
+    poruthu pkt {
+        nilai PacketOpt.Val(n) @(n > 20) {
+            total += 999; // guard prevents match when n == 15
+        }
+        nilai PacketOpt.Val(n) @(n == 15) {
+            total += n + 5; // +20 -> 60
+        }
+        matravai {
+            total += 1;
+        }
+    }
+
+    // `?` propagation + `??` null/result coalescing
+    edu good := double_sum(3, 4);    // Ok(6 + 8) = Ok(14)
+    edu bad  := double_sum(-2, 4);   // Err(-1)
+    total += good ?? 0;              // +14 -> 74
+    total += bad ?? 6;               // Err triggers fallback +6 -> 80
+
+    // Pointer null coalescing with `??`
+    edu fallback_ptr : *en = &total;
+    edu maari maybe_ptr : *en = verumai aaga *en;
+    edu resolved : *en = maybe_ptr ?? fallback_ptr;
+    @(*resolved == 80) enil { total += 5; } // 85
+
+    // OOP + `oppu` interface dispatch + generic function + stdlib containers
+    edu p := Player(25);
+    p.take_damage(5);
+    total += read_weight(p); // +20 -> 105
+    total += pick_max<en>(3, 9); // +9 -> 114
+
+    edu list := Pattiyal<en>(4);
+    list.serkkavum(10);
+    edu map := Attavanai<sorgal, en>(8, hash_sorgal, sorgal_samam);
+    map.podu("score", 6);
+    total += list.edukkavum(0) + map.edukkavum("score", 0); // +16 -> 130
+
+    total += iyal_fast_abs(-5 aaga en32) aaga en; // +5 -> 135
+
+    achidu("Final score (expected 135):");
+    achidu_en(total);
+    thiruppu (total == 135) ? 0 : 1;
+}

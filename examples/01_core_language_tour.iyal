@@ -1,0 +1,144 @@
+// ============================================================================
+// Iyal Example 01: Core Language Tour, Control Flow, CTFE & Unit Tests
+// ----------------------------------------------------------------------------
+// Run this file directly:
+//   iyalc --run examples/01_core_language_tour.iyal
+// Run embedded `sothanai` unit tests:
+//   iyalc test examples/01_core_language_tour.iyal
+// Inspect MIR (CFG + missing-return reachability analysis):
+//   iyalc examples/01_core_language_tour.iyal --emit-mir -o core.mir
+// ============================================================================
+
+// Selective imports: import only the symbols we use from standard library modules.
+seku io { achidu, achidu_en }
+seku sorgal { sorgal_samam }
+
+// ----------------------------------------------------------------------------
+// 1. Compile-Time Function Evaluation (CTFE) with `maradha seyal`
+// ----------------------------------------------------------------------------
+// Functions marked `maradha seyal` can be evaluated by the semantic analyzer at
+// compile time whenever called in `maradha` constants or fixed array sizes `[T; N]`.
+maradha seyal ct_factorial(n : en) : en {
+    @(n <= 1) enil { thiruppu 1; }
+    thiruppu n * ct_factorial(n - 1);
+}
+
+maradha seyal ct_fib(n : en) : en {
+    edu maari a : en = 0;
+    edu maari b : en = 1;
+    edu maari i : en = 0;
+    @(i < n) varai {
+        edu tmp : en = a + b;
+        a = b;
+        b = tmp;
+        i += 1;
+    }
+    thiruppu a;
+}
+
+// Compile-time constant folded at build time (zero runtime cost).
+maradha FACT_5 : en = ct_factorial(5); // 120
+
+// Integer literals coerce automatically to sized integer constants (`en8`..`en64`, `u_en8`..`u_en64`, `u_alavu`)
+// without needing redundant `aaga` casts.
+maradha FLAG_READ : en32 = 1;
+maradha DEFAULT_PORT : u_en16 = 8080;
+
+// ----------------------------------------------------------------------------
+// 2. Default Parameters, Named Arguments & Type Annotations
+// ----------------------------------------------------------------------------
+// Signed integers:   en (i64), en8, en16, en32, en64, alavu (isize)
+// Unsigned integers: u_en (u64), u_en8, u_en16, u_en32, u_en64, u_alavu (usize)
+// Floats / chars:    thasam (f64), thasam32 (f32), thasam64 (f64), ezhuthu (i8)
+// Booleans / text:   boolium (`aam` / `illai`), sorgal (`{ data, u_alavu alavu }`)
+seyal compute_score(base : en, bonus : en = 10, multiplier : u_en32 = 2) : en {
+    thiruppu (base + bonus) * (multiplier aaga en);
+}
+
+// ----------------------------------------------------------------------------
+// 3. Closures & Scope-Exit Cleanup (`mudivil`)
+// ----------------------------------------------------------------------------
+seyal demo_defer_and_closure(scale : en) : en {
+    edu maari total : en = 0;
+
+    // `mudivil` (defer) executes right before the enclosing scope/function returns.
+    mudivil {
+        achidu("  [mudivil] cleanup block executed cleanly on return");
+    }
+
+    // Anonymous lambda capturing `scale` by value.
+    edu mul_by_scale := seyal(x : en) : en {
+        thiruppu x * scale;
+    };
+    total += mul_by_scale(4); // 4 * 3 = 12
+    thiruppu total;
+}
+
+// ----------------------------------------------------------------------------
+// 4. Embedded Unit Test Block (`sothanai`)
+// ----------------------------------------------------------------------------
+// Skipped during normal `--run` / `build`, executed by `iyalc test`.
+sothanai "core language arithmetic & CTFE" {
+    urudhi!(FACT_5 == 120);
+    urudhi!(ct_fib(6) == 8);
+    urudhi!(compute_score(multiplier: 3, base: 5) == 45);
+}
+
+// ----------------------------------------------------------------------------
+// 5. Entry Point: `seyal thodakkam() : en`
+// ----------------------------------------------------------------------------
+seyal thodakkam() : en {
+    achidu("=== 01. Iyal Core Language Tour ===");
+
+    // Immutable (`edu`) vs mutable (`edu maari`) bindings & type inference (`:=`)
+    edu version : u_en8 = 1;
+    edu maari acc : en = 0;
+
+    // Fixed-size array whose length is computed at compile time by `ct_fib(5)` == 5!
+    edu table : [en; ct_fib(5)] = [2, 4, 6, 8, 10];
+    ovvondraga item ul table {
+        acc += item; // 2 + 4 + 6 + 8 + 10 = 30
+    }
+
+    // Standard `ovvoru` (C-style loop) with `thodaru` (continue) & `niruthu` (break)
+    ovvoru (edu maari i : en = 0; i < 6; i += 1) {
+        @(i == 1) enil { thodaru; } // skip 1
+        @(i == 4) enil { niruthu; } // stop at 4
+        acc += i;                   // +0 +2 +3 = +5 -> 35
+    }
+
+    // `enil` / `allathu enil` / `illayanil` branching
+    edu flag : en32 = FLAG_READ;
+    @(flag == 0) enil {
+        acc -= 100;
+    } ^(flag == 1 && DEFAULT_PORT == 8080) allathu enil {
+        acc += 5; // 40
+    } illayanil {
+        acc -= 50;
+    }
+
+    // Ternary expression (`cond ? a : b`) coerces integer literals automatically:
+    // here `1` adopts `u_alavu` to match `raw_len` without requiring `aaga u_alavu`.
+    edu raw_len : u_alavu = 0;
+    edu safe_len : u_alavu = (raw_len == 0) ? 1 : raw_len;
+    acc += safe_len aaga en; // 41
+
+    // String interpolation `{...}` & pure-Iyal length-tracked `sorgal`
+    edu lang := "Iyal";
+    edu banner := "Lang={lang}, v={version aaga en}, FACT_5={FACT_5}";
+    achidu(banner);
+    @(sorgal_samam(lang, "Iyal")) enil {
+        acc += lang.alavu aaga en; // +4 = 45
+    }
+
+    // Positional, default, and named arguments
+    edu named_val : en = compute_score(multiplier: 3, base: 5); // (5 + 10) * 3 = 45
+    acc += named_val;                                         // 90
+
+    // Closure + `mudivil` defer
+    acc += demo_defer_and_closure(3); // +12 = 102
+
+    achidu("Final score (expected 102):");
+    achidu_en(acc);
+    thiruppu (acc == 102) ? 0 : 1;
+}
