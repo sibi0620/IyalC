@@ -218,7 +218,7 @@ if(IYAL_ENABLE_LLVM)
     add_executable(test_v11_next_gen tests/test_v11_next_gen.cpp)
     target_link_libraries(test_v11_next_gen PRIVATE iyal_compiler)
     target_compile_definitions(test_v11_next_gen PRIVATE IYAL_BUILD_BIN_DIR="$<TARGET_FILE_DIR:iyalc>")
-    add_dependencies(test_v11_next_gen iyalc iyal-lsp)
+    add_dependencies(test_v11_next_gen iyalc iyal-fmt iyal-lsp)
     add_test(
         NAME V11_NextGenFeatures
         COMMAND test_v11_next_gen

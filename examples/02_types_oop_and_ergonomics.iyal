@@ -8,7 +8,7 @@
 //   iyalc examples/02_types_oop_and_ergonomics.iyal --lib --emit-header math.h -o libmath.a
 // ============================================================================
 
-seku io { achidu, achidu_en }
+seku io { achiduVari }
 seku pattiyal { Pattiyal }
 seku attavanai { Attavanai, hash_sorgal }
 seku sorgal { sorgal_samam }
@@ -121,7 +121,7 @@ seyal pick_max<T>(a : T, b : T) : T {
 }
 
 seyal thodakkam() : en {
-    achidu("=== 02. Types, OOP & Ergonomics ===");
+    achiduVari("=== 02. Types, OOP & Ergonomics ===");
 
     edu maari total : en = 0;
 
@@ -185,7 +185,6 @@ seyal thodakkam() : en {
 
     total += iyal_fast_abs(-5 aaga en32) aaga en; // +5 -> 135
 
-    achidu("Final score (expected 135):");
-    achidu_en(total);
+    achiduVari("v3 = %, total = % (expected 135)", v3, total);
     thiruppu (total == 135) ? 0 : 1;
 }

@@ -23,6 +23,10 @@ seyal achidu_inline(msg : sorgal) : inmai {
 
 seyal achidu(msg : sorgal) : inmai {
     achidu_inline(msg);
+}
+
+seyal achiduVari(msg : sorgal) : inmai {
+    achidu_inline(msg);
     putchar(10); // '\n'
 }
 
@@ -98,9 +102,9 @@ seyal achidu_hex(val : u_en) : inmai {
 
 seyal achidu_bool(b : boolium) : inmai {
     @(b) enil {
-        achidu("aam");
+        achiduVari("aam");
     } illayanil {
-        achidu("illai");
+        achiduVari("illai");
     }
 }
 

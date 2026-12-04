@@ -9,8 +9,9 @@
 //   iyalc examples/01_core_language_tour.iyal --emit-mir -o core.mir
 // ============================================================================
 
-// Selective imports: import only the symbols we use from standard library modules.
-seku io { achidu, achidu_en }
+// Selective imports: `achidu` & `achiduVari` also work directly as built-ins,
+// or via `seku io { achidu, achiduVari }`.
+seku io { achidu, achiduVari }
 seku sorgal { sorgal_samam }
 
 // ----------------------------------------------------------------------------
@@ -63,7 +64,7 @@ seyal demo_defer_and_closure(scale : en) : en {
 
     // `mudivil` (defer) executes right before the enclosing scope/function returns.
     mudivil {
-        achidu("  [mudivil] cleanup block executed cleanly on return");
+        achiduVari("  [mudivil] cleanup block executed cleanly on return");
     }
 
     // Anonymous lambda capturing `scale` by value.
@@ -88,7 +89,7 @@ sothanai "core language arithmetic & CTFE" {
 // 5. Entry Point: `seyal thodakkam() : en`
 // ----------------------------------------------------------------------------
 seyal thodakkam() : en {
-    achidu("=== 01. Iyal Core Language Tour ===");
+    achiduVari("=== 01. Iyal Core Language Tour ===");
 
     // Immutable (`edu`) vs mutable (`edu maari`) bindings & type inference (`:=`)
     edu version : u_en8 = 1;
@@ -123,10 +124,12 @@ seyal thodakkam() : en {
     edu safe_len : u_alavu = (raw_len == 0) ? 1 : raw_len;
     acc += safe_len aaga en; // 41
 
-    // String interpolation `{...}` & pure-Iyal length-tracked `sorgal`
+    // String interpolation `$"..."` & Jai-style formatted `achidu` / `achiduVari`
     edu lang := "Iyal";
-    edu banner := "Lang={lang}, v={version aaga en}, FACT_5={FACT_5}";
-    achidu(banner);
+    edu banner := $"Lang={lang}, v={version aaga en}, FACT_5={FACT_5}";
+    achiduVari(banner);
+    achidu("Inline print -> ");
+    achiduVari($"lang={lang}, next={1 + 1}");
     @(sorgal_samam(lang, "Iyal")) enil {
         acc += lang.alavu aaga en; // +4 = 45
     }
@@ -138,7 +141,7 @@ seyal thodakkam() : en {
     // Closure + `mudivil` defer
     acc += demo_defer_and_closure(3); // +12 = 102
 
-    achidu("Final score (expected 102):");
-    achidu_en(acc);
+    // Jai-style universal `%` placeholder formatting (100%% escapes a literal '%')
+    achiduVari("Final score: % (100%% verified)", acc);
     thiruppu (acc == 102) ? 0 : 1;
 }

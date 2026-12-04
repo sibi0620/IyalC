@@ -48,6 +48,8 @@ public:
     std::string getResolvedSymbolName(const Expr* e) const;
     std::string resolveSymbolAlias(const std::string& name) const;
     TypePtr getTryReturnType(const Expr* e) const;
+    std::string getBuiltinPrintName(const CallExpr* call) const;
+    static std::vector<std::string> parsePrintFormatSegments(const std::string& fmt);
 
     struct CapturedVar {
         std::string name;
@@ -85,6 +87,7 @@ private:
     std::unordered_map<const Expr*, TypePtr> tryReturnTypes_;
     std::unordered_map<const LambdaExpr*, std::vector<CapturedVar>> lambdaCaptures_;
     std::unordered_map<const CallExpr*, std::vector<const Expr*>> resolvedCallArgs_;
+    std::unordered_map<const CallExpr*, std::string> builtinPrintCalls_;
     std::unordered_map<std::string, Symbol> allDeclaredSymbols_;
     std::vector<LambdaCaptureCtx> lambdaCaptureStack_;
 
@@ -154,6 +157,7 @@ private:
     TypePtr checkExpr(const Expr* expr);
     bool isLValueMutable(const Expr* expr, std::string& reasonOut) const;
     bool isAssignable(const TypePtr& target, const TypePtr& value) const;
+    void checkBuiltinPrintCall(const CallExpr* call, const std::string& fnName);
     void resolveCallArguments(const CallExpr* call, const TypePtr& fnTy, bool isCtor = false);
     void checkClassConstructorCall(const CallExpr* call, const TypePtr& clsTy);
     void checkTypeConstraints(const std::vector<std::string>& typeParams,

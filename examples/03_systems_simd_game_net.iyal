@@ -11,7 +11,7 @@
 // ============================================================================
 
 // Selective imports & module namespace alias (`ithai Alias aga serku`)
-seku io { achidu, achidu_en }
+seku io { achiduVari }
 seku kanitham { bit_count, bit_ctz } ithai K aga serku
 seku ninaivu { AdukkuNinaivu, NinaivuOthukki, BytesView }
 seku ringbuf { RingBuf }
@@ -27,7 +27,7 @@ seyal alloc_bytes(alloc : NinaivuOthukki, sz : u_alavu) : *ezhuthu {
 }
 
 seyal thodakkam() : en {
-    achidu("=== 03. Systems, SIMD, Concurrency & Net Reactor ===");
+    achiduVari("=== 03. Systems, SIMD, Concurrency & Net Reactor ===");
     edu maari score : en = 0;
 
     // ------------------------------------------------------------------------
@@ -114,7 +114,6 @@ seyal thodakkam() : en {
     }
     srv.moodu();
 
-    achidu("Final score (expected 140):");
-    achidu_en(score);
+    achiduVari("SIMD nxt = %, final score = % (expected 140)", nxt, score);
     thiruppu (score == 140) ? 0 : 1;
 }

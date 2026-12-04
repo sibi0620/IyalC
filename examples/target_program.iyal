@@ -1,4 +1,4 @@
-seku io { achidu, achidu_en }
+seku io { achiduVari, achidu_en }
 $sorgal { sorgal_alavu, sorgal_samam, sorgal_kandu } ithai str aga serku
 seku Pattiyal { EnPattiyal }
 
@@ -7,11 +7,11 @@ seyal thodakkam() : en {
     edu y := 2.0;
 
     @(x == 32) enil {
-        achidu("x is 32");
+        achiduVari("x is 32");
     } ^(x > 0) allathu enil {
-        achidu("x is positive");
+        achiduVari("x is positive");
     } illayanil {
-        achidu("x is non-positive");
+        achiduVari("x is non-positive");
     }
 
     edu maari count : en = 3;

@@ -320,6 +320,13 @@ std::string formatIyalSource(const std::string& input) {
                     }
                     continue;
                 }
+                if (c == '$' && i + 1 < codeLine.size() && codeLine[i + 1] == '"') {
+                    flushNormal();
+                    formattedBody += "$\"";
+                    ++i;
+                    state = LexState::StringLit;
+                    continue;
+                }
                 if (c == '"') {
                     flushNormal();
                     formattedBody.push_back('"');

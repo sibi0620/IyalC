@@ -448,6 +448,10 @@ Token Lexer::nextToken() {
     if (c == '"') {
         return lexString(startOff, startLine, startCol);
     }
+    if (c == '$' && peek() == '"') {
+        advance(); // consume opening '"' of $"..."
+        return lexString(startOff, startLine, startCol);
+    }
     if (c == '\'') {
         return lexChar(startOff, startLine, startCol);
     }

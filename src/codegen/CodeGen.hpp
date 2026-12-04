@@ -129,11 +129,17 @@ private:
     llvm::Function* getOrDeclareRuntimeFn(llvm::StringRef name, llvm::Type* retTy,
                                           llvm::ArrayRef<llvm::Type*> params, bool isVarArg = false);
     llvm::Function* getMallocFn();
+    llvm::Function* getFreeFn();
+    llvm::Function* getPutcharFn();
     llvm::Function* getSnprintfFn();
     llvm::Function* getPrintfFn();
     llvm::Function* getStrlenFn();
     llvm::Value* emitSorgalConcat(llvm::Value* lhs, llvm::Value* rhs);
+    std::pair<llvm::Value*, llvm::Value*> buildSorgalPartsRaw(
+        const std::vector<std::pair<llvm::Value*, llvm::Value*>>& parts);
+    std::pair<llvm::Value*, llvm::Value*> formatValueToSorgalParts(llvm::Value* val, const TypePtr& ty, int depth = 0);
     std::pair<llvm::Value*, llvm::Value*> formatExprToSorgalParts(const Expr* e);
+    llvm::Value* emitBuiltinPrintCall(const CallExpr* call, bool addNewline);
     llvm::StructType* getSliceType();
     llvm::Value* packSlice(llvm::Value* ptrVal, llvm::Value* lenVal);
     llvm::StructType* getClosureType();
