@@ -1,23 +1,21 @@
 // Iyal Standard Library: High-Resolution Timing (std/neram.iyal)
 // Monotonic nanosecond clock, wall clock, sleep, and delta-time stopwatch for game loops & profiling.
 
-veliyil "C" seyal iyal_time_now_ns() : en;
-veliyil "C" seyal iyal_time_unix_ms() : en;
-veliyil "C" seyal iyal_sleep_ms(ms : en) : inmai;
+seku c_rt { iyal_time_now_ns, iyal_time_unix_ms, iyal_sleep_ms }
 
-seyal neram_ns() : en {
+seyal neramNs() : en {
     thiruppu iyal_time_now_ns();
 }
 
-seyal neram_ms() : thasam {
+seyal neramMs() : thasam {
     thiruppu (iyal_time_now_ns() aaga thasam) / 1000000.0;
 }
 
-seyal neram_unix_ms() : en {
+seyal neramUnixMs() : en {
     thiruppu iyal_time_unix_ms();
 }
 
-seyal neram_thookam_ms(ms : en) : inmai {
+seyal neramThookamMs(ms : en) : inmai {
     iyal_sleep_ms(ms);
 }
 
@@ -40,11 +38,11 @@ vagai NeramAlavai vaguppu {
             suya.last_ns = now;
         }
 
-        seyal kadandha_ns() : en {
+        seyal kadandhaNs() : en {
             thiruppu iyal_time_now_ns() - suya.start_ns;
         }
 
-        seyal kadandha_ms() : thasam {
+        seyal kadandhaMs() : thasam {
             thiruppu ((iyal_time_now_ns() - suya.start_ns) aaga thasam) / 1000000.0;
         }
 

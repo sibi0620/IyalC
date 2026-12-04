@@ -70,10 +70,10 @@ IYAL_TEST(v04_stack_memory_arena) {
             edu p1 := arena.othukku(16);
             edu p2 := arena.othukku(16);
             @(p1 == verumai || p2 == verumai) enil { thiruppu 1; }
-            edu used1 : en = arena.payan_alavu() aaga en; // 32
+            edu used1 : en = arena.payanAlavu() aaga en; // 32
 
             arena.meettamai();
-            edu used2 : en = arena.payan_alavu() aaga en; // 0
+            edu used2 : en = arena.payanAlavu() aaga en; // 0
             edu rem : en = arena.meedham() aaga en;       // 64
 
             thiruppu used1 + used2 + rem; // 96
@@ -100,9 +100,9 @@ IYAL_TEST(v04_generic_stack_adukku) {
             st.thallu(max_pair<en>(7, 15)); // pushes 15
 
             edu top := st.paar();            // 15
-            edu a := st.edu_mel();           // 15
-            edu b := st.edu_mel();           // 25
-            edu c := st.edu_mel();           // 10
+            edu a := st.eduMel();           // 15
+            edu b := st.eduMel();           // 25
+            edu c := st.eduMel();           // 10
 
             @(st.kaaliya()) enil {
                 thiruppu top + a + b + c;    // 15 + 15 + 25 + 10 = 65
@@ -116,12 +116,12 @@ IYAL_TEST(v04_generic_stack_adukku) {
 
 IYAL_TEST(v04_generic_multitype_hashtable_attavanai) {
     int rc = compileFileAndRun(R"(
-        seku sorgal { sorgal_samam }
-        seku attavanai { Attavanai, hash_sorgal, hash_en, eq_en }
+        seku sorgal { sorgalSamam }
+        seku attavanai { Attavanai, hashSorgal, hashEn, eqEn }
 
         seyal thodakkam() : en {
             // Multi-type hash table 1: <sorgal, en>
-            edu maari ages := Attavanai<sorgal, en>(16, hash_sorgal, sorgal_samam);
+            edu maari ages := Attavanai<sorgal, en>(16, hashSorgal, sorgalSamam);
             mudivil ages.azhikkavum();
 
             ages.podu("Arun", 20);
@@ -134,12 +134,12 @@ IYAL_TEST(v04_generic_multitype_hashtable_attavanai) {
             edu has_arun := ages.ulladha("Arun");   // illai
 
             // Multi-type hash table 2: <en, en32>
-            edu maari scores := Attavanai<en, en32>(16, hash_en, eq_en);
+            edu maari scores := Attavanai<en, en32>(16, hashEn, eqEn);
             mudivil scores.azhikkavum();
             scores.podu(101, 30);
             edu s := scores.edukkavum(101, 0) aaga en; // 30
 
-            @(!has_arun && ages.alavu_kandu() == 1) enil {
+            @(!has_arun && ages.alavuKandu() == 1) enil {
                 thiruppu k_age + a_age + s; // 25 + 22 + 30 = 77
             }
             thiruppu 0;

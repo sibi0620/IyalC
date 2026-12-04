@@ -149,7 +149,7 @@ seyal public_mul(v : en) : en {
 seku engine.math.vec ithai V aga serku
 seku engine/physics { step_pos aaga phys_step, Vec2i aaga Vi }
 seku "utils/helper.iyal" { public_mul }
-seku kanitham { Vec2, vec2_dot, Xorshift64, sqrt_thasam aaga sq } ithai K aga serku
+seku kanitham { Vec2, vec2Dot, Xorshift64, sqrtThasam aaga sq } ithai K aga serku
 
 seyal thodakkam() : en {
     // 1. Whole-module namespace + qualified type + qualified struct literal + qualified const
@@ -167,7 +167,7 @@ seyal thodakkam() : en {
 
     // 4. Module alias with struct (`K.Vec2`), class (`K.Xorshift64`), & per-item alias (`K.sq`)
     edu kv : K.Vec2 = K.Vec2 { x: 3.0, y: 4.0 };
-    edu len2 : en = K.vec2_dot(kv, kv) aaga en; // 25
+    edu len2 : en = K.vec2Dot(kv, kv) aaga en; // 25
     edu rt : en = K.sq(16.0) aaga en;            // 4
     edu rng : K.Xorshift64 = K.Xorshift64(42 aaga u_en64);
     edu rval : en = rng.varambu(10); // in [0, 9]

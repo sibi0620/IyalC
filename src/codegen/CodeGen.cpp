@@ -972,7 +972,11 @@ namespace iyal
 
     void CodeGen::declareExtern(const ExternDecl *ext)
     {
+        if (externLLVMFuncs_.count(ext->name))
+            return;
+        std::string linkSym = ext->linkName.empty() ? ext->name : ext->linkName;
         externFuncs_.insert(ext->name);
+        externFuncs_.insert(linkSym);
         auto toExternTy = [&](const TypeNode *n) -> llvm::Type *
         {
             if (auto *p = dynamic_cast<const PrimitiveTypeNode *>(n))
@@ -994,7 +998,21 @@ namespace iyal
         }
         llvm::Type *retTy = ext->returnType ? toExternTy(ext->returnType.get()) : voidTy_;
         auto *fnType = llvm::FunctionType::get(retTy, paramTys, ext->isVariadic);
-        llvm::Function::Create(fnType, llvm::Function::ExternalLinkage, ext->name, module_.get());
+        llvm::Function *fn = module_->getFunction(linkSym);
+        if (!fn)
+        {
+            fn = llvm::Function::Create(fnType, llvm::Function::ExternalLinkage, linkSym, module_.get());
+        }
+        externLLVMFuncs_[ext->name] = fn;
+    }
+
+    llvm::Function *CodeGen::lookupCalleeFunction(const std::string &name) const
+    {
+        if (auto it = externLLVMFuncs_.find(name); it != externLLVMFuncs_.end() && it->second)
+        {
+            return it->second;
+        }
+        return module_->getFunction(name);
     }
 
     llvm::DISubprogram *CodeGen::attachDebugFunction(llvm::Function *fn, const std::string &name, uint32_t line)
@@ -1077,8 +1095,7 @@ namespace iyal
             }
             else if (auto *ext = dynamic_cast<const ExternDecl *>(d))
             {
-                if (!module_->getFunction(ext->name))
-                    declareExtern(ext);
+                declareExtern(ext);
             }
             else if (auto *cls = dynamic_cast<const ClassDecl *>(d))
             {
@@ -2390,7 +2407,7 @@ namespace iyal
             {
                 return builder_->CreateLoad(slot->llvmType, slot->ptr, target);
             }
-            if (llvm::Function *fn = module_->getFunction(target))
+            if (llvm::Function *fn = lookupCalleeFunction(target))
             {
                 return packClosure(getOrCreateFnThunk(fn), llvm::ConstantPointerNull::get(ptrTy_));
             }
@@ -2679,7 +2696,7 @@ namespace iyal
                 {
                     return builder_->CreateLoad(slot->llvmType, slot->ptr, target);
                 }
-                if (llvm::Function *fn = module_->getFunction(target))
+                if (llvm::Function *fn = lookupCalleeFunction(target))
                 {
                     return packClosure(getOrCreateFnThunk(fn), llvm::ConstantPointerNull::get(ptrTy_));
                 }
@@ -2819,7 +2836,7 @@ namespace iyal
                 {
                     return emitClassCtor(targetName);
                 }
-                llvm::Function *calleeFn = module_->getFunction(targetName);
+                llvm::Function *calleeFn = lookupCalleeFunction(targetName);
                 if (calleeFn)
                 {
                     bool isExt = externFuncs_.count(targetName) > 0;
@@ -2879,7 +2896,7 @@ namespace iyal
                     {
                         return emitClassCtor(targetName);
                     }
-                    llvm::Function *modFn = module_->getFunction(targetName);
+                    llvm::Function *modFn = lookupCalleeFunction(targetName);
                     if (!modFn)
                         return nullptr;
                     bool isExt = externFuncs_.count(targetName) > 0;

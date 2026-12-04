@@ -1,18 +1,13 @@
 // Iyal Standard Library: OS Utilities (std/os.iyal)
 // Minimal OS/CRT externs (`getenv`, `system`, `exit`, `clock`, `time`).
 
-veliyil "C" seyal getenv(name : *ezhuthu) : *ezhuthu;
-veliyil "C" seyal system(cmd : *ezhuthu) : en32;
-veliyil "C" seyal exit(code : en32) : inmai;
-veliyil "C" seyal clock() : en;
-veliyil "C" seyal time(tloc : *en) : en;
-veliyil "C" seyal iyal_env_set(key : *ezhuthu, val : *ezhuthu) : en32;
-veliyil "C" seyal iyal_os_cwd() : *ezhuthu;
-veliyil "C" seyal iyal_exec_capture(cmd : *ezhuthu, out_exit_code : *en32) : *ezhuthu;
-veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
+seku c_rt {
+    getenv, system, exit, clock, time,
+    iyal_env_set, iyal_os_cwd, iyal_exec_capture, free
+}
 
-// Read environment variable safely ("soozhal_madhippu")
-seyal soozhal_madhippu(name : sorgal) : sorgal {
+// Read environment variable safely ("soozhalMadhippu")
+seyal soozhalMadhippu(name : sorgal) : sorgal {
     edu p : *ezhuthu = getenv(c_sorgal!(name));
     @(p == verumai) enil {
         thiruppu "";
@@ -20,13 +15,13 @@ seyal soozhal_madhippu(name : sorgal) : sorgal {
     thiruppu sorgal!(p);
 }
 
-// Check if environment variable exists ("soozhal_ulladha")
-seyal soozhal_ulladha(name : sorgal) : boolium {
+// Check if environment variable exists ("soozhalUlladha")
+seyal soozhalUlladha(name : sorgal) : boolium {
     thiruppu getenv(c_sorgal!(name)) != verumai;
 }
 
-// Run shell command ("kattalai_iyakku")
-seyal kattalai_iyakku(cmd : sorgal) : en {
+// Run shell command ("kattalaiIyakku")
+seyal kattalaiIyakku(cmd : sorgal) : en {
     thiruppu system(c_sorgal!(cmd)) aaga en;
 }
 
@@ -35,23 +30,23 @@ seyal veliyeru(code : en) : inmai {
     exit(code aaga en32);
 }
 
-// Epoch seconds ("neram_sec")
-seyal neram_sec() : en {
+// Epoch seconds ("neramSec")
+seyal neramSec() : en {
     thiruppu time(verumai aaga *en);
 }
 
-// CPU ticks ("iyakku_clock")
-seyal iyakku_clock() : en {
+// CPU ticks ("iyakkuClock")
+seyal iyakkuClock() : en {
     thiruppu clock();
 }
 
-// Set environment variable ("soozhal_amaippu")
-seyal soozhal_amaippu(name : sorgal, val : sorgal) : boolium {
+// Set environment variable ("soozhalAmaippu")
+seyal soozhalAmaippu(name : sorgal, val : sorgal) : boolium {
     thiruppu iyal_env_set(c_sorgal!(name), c_sorgal!(val)) == 0;
 }
 
-// Get current working directory ("nadappu_idam")
-seyal nadappu_idam() : sorgal {
+// Get current working directory ("nadappuIdam")
+seyal nadappuIdam() : sorgal {
     edu p : *ezhuthu = iyal_os_cwd();
     @(p == verumai) enil { thiruppu ""; }
     thiruppu sorgal!(p);
@@ -63,7 +58,7 @@ vagai KattalaiResult kattamaippu {
     stdout : sorgal;
 }
 
-seyal kattalai_veliyidu(cmd : sorgal) : KattalaiResult {
+seyal kattalaiVeliyidu(cmd : sorgal) : KattalaiResult {
     edu maari rc : en32 = -1 aaga en32;
     edu raw : *ezhuthu = iyal_exec_capture(c_sorgal!(cmd), &rc);
     @(raw == verumai) enil {

@@ -278,5 +278,5 @@ FieldInit      := IDENT ":" Expr ;
 - `iyal-fmt [-w|--check] <file|dir>` formats `.iyal` code consistently, and `iyal-lsp` provides diagnostics/hover/definitions/completions.
 
 ### 5.7 Intrinsics & Standard Library Modules (`std/`)
-- Built-in intrinsics: `bit_ctpop!`, `bit_clz!`, `bit_ctz!`, `bit_bswap32!`, `bit_bswap64!`, `atomic_load!`, `atomic_store!`, `atomic_add!`, `atomic_cas!`.
-- Standard modules: `io`, `sorgal`, `ninaivu`, `pattiyal`, `adukku`, `attavanai`, `mudivu`, `nool`, `atomics`, `neram`, `json`, `kanitham` (`Vec2`/`Vec3`/`Vec4`/`Mat4`), `path`, `fs`, `http`, `packet`, `cli`, `os`, `syscalls` (`ninaivu_map`/`ninaivu_unmap`), and `net` (`ValaiThodarbu`/`UdpThodarbu`, DNS, non-blocking, `poll_read`).
+- Built-in intrinsics: `bit_ctpop!`, `bitClz!`, `bitCtz!`, `bit_bswap32!`, `bit_bswap64!`, `atomic_load!`, `atomic_store!`, `atomic_add!`, `atomic_cas!`.
+- Standard modules: `io`, `sorgal`, `ninaivu`, `pattiyal`, `adukku`, `attavanai`, `mudivu`, `nool`, `atomics`, `neram`, `json`, `kanitham` (`Vec2`/`Vec3`/`Vec4`/`Mat4`), `path`, `fs`, `http`, `packet`, `cli`, `os`, `syscalls` (`ninaivuMap`/`ninaivuUnmap`), and `net` (`ValaiThodarbu`/`UdpThodarbu`, DNS, non-blocking, `pollRead`).

@@ -1,7 +1,7 @@
 // Iyal Standard Library: CLI Argument Parser (std/cli.iyal)
 // Pure-Iyal flag, key=value option, & positional argument parser over `args : [sorgal]`.
 
-seku sorgal { sorgal_samam, sorgal_thodakkam_ulladha }
+seku sorgal { sorgalSamam, sorgalThodakkamUlladha }
 
 vagai CliArgs vaguppu {
     thani:
@@ -13,10 +13,10 @@ vagai CliArgs vaguppu {
         }
 
         // Checks `--flag` or `-flag` (starts from index 1 to skip executable name)
-        seyal has_flag(flag : sorgal) : boolium {
+        seyal hasFlag(flag : sorgal) : boolium {
             edu maari i : u_alavu = 1;
             @(i < suya.argv.alavu) varai {
-                @(sorgal_samam(suya.argv[i], flag)) enil {
+                @(sorgalSamam(suya.argv[i], flag)) enil {
                     thiruppu aam;
                 }
                 i += 1;
@@ -25,15 +25,15 @@ vagai CliArgs vaguppu {
         }
 
         // Reads `--key value` OR `--key=value`
-        seyal get_opt(key : sorgal, fallback : sorgal = "") : sorgal {
+        seyal getOpt(key : sorgal, fallback : sorgal = "") : sorgal {
             edu prefix : sorgal = key + "=";
             edu maari i : u_alavu = 1;
             @(i < suya.argv.alavu) varai {
                 edu arg : sorgal = suya.argv[i];
-                @(sorgal_samam(arg, key) && (i + 1 < suya.argv.alavu)) enil {
+                @(sorgalSamam(arg, key) && (i + 1 < suya.argv.alavu)) enil {
                     thiruppu suya.argv[i + 1];
                 }
-                @(sorgal_thodakkam_ulladha(arg, prefix)) enil {
+                @(sorgalThodakkamUlladha(arg, prefix)) enil {
                     edu plen : u_alavu = prefix.alavu;
                     edu rem : u_alavu = arg.alavu - plen;
                     edu raw : *ezhuthu = c_sorgal!(arg);
@@ -45,7 +45,7 @@ vagai CliArgs vaguppu {
             thiruppu fallback;
         }
 
-        seyal pos_count() : en {
+        seyal posCount() : en {
             edu maari cnt : en = 0;
             edu maari i : u_alavu = 1;
             @(i < suya.argv.alavu) varai {
@@ -54,7 +54,7 @@ vagai CliArgs vaguppu {
                     cnt += 1;
                 } illayanil {
                     // Skip `--key value` values when next token isn't `-...` and arg has no `=`
-                    @(i + 1 < suya.argv.alavu && !sorgal_thodakkam_ulladha(suya.argv[i + 1], "-")) enil {
+                    @(i + 1 < suya.argv.alavu && !sorgalThodakkamUlladha(suya.argv[i + 1], "-")) enil {
                         i += 1;
                     }
                 }
@@ -63,7 +63,7 @@ vagai CliArgs vaguppu {
             thiruppu cnt;
         }
 
-        seyal pos_at(target_idx : en) : sorgal {
+        seyal posAt(target_idx : en) : sorgal {
             edu maari cnt : en = 0;
             edu maari i : u_alavu = 1;
             @(i < suya.argv.alavu) varai {
@@ -72,7 +72,7 @@ vagai CliArgs vaguppu {
                     @(cnt == target_idx) enil { thiruppu arg; }
                     cnt += 1;
                 } illayanil {
-                    @(i + 1 < suya.argv.alavu && !sorgal_thodakkam_ulladha(suya.argv[i + 1], "-")) enil {
+                    @(i + 1 < suya.argv.alavu && !sorgalThodakkamUlladha(suya.argv[i + 1], "-")) enil {
                         i += 1;
                     }
                 }

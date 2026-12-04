@@ -1,8 +1,7 @@
 // Iyal Standard Library: Lock-Free Hardware Atomics (std/atomics.iyal)
 // Backed directly by LLVM SequentiallyConsistent atomic IR instructions.
 
-veliyil "C" seyal malloc(bytes : u_alavu) : *ezhuthu;
-veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
+seku c_rt { malloc, free }
 
 vagai AtomicEn vaguppu {
     thani:
@@ -18,7 +17,7 @@ vagai AtomicEn vaguppu {
             thiruppu atomic_load!(suya.cell);
         }
 
-        seyal raw_ptr() : *en {
+        seyal rawPtr() : *en {
             thiruppu suya.cell;
         }
 
@@ -27,11 +26,11 @@ vagai AtomicEn vaguppu {
         }
 
         // Atomically adds delta and returns previous value
-        seyal fetch_add(delta : en) : en {
+        seyal fetchAdd(delta : en) : en {
             thiruppu atomic_add!(suya.cell, delta);
         }
 
-        seyal fetch_sub(delta : en) : en {
+        seyal fetchSub(delta : en) : en {
             thiruppu atomic_add!(suya.cell, -delta);
         }
 

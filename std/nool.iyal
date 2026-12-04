@@ -1,22 +1,14 @@
 // Iyal Standard Library: Concurrency (std/nool.iyal)
 // Threads ("Nool"), Mutexes ("Thadai"), and Bounded Channels ("Vaaykal<T>").
 
-veliyil "C" seyal malloc(bytes : u_alavu) : *ezhuthu;
-veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
-veliyil "C" seyal iyal_thread_spawn_raw(fn_ptr : *ezhuthu, env_ptr : *ezhuthu) : en;
-veliyil "C" seyal iyal_thread_join(handle : en) : en32;
-veliyil "C" seyal iyal_sleep_ms(ms : en) : inmai;
-veliyil "C" seyal iyal_mutex_new() : *ezhuthu;
-veliyil "C" seyal iyal_mutex_lock(m : *ezhuthu) : inmai;
-veliyil "C" seyal iyal_mutex_unlock(m : *ezhuthu) : inmai;
-veliyil "C" seyal iyal_mutex_free(m : *ezhuthu) : inmai;
-veliyil "C" seyal iyal_cond_new() : *ezhuthu;
-veliyil "C" seyal iyal_cond_wait(c : *ezhuthu, m : *ezhuthu) : inmai;
-veliyil "C" seyal iyal_cond_signal(c : *ezhuthu) : inmai;
-veliyil "C" seyal iyal_cond_broadcast(c : *ezhuthu) : inmai;
-veliyil "C" seyal iyal_cond_free(c : *ezhuthu) : inmai;
+seku c_rt {
+    malloc, free,
+    iyal_thread_spawn_raw, iyal_thread_join, iyal_sleep_ms,
+    iyal_mutex_new, iyal_mutex_lock, iyal_mutex_unlock, iyal_mutex_free,
+    iyal_cond_new, iyal_cond_wait, iyal_cond_signal, iyal_cond_broadcast, iyal_cond_free
+}
 
-seyal nool_thoongu(ms : en) : inmai {
+seyal noolThoongu(ms : en) : inmai {
     iyal_sleep_ms(ms);
 }
 
@@ -152,7 +144,7 @@ vagai Vaaykal<T> vaguppu {
             thiruppu val;
         }
 
-        seyal alavu_kandu() : en {
+        seyal alavuKandu() : en {
             iyal_mutex_lock(suya.mu);
             edu n : en = suya.count;
             iyal_mutex_unlock(suya.mu);

@@ -1,9 +1,7 @@
 // Iyal Standard Library: Dynamic Arrays & Algorithms (std/pattiyal.iyal)
 // Built on Iyal's vaguppu + generics; minimal heap externs.
 
-veliyil "C" seyal malloc(bytes : u_alavu) : *ezhuthu;
-veliyil "C" seyal realloc(ptr : *ezhuthu, bytes : u_alavu) : *ezhuthu;
-veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
+seku c_rt { malloc, realloc, free }
 
 // Generic auto-resizing dynamic array: Pattiyal<T>
 vagai Pattiyal<T> vaguppu {
@@ -39,16 +37,16 @@ vagai Pattiyal<T> vaguppu {
             suya.data[idx] = val;
         }
 
-        seyal neekku_kadaisi() : T {
+        seyal neekkuKadaisi() : T {
             suya.count -= 1;
             thiruppu suya.data[suya.count];
         }
 
-        seyal alavu_kandu() : en {
+        seyal alavuKandu() : en {
             thiruppu suya.count;
         }
 
-        seyal ulloor_ptr() : *T {
+        seyal ulloorPtr() : *T {
             thiruppu suya.data;
         }
 
@@ -94,7 +92,7 @@ vagai EnPattiyal vaguppu {
             thiruppu suya.data[idx];
         }
 
-        seyal alavu_kandu() : en {
+        seyal alavuKandu() : en {
             thiruppu suya.count;
         }
 
@@ -111,7 +109,7 @@ vagai EnPattiyal vaguppu {
 }
 
 // Pure-Iyal array algorithms (0 externs)
-seyal en_kandu(arr : *en, len : en, target : en) : en {
+seyal enKandu(arr : *en, len : en, target : en) : en {
     edu maari i : en = 0;
     @(i < len) varai {
         @(arr[i] == target) enil { thiruppu i; }
@@ -120,7 +118,7 @@ seyal en_kandu(arr : *en, len : en, target : en) : en {
     thiruppu -1;
 }
 
-seyal en_thiraippu(arr : *en, len : en) : inmai {
+seyal enThiraippu(arr : *en, len : en) : inmai {
     edu maari l : en = 0;
     edu maari r : en = len - 1;
     @(l < r) varai {
@@ -132,7 +130,7 @@ seyal en_thiraippu(arr : *en, len : en) : inmai {
     }
 }
 
-seyal en_nerpaduthu(arr : *en, len : en) : inmai {
+seyal enNerpaduthu(arr : *en, len : en) : inmai {
     edu maari i : en = 1;
     @(i < len) varai {
         edu key : en = arr[i];
@@ -146,7 +144,7 @@ seyal en_nerpaduthu(arr : *en, len : en) : inmai {
     }
 }
 
-seyal en_koottu(arr : *en, len : en) : en {
+seyal enKoottu(arr : *en, len : en) : en {
     edu maari total : en = 0;
     edu maari i : en = 0;
     @(i < len) varai {

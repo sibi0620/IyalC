@@ -1,21 +1,20 @@
 // Iyal Standard Library: Generic Multi-Type Hash Table (std/attavanai.iyal)
 // "attavanai" = table; supports arbitrary key/value types <K, V>
 
-veliyil "C" seyal malloc(bytes : u_alavu) : *ezhuthu;
-veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
+seku c_rt { malloc, free }
 
 // Built-in pure-Iyal hash & equality helpers
-seyal hash_en(k : en) : u_alavu {
+seyal hashEn(k : en) : u_alavu {
     edu x : u_alavu = k aaga u_alavu;
     thiruppu x * 11400714819323198485;
 }
 
-seyal eq_en(a : en, b : en) : boolium {
+seyal eqEn(a : en, b : en) : boolium {
     thiruppu a == b;
 }
 
 // FNV-1a 64-bit hash for modern sorgal in pure Iyal
-seyal hash_sorgal(s : sorgal) : u_alavu {
+seyal hashSorgal(s : sorgal) : u_alavu {
     edu maari h : u_alavu = 14695981039346656037;
     edu maari i : u_alavu = 0;
     @(i < s.alavu) varai {
@@ -148,7 +147,7 @@ vagai Attavanai<K, V> vaguppu {
             thiruppu illai;
         }
 
-        seyal alavu_kandu() : en {
+        seyal alavuKandu() : en {
             thiruppu suya.count;
         }
 

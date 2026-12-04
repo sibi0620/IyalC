@@ -2,18 +2,13 @@
 // Uses ONLY raw OS/libc byte & file handle primitives (`putchar`, `getchar`, `fopen`, `fread`, `fwrite`, `fclose`).
 // All integer, unsigned, hex, float, boolean, and string formatting is written in pure Iyal (no `printf`).
 
-veliyil "C" seyal putchar(c : en32) : en32;
-veliyil "C" seyal getchar() : en32;
-veliyil "C" seyal fopen(path : *ezhuthu, mode : *ezhuthu) : *ezhuthu;
-veliyil "C" seyal fread(buf : *ezhuthu, sz : u_alavu, cnt : u_alavu, fp : *ezhuthu) : u_alavu;
-veliyil "C" seyal fwrite(buf : *ezhuthu, sz : u_alavu, cnt : u_alavu, fp : *ezhuthu) : u_alavu;
-veliyil "C" seyal fclose(fp : *ezhuthu) : en32;
+seku c_rt { putchar, getchar, fopen, fread, fwrite, fclose }
 
-seyal achidu_ezhuthu(c : ezhuthu) : inmai {
+seyal achiduEzhuthu(c : ezhuthu) : inmai {
     putchar(c aaga en32);
 }
 
-seyal achidu_inline(msg : sorgal) : inmai {
+seyal achiduInline(msg : sorgal) : inmai {
     edu maari i : u_alavu = 0;
     @(i < msg.alavu) varai {
         putchar(msg[i] aaga en32);
@@ -22,15 +17,15 @@ seyal achidu_inline(msg : sorgal) : inmai {
 }
 
 seyal achidu(msg : sorgal) : inmai {
-    achidu_inline(msg);
+    achiduInline(msg);
 }
 
 seyal achiduVari(msg : sorgal) : inmai {
-    achidu_inline(msg);
+    achiduInline(msg);
     putchar(10); // '\n'
 }
 
-seyal achidu_uen_inline(val : u_en) : inmai {
+seyal achiduUenInline(val : u_en) : inmai {
     @(val == 0) enil {
         putchar(48);
         thiruppu;
@@ -54,27 +49,27 @@ seyal achidu_uen_inline(val : u_en) : inmai {
     }
 }
 
-seyal achidu_en_inline(val : en) : inmai {
+seyal achiduEnInline(val : en) : inmai {
     @(val < 0) enil {
         putchar(45); // '-'
-        achidu_uen_inline((0 - val) aaga u_en);
+        achiduUenInline((0 - val) aaga u_en);
     } illayanil {
-        achidu_uen_inline(val aaga u_en);
+        achiduUenInline(val aaga u_en);
     }
 }
 
-seyal achidu_en(val : en) : inmai {
-    achidu_en_inline(val);
+seyal achiduEn(val : en) : inmai {
+    achiduEnInline(val);
     putchar(10);
 }
 
-seyal achidu_uen(val : u_en) : inmai {
-    achidu_uen_inline(val);
+seyal achiduUen(val : u_en) : inmai {
+    achiduUenInline(val);
     putchar(10);
 }
 
-seyal achidu_hex(val : u_en) : inmai {
-    achidu_inline("0x");
+seyal achiduHex(val : u_en) : inmai {
+    achiduInline("0x");
     @(val == 0) enil {
         putchar(48);
         putchar(10);
@@ -100,7 +95,7 @@ seyal achidu_hex(val : u_en) : inmai {
     putchar(10);
 }
 
-seyal achidu_bool(b : boolium) : inmai {
+seyal achiduBool(b : boolium) : inmai {
     @(b) enil {
         achiduVari("aam");
     } illayanil {
@@ -108,14 +103,14 @@ seyal achidu_bool(b : boolium) : inmai {
     }
 }
 
-seyal achidu_thasam(val : thasam) : inmai {
+seyal achiduThasam(val : thasam) : inmai {
     edu maari v : thasam = val;
     @(v < 0.0) enil {
         putchar(45);
         v = -v;
     }
     edu whole : en = v aaga en;
-    achidu_en_inline(whole);
+    achiduEnInline(whole);
     putchar(46); // '.'
     edu maari frac : thasam = v - (whole aaga thasam);
     edu maari i : en = 0;
@@ -145,12 +140,12 @@ vagai Koappu vaguppu {
             thiruppu suya.open_ok;
         }
 
-        seyal ezhuthu_sorgal(data : sorgal) : u_alavu {
+        seyal ezhuthuSorgal(data : sorgal) : u_alavu {
             @(!suya.open_ok) enil { thiruppu 0; }
             thiruppu fwrite(c_sorgal!(data), 1, data.alavu, suya.fp);
         }
 
-        seyal padi_bytes(buf : *ezhuthu, max_len : u_alavu) : u_alavu {
+        seyal padiBytes(buf : *ezhuthu, max_len : u_alavu) : u_alavu {
             @(!suya.open_ok) enil { thiruppu 0; }
             thiruppu fread(buf, 1, max_len, suya.fp);
         }

@@ -12,7 +12,7 @@
 // Selective imports: `achidu` & `achiduVari` also work directly as built-ins,
 // or via `seku io { achidu, achiduVari }`.
 seku io { achidu, achiduVari }
-seku sorgal { sorgal_samam }
+seku sorgal { sorgalSamam }
 
 // ----------------------------------------------------------------------------
 // 1. Compile-Time Function Evaluation (CTFE) with `maradha seyal`
@@ -130,7 +130,7 @@ seyal thodakkam() : en {
     achiduVari(banner);
     achidu("Inline print -> ");
     achiduVari($"lang={lang}, next={1 + 1}");
-    @(sorgal_samam(lang, "Iyal")) enil {
+    @(sorgalSamam(lang, "Iyal")) enil {
         acc += lang.alavu aaga en; // +4 = 45
     }
 

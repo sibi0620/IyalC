@@ -491,7 +491,7 @@ seku ringbuf { RingBuf }
 seku reactor { Reactor, REACTOR_READ }
 seku net { UdpThodarbu }
 seku nool { Nool }
-seku neram { neram_thookam_ms }
+seku neram { neramThookamMs }
 
 seyal alloc_from_trait(a : NinaivuOthukki, n : u_alavu) : *ezhuthu {
     thiruppu a.othukku(n);
@@ -504,8 +504,8 @@ seyal thodakkam() : en {
     edu arena := AdukkuNinaivu(256 aaga u_alavu);
     edu p1 : *ezhuthu = alloc_from_trait(arena, 3 aaga u_alavu);
     edu q1 : *ezhuthu = arena.othukku(3 aaga u_alavu);
-    edu p2 : *ezhuthu = arena.othukku_aligned(8 aaga u_alavu, 16 aaga u_alavu);
-    @(p1 != verumai && q1 != verumai && p2 != verumai && (arena.payan_alavu() aaga en) >= 24) enil {
+    edu p2 : *ezhuthu = arena.othukkuAligned(8 aaga u_alavu, 16 aaga u_alavu);
+    @(p1 != verumai && q1 != verumai && p2 != verumai && (arena.payanAlavu() aaga en) >= 24) enil {
         score += 20;
     }
     edu bv := BytesView { ptr: q1, alavu_len: 3 aaga u_alavu };
@@ -525,20 +525,20 @@ seyal thodakkam() : en {
     @(srv.kattupaduthu("127.0.0.1", 0 aaga u_en16)) enil {
         edu port : u_en16 = srv.port() aaga u_en16;
         edu r := Reactor(4);
-        r.add_fd(srv.fd, REACTOR_READ);
+        r.addFd(srv.fd, REACTOR_READ);
 
         edu sender := Nool(seyal() {
-            neram_thookam_ms(30);
+            neramThookamMs(30);
             edu cli := UdpThodarbu();
-            cli.anuppu_sorgal_to("127.0.0.1", port, "PING");
+            cli.anuppuSorgalTo("127.0.0.1", port, "PING");
             cli.moodu();
         });
         edu ready : en32 = r.wait(1500 aaga en32);
         sender.inai();
-        @(ready > (0 aaga en32) && r.fd_at(0) == srv.fd && (r.events_at(0) & REACTOR_READ) != (0 aaga en32)) enil {
+        @(ready > (0 aaga en32) && r.fdAt(0) == srv.fd && (r.eventsAt(0) & REACTOR_READ) != (0 aaga en32)) enil {
             score += 30; // +30 = 70
         }
-        r.remove_fd(srv.fd);
+        r.removeFd(srv.fd);
         @(r.count() == 0) enil { score += 5; } // +5 = 75
     }
     srv.moodu();
@@ -558,7 +558,7 @@ seyal thodakkam() : en {
         fs::create_directories(tmpDir, ec);
 
         std::string docSrc =
-            "seku kanitham { sqrt_thasam } ithai K aga serku\n"
+            "seku kanitham { sqrtThasam } ithai K aga serku\n"
             "vagai Pt kattamaippu { px : en; py : en; }\n"
             "seyal thodakkam() : en {\n"
             "    edu p := Pt { px: 1, py: 2 };\n"
@@ -568,20 +568,20 @@ seyal thodakkam() : en {
             "}\n";
         // Notice above incomplete lines would fail parse; open valid doc & query right after "K." / "p." or use comment/parseable doc:
         // Wait: test valid doc where line ends after "K."? Better: valid doc:
-        // line 0: seku kanitham { sqrt_thasam } ithai K aga serku
+        // line 0: seku kanitham { sqrtThasam } ithai K aga serku
         // line 1: vagai Pt kattamaippu { px : en; py : en; }
         // line 2: seyal thodakkam() : en {
         // line 3:     edu p := Pt { px: 1, py: 2 };
-        // line 4:     edu r : thasam = K.sqrt_thasam(9.0);
+        // line 4:     edu r : thasam = K.sqrtThasam(9.0);
         // line 5:     thiruppu p.px;
         // line 6: }
         // Request completion at line 4, char 31 (right after `K.sqrt` -> prefix is `K`), and line 5, char 16 (`p.px` -> prefix is `p`)!
         std::string validSrc =
-            "seku kanitham { sqrt_thasam } ithai K aga serku\n"
+            "seku kanitham { sqrtThasam } ithai K aga serku\n"
             "vagai Pt kattamaippu { px : en; py : en; }\n"
             "seyal thodakkam() : en {\n"
             "    edu p := Pt { px: 1, py: 2 };\n"
-            "    edu r : thasam = K.sqrt_thasam(9.0);\n"
+            "    edu r : thasam = K.sqrtThasam(9.0);\n"
             "    thiruppu p.px;\n"
             "}\n";
         fs::path lspDoc = tmpDir / "app.iyal";
@@ -626,7 +626,7 @@ seyal thodakkam() : en {
         int lspRc = 0;
         std::string lspOut = runCaptureStdout("\"" + lspBin + "\" < \"" + inFile.string() + "\"", &lspRc);
         IYAL_ASSERT_EQ(lspRc, 0);
-        IYAL_ASSERT(lspOut.find("\"label\":\"sqrt_thasam\"") != std::string::npos);
+        IYAL_ASSERT(lspOut.find("\"label\":\"sqrtThasam\"") != std::string::npos);
         IYAL_ASSERT(lspOut.find("\"label\":\"px\"") != std::string::npos);
         IYAL_ASSERT(lspOut.find("\"label\":\"py\"") != std::string::npos);
 
@@ -760,16 +760,46 @@ seyal thodakkam() : en {
         "\n";
     IYAL_ASSERT_EQ(norm, expected);
 
-    // 2. Zero-import built-in `achidu` & `$"..."`
+    // 2. Zero-import built-in `achidu` & `$"..."` + `veliyil "c" { ... }` block with desiredName = cFunc
     int rcNoImport = compileSrcAndJitRun(R"(
+veliyil "c" {
+    strLen = strlen(s : *ezhuthu) : u_alavu;
+    absVal = abs(x : en32) : en32;
+}
 seyal thodakkam() : en {
     edu Name := "World";
     achiduVari($"Hello, {Name}!");
     achiduVari("val=%", 55);
-    thiruppu 55;
+    thiruppu (strLen(c_sorgal!(Name)) aaga en) + (absVal(-50 aaga en32) aaga en); // 5 + 50 = 55
 }
 )");
     IYAL_ASSERT_EQ(rcNoImport, 55);
+
+    // 2b. Dedicated `.effi` external FFI module (`c_bridge.effi`) with desiredName = cFunc & module alias
+    {
+        fs::path effiFile = tmpDir / "c_bridge.effi";
+        writeTextFile(effiFile, R"(
+// External C FFI declarations without `veliyil`
+cStrLen = strlen(s : *ezhuthu) : u_alavu;
+cAbs = seyal abs(x : en32) : en32;
+malloc(bytes : u_alavu) : *ezhuthu;
+free(ptr : *ezhuthu) : inmai;
+)");
+        fs::path effiCaller = tmpDir / "effi_caller.iyal";
+        writeTextFile(effiCaller, R"(
+seku c_bridge { cStrLen, cAbs, malloc, free }
+seku c_bridge { cAbs } ithai CB aga serku
+seyal thodakkam() : en {
+    edu mem : *ezhuthu = malloc(16);
+    free(mem);
+    edu n : en = cStrLen(c_sorgal!("IyalFFI")) aaga en; // 7
+    edu a : en = cAbs(-20 aaga en32) aaga en;          // 20
+    edu b : en = CB.cAbs(-15 aaga en32) aaga en;       // 15
+    thiruppu n + a + b; // 42
+}
+)");
+        IYAL_ASSERT_EQ(runShellCmd("\"" + iyalc + "\" --run \"" + effiCaller.string() + "\""), 42);
+    }
 
     // 3. Compile-time errors: wrong `%` count, non-literal format, void argument
     for (const char *badSrc : {

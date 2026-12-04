@@ -12,11 +12,11 @@
 
 // Selective imports & module namespace alias (`ithai Alias aga serku`)
 seku io { achiduVari }
-seku kanitham { bit_count, bit_ctz } ithai K aga serku
+seku kanitham { bitCount, bitCtz } ithai K aga serku
 seku ninaivu { AdukkuNinaivu, NinaivuOthukki, BytesView }
 seku ringbuf { RingBuf }
 seku atomics { AtomicEn }
-seku nool { Nool, Vaaykal, nool_thoongu }
+seku nool { Nool, Vaaykal, noolThoongu }
 seku net { UdpThodarbu }
 seku packet { PacketBuf }
 seku reactor { Reactor, REACTOR_READ }
@@ -47,7 +47,7 @@ seyal thodakkam() : en {
     // 2. Inline Assembly (`asm!`) & Bit-Manipulation Intrinsics
     // ------------------------------------------------------------------------
     edu nop_rc : en = asm!("nop"); // returns 0
-    edu bits : en = K.bit_count(0b10110) + K.bit_ctz(0b1000); // 3 + 3 = 6
+    edu bits : en = K.bitCount(0b10110) + K.bitCtz(0b1000); // 3 + 3 = 6
     score += nop_rc + bits; // 75
 
     // ------------------------------------------------------------------------
@@ -56,8 +56,8 @@ seyal thodakkam() : en {
     edu arena := AdukkuNinaivu(256);
     edu trait_ptr : *ezhuthu = alloc_bytes(arena, 4);        // trait call works cleanly
     edu p1 : *ezhuthu = arena.othukku(3);                    // bump 3 bytes
-    edu p2 : *ezhuthu = arena.othukku_aligned(8, 16);        // align to 16 (+13 pad + 8 = 24)
-    @(trait_ptr != verumai && p1 != verumai && p2 != verumai && (arena.payan_alavu() aaga en) == 24) enil {
+    edu p2 : *ezhuthu = arena.othukkuAligned(8, 16);        // align to 16 (+13 pad + 8 = 24)
+    @(trait_ptr != verumai && p1 != verumai && p2 != verumai && (arena.payanAlavu() aaga en) == 24) enil {
         edu bv := BytesView { ptr: p1, alavu_len: 3 aaga u_alavu };
         score += bv.alavu_len aaga en; // +3 -> 78
     }
@@ -74,7 +74,7 @@ seyal thodakkam() : en {
     // 4. Threads (`Nool`), Bounded Channels (`Vaaykal`) & Lock-Free Atomics
     // ------------------------------------------------------------------------
     edu counter := AtomicEn(0);
-    edu raw_cnt : *en = counter.raw_ptr();
+    edu raw_cnt : *en = counter.rawPtr();
     edu ch := Vaaykal<en>(2);
     edu ch_ptr : *Vaaykal<en> = &ch;
     {
@@ -93,24 +93,24 @@ seyal thodakkam() : en {
     @(srv.kattupaduthu("127.0.0.1", 0)) enil {
         edu port : u_en16 = srv.port() aaga u_en16;
         edu r := Reactor(4);
-        r.add_fd(srv.fd, REACTOR_READ);
+        r.addFd(srv.fd, REACTOR_READ);
 
         edu sender := Nool(seyal() : inmai {
-            nool_thoongu(25);
+            noolThoongu(25);
             edu pkt := PacketBuf(32);
-            pkt.write_u16_be(0xCAFE);
-            pkt.write_sorgal("PING");
+            pkt.writeU16Be(0xCAFE);
+            pkt.writeSorgal("PING");
             edu cli := UdpThodarbu();
-            cli.anuppu_to("127.0.0.1", port, pkt.data_ptr(), pkt.neelam() aaga en32);
+            cli.anuppuTo("127.0.0.1", port, pkt.dataPtr(), pkt.neelam() aaga en32);
             cli.moodu();
         });
 
         edu ready : en32 = r.wait(1500);
         sender.inai();
-        @(ready > 0 && r.fd_at(0) == srv.fd && (r.events_at(0) & REACTOR_READ) != 0) enil {
+        @(ready > 0 && r.fdAt(0) == srv.fd && (r.eventsAt(0) & REACTOR_READ) != 0) enil {
             score += 26; // +26 -> 140
         }
-        r.remove_fd(srv.fd);
+        r.removeFd(srv.fd);
     }
     srv.moodu();
 

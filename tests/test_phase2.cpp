@@ -102,7 +102,7 @@ IYAL_TEST(parser_dowhile_missing_varai_recovers) {
 
 IYAL_TEST(parser_rejects_reserved_keyword_as_import_alias) {
     std::string src = R"(
-        $sorgal { sorgal_alavu } ithai varai aga serku
+        $sorgal { sorgalAlavu } ithai varai aga serku
         seyal thodakkam() : en { thiruppu 0; }
     )";
     Lexer lex(src, "alias_err.iyal");

@@ -18,6 +18,7 @@ public:
     explicit Parser(std::vector<Token> tokens);
 
     std::unique_ptr<Program> parseProgram();
+    std::unique_ptr<Program> parseEffiProgram();
 
     const std::vector<ParseError>& errors() const { return errors_; }
     bool hasErrors() const { return !errors_.empty(); }
@@ -40,8 +41,12 @@ private:
     void synchronizeTopLevel();
 
     // Top-level & declarations
+    void parseTopLevelInto(std::vector<std::unique_ptr<Stmt>>& out);
     std::unique_ptr<Stmt> parseTopLevelDecl();
     std::unique_ptr<ImportDecl> parseImportDecl();
+    std::unique_ptr<ExternDecl> parseExternSignature(const std::string& abi, const SourceLocation& loc,
+                                                     bool isPublic = true, bool requireSeyal = true);
+    void parseExternDeclInto(std::vector<std::unique_ptr<Stmt>>& out, bool isPublic = true);
     std::unique_ptr<ExternDecl> parseExternDecl();
     std::unique_ptr<FuncDecl> parseFuncDecl(bool isPublic = true);
     std::vector<Param> parseParamList();

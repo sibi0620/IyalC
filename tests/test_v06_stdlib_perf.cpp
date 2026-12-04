@@ -74,27 +74,27 @@ static int compileFileAndRun(const std::string& src, OptLevel opt = OptLevel::O2
 
 IYAL_TEST(v06_pure_iyal_io_and_koappu_file) {
     int rc = compileFileAndRun(R"(
-        seku io { achidu, achidu_en, achidu_uen, achidu_hex, achidu_bool, achidu_thasam, Koappu }
+        seku io { achidu, achiduEn, achiduUen, achiduHex, achiduBool, achiduThasam, Koappu }
         seku ninaivu { malloc, free }
 
         seyal thodakkam() : en {
             achidu("Iyal Pure IO:");
-            achidu_en(-42);
-            achidu_uen(12345);
-            achidu_hex(255);
-            achidu_bool(aam);
-            achidu_thasam(3.14159);
+            achiduEn(-42);
+            achiduUen(12345);
+            achiduHex(255);
+            achiduBool(aam);
+            achiduThasam(3.14159);
 
             edu maari f := Koappu("iyal_v06_io_tmp.txt", "w");
             @(!f.thiranthadhaa()) enil { thiruppu 1; }
-            edu written := f.ezhuthu_sorgal("Vanakkam");
+            edu written := f.ezhuthuSorgal("Vanakkam");
             f.moodu();
 
             edu maari rf := Koappu("iyal_v06_io_tmp.txt", "r");
             @(!rf.thiranthadhaa()) enil { thiruppu 2; }
             edu buf := malloc(16);
             mudivil free(buf);
-            edu n := rf.padi_bytes(buf, 16);
+            edu n := rf.padiBytes(buf, 16);
             rf.moodu();
 
             @(written == 8 && n == 8 && buf[0] == 'V') enil {
@@ -109,17 +109,17 @@ IYAL_TEST(v06_pure_iyal_io_and_koappu_file) {
 
 IYAL_TEST(v06_pure_iyal_memory_and_arrays) {
     int rc = compileFileAndRun(R"(
-        seku ninaivu { malloc, free, ninaivu_nagarthu, ninaivu_amaippu, ninaivu_oppeedu, KuttaiNinaivu }
-        seku pattiyal { Pattiyal, en_nerpaduthu, en_thiraippu, en_kandu, en_koottu }
+        seku ninaivu { malloc, free, ninaivuNagarthu, ninaivuAmaippu, ninaivuOppeedu, KuttaiNinaivu }
+        seku pattiyal { Pattiyal, enNerpaduthu, enThiraippu, enKandu, enKoottu }
 
         seyal thodakkam() : en {
             // Pure-Iyal memcpy/memset/memcmp
             edu b1 := malloc(8);
             edu b2 := malloc(8);
             mudivil { free(b1); free(b2); }
-            ninaivu_amaippu(b1, 'Z', 8);
-            ninaivu_nagarthu(b2, b1, 8);
-            @(ninaivu_oppeedu(b1, b2, 8) != 0) enil { thiruppu 1; }
+            ninaivuAmaippu(b1, 'Z', 8);
+            ninaivuNagarthu(b2, b1, 8);
+            @(ninaivuOppeedu(b1, b2, 8) != 0) enil { thiruppu 1; }
 
             // Pool allocator
             edu maari pool := KuttaiNinaivu(16, 4);
@@ -135,13 +135,13 @@ IYAL_TEST(v06_pure_iyal_memory_and_arrays) {
             arr.serkkavum(10);
             arr.serkkavum(20);
 
-            edu ptr := arr.ulloor_ptr();
-            en_nerpaduthu(ptr, arr.alavu_kandu()); // [10, 20, 30]
+            edu ptr := arr.ulloorPtr();
+            enNerpaduthu(ptr, arr.alavuKandu()); // [10, 20, 30]
             @(ptr[0] != 10 || ptr[2] != 30) enil { thiruppu 3; }
 
-            en_thiraippu(ptr, arr.alavu_kandu());  // [30, 20, 10]
-            edu idx := en_kandu(ptr, arr.alavu_kandu(), 20); // 1
-            edu sum := en_koottu(ptr, arr.alavu_kandu());    // 60
+            enThiraippu(ptr, arr.alavuKandu());  // [30, 20, 10]
+            edu idx := enKandu(ptr, arr.alavuKandu(), 20); // 1
+            edu sum := enKoottu(ptr, arr.alavuKandu());    // 60
 
             thiruppu sum + idx; // 61
         }
@@ -151,14 +151,14 @@ IYAL_TEST(v06_pure_iyal_memory_and_arrays) {
 
 IYAL_TEST(v06_os_and_syscalls) {
     int rc = compileFileAndRun(R"(
-        seku os { neram_sec, iyakku_clock, soozhal_ulladha }
-        seku syscalls { seyal_id, stdout_ezhuthu }
+        seku os { neramSec, iyakkuClock, soozhalUlladha }
+        seku syscalls { seyalId, stdoutEzhuthu }
 
         seyal thodakkam() : en {
-            edu pid := seyal_id();
-            edu t := neram_sec();
-            edu clk := iyakku_clock();
-            edu n := stdout_ezhuthu("syscall ok\n");
+            edu pid := seyalId();
+            edu t := neramSec();
+            edu clk := iyakkuClock();
+            edu n := stdoutEzhuthu("syscall ok\n");
             @(pid > 0 && t > 0 && clk >= 0 && n == 11) enil {
                 thiruppu 55;
             }
@@ -170,13 +170,13 @@ IYAL_TEST(v06_os_and_syscalls) {
 
 IYAL_TEST(v06_networking_ipv4_and_tcp_socket) {
     int rc = compileFileAndRun(R"(
-        seku net { htons_iyal, ntohs_iyal, ipv4_pack, ipv4_parse, ValaiThodarbu }
+        seku net { htonsIyal, ntohsIyal, ipv4Pack, ipv4Parse, ValaiThodarbu }
 
         seyal thodakkam() : en {
-            edu p_be := htons_iyal(8080);
-            edu p_host := ntohs_iyal(p_be);
-            edu ip1 := ipv4_parse("127.0.0.1");
-            edu ip2 := ipv4_pack(127, 0, 0, 1);
+            edu p_be := htonsIyal(8080);
+            edu p_host := ntohsIyal(p_be);
+            edu ip1 := ipv4Parse("127.0.0.1");
+            edu ip2 := ipv4Pack(127, 0, 0, 1);
             @(p_host != 8080 || ip1 != ip2) enil { thiruppu 1; }
 
             edu maari sock := ValaiThodarbu();

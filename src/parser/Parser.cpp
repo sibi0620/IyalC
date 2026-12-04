@@ -139,13 +139,54 @@ std::unique_ptr<Program> Parser::parseProgram() {
     auto prog = std::make_unique<Program>();
     while (!isAtEnd()) {
         try {
-            auto decl = parseTopLevelDecl();
-            if (decl) prog->declarations.push_back(std::move(decl));
+            parseTopLevelInto(prog->declarations);
         } catch (const ParsePanic&) {
             synchronizeTopLevel();
         }
     }
     return prog;
+}
+
+std::unique_ptr<Program> Parser::parseEffiProgram() {
+    auto prog = std::make_unique<Program>();
+    while (!isAtEnd()) {
+        try {
+            SourceLocation loc = peek().loc;
+            bool isPublic = true;
+            if (match(TokenKind::KW_POTHU)) {
+                isPublic = true;
+            } else if (match(TokenKind::KW_THANI)) {
+                isPublic = false;
+            }
+            if (check(TokenKind::KW_VELIYIL)) {
+                parseExternDeclInto(prog->declarations, isPublic);
+            } else {
+                prog->declarations.push_back(parseExternSignature("C", loc, isPublic, /*requireSeyal=*/false));
+            }
+        } catch (const ParsePanic&) {
+            synchronizeTopLevel();
+        }
+    }
+    return prog;
+}
+
+void Parser::parseTopLevelInto(std::vector<std::unique_ptr<Stmt>>& out) {
+    // Handle `[pothu|thani] veliyil ["C"|"c"] { ... }` block expansion cleanly
+    size_t savedPos = pos_;
+    bool isPublic = true;
+    if (match(TokenKind::KW_POTHU)) {
+        isPublic = true;
+    } else if (match(TokenKind::KW_THANI)) {
+        isPublic = false;
+    }
+    if (check(TokenKind::KW_VELIYIL)) {
+        parseExternDeclInto(out, isPublic);
+        return;
+    }
+    pos_ = savedPos;
+    if (auto decl = parseTopLevelDecl()) {
+        out.push_back(std::move(decl));
+    }
 }
 
 std::unique_ptr<Stmt> Parser::parseTopLevelDecl() {
@@ -328,17 +369,27 @@ std::unique_ptr<ImportDecl> Parser::parseImportDecl() {
     return decl;
 }
 
-std::unique_ptr<ExternDecl> Parser::parseExternDecl() {
-    SourceLocation loc = peek().loc;
-    expect(TokenKind::KW_VELIYIL, "Expected 'veliyil'");
+std::unique_ptr<ExternDecl> Parser::parseExternSignature(
+    const std::string& abi, const SourceLocation& loc, bool isPublic, bool requireSeyal) {
     auto decl = std::make_unique<ExternDecl>();
     decl->loc = loc;
-    if (check(TokenKind::STRING_LIT)) {
-        decl->abi = advance().strVal;
+    decl->abi = (abi == "c") ? "C" : abi;
+    decl->isPublic = isPublic;
+    if (requireSeyal) {
+        expect(TokenKind::KW_SEYAL, "Expected 'seyal' after 'veliyil'");
+    } else {
+        match(TokenKind::KW_SEYAL);
     }
-    expect(TokenKind::KW_SEYAL, "Expected 'seyal' after 'veliyil'");
-    const Token& nameTok = expect(TokenKind::IDENT, "Expected external function name");
-    decl->name = nameTok.lexeme;
+    const Token& firstTok = expect(TokenKind::IDENT, "Expected external function name");
+    if (match(TokenKind::EQ)) {
+        // Alias form: `desiredName = [seyal] cSymbol(params...) [: ret];`
+        decl->name = firstTok.lexeme;
+        match(TokenKind::KW_SEYAL);
+        const Token& linkTok = expect(TokenKind::IDENT, "Expected C function name after '='");
+        decl->linkName = linkTok.lexeme;
+    } else {
+        decl->name = firstTok.lexeme;
+    }
     expect(TokenKind::LPAREN, "Expected '('");
     if (!check(TokenKind::RPAREN)) {
         if (match(TokenKind::ELLIPSIS)) {
@@ -360,8 +411,45 @@ std::unique_ptr<ExternDecl> Parser::parseExternDecl() {
     if (match(TokenKind::COLON)) {
         decl->returnType = parseType();
     }
-    expect(TokenKind::SEMICOLON, "Expected ';' after 'veliyil seyal' declaration");
+    if (decl->linkName.empty() && match(TokenKind::EQ)) {
+        // Trailing alias form: `desiredName(params...) [: ret] = cSymbol;`
+        const Token& linkTok = expect(TokenKind::IDENT, "Expected C function name after '='");
+        decl->linkName = linkTok.lexeme;
+    }
+    expect(TokenKind::SEMICOLON, "Expected ';' after 'veliyil' function declaration");
     return decl;
+}
+
+void Parser::parseExternDeclInto(std::vector<std::unique_ptr<Stmt>>& out, bool isPublic) {
+    SourceLocation loc = peek().loc;
+    expect(TokenKind::KW_VELIYIL, "Expected 'veliyil'");
+    std::string abi = "C";
+    if (check(TokenKind::STRING_LIT)) {
+        abi = advance().strVal;
+        if (abi == "c") abi = "C";
+    }
+    if (match(TokenKind::LBRACE)) {
+        while (!check(TokenKind::RBRACE) && !isAtEnd()) {
+            SourceLocation itemLoc = peek().loc;
+            bool itemPub = isPublic;
+            if (match(TokenKind::KW_POTHU)) itemPub = true;
+            else if (match(TokenKind::KW_THANI)) itemPub = false;
+            out.push_back(parseExternSignature(abi, itemLoc, itemPub, /*requireSeyal=*/false));
+        }
+        expect(TokenKind::RBRACE, "Expected '}' after 'veliyil' block");
+        return;
+    }
+    out.push_back(parseExternSignature(abi, loc, isPublic, /*requireSeyal=*/true));
+}
+
+std::unique_ptr<ExternDecl> Parser::parseExternDecl() {
+    SourceLocation loc = peek().loc;
+    expect(TokenKind::KW_VELIYIL, "Expected 'veliyil'");
+    std::string abi = "C";
+    if (check(TokenKind::STRING_LIT)) {
+        abi = advance().strVal;
+    }
+    return parseExternSignature(abi, loc, true, true);
 }
 
 std::unique_ptr<FuncDecl> Parser::parseFuncDecl(bool isPublic) {

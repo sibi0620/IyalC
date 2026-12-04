@@ -1,8 +1,7 @@
 // Iyal Standard Library: Generic Stack (std/adukku.iyal)
 // "adukku" = stack
 
-veliyil "C" seyal malloc(bytes : u_alavu) : *ezhuthu;
-veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
+seku c_rt { malloc, free }
 
 vagai Adukku<T> vaguppu {
     thani:
@@ -28,8 +27,8 @@ vagai Adukku<T> vaguppu {
             thiruppu aam;
         }
 
-        // Pop from stack ("edu_mel")
-        seyal edu_mel() : T {
+        // Pop from stack ("eduMel")
+        seyal eduMel() : T {
             suya.top -= 1;
             thiruppu suya.data[suya.top];
         }
@@ -44,8 +43,8 @@ vagai Adukku<T> vaguppu {
             thiruppu suya.top == 0;
         }
 
-        // Current element count ("alavu_kandu")
-        seyal alavu_kandu() : en {
+        // Current element count ("alavuKandu")
+        seyal alavuKandu() : en {
             thiruppu suya.top;
         }
 

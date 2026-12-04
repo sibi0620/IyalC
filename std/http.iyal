@@ -1,11 +1,10 @@
 // Iyal Standard Library: HTTP/1.1 Parser & Client/Response Helpers (std/http.iyal)
 // Pure-Iyal HTTP/1.1 parser & formatter over std/sorgal and std/net.
 
-seku sorgal { SorgalValar, sorgal_samam }
+seku sorgal { SorgalValar, sorgalSamam }
 seku net { ValaiThodarbu }
 
-veliyil "C" seyal malloc(bytes : u_alavu) : *ezhuthu;
-veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
+seku c_rt { malloc, free }
 
 vagai HttpKori kattamaippu {
     method : sorgal;
@@ -22,7 +21,7 @@ vagai HttpBathil kattamaippu {
     valid : boolium;
 }
 
-seyal http_find_sub(hay : sorgal, needle : sorgal, start : u_alavu) : en {
+seyal httpFindSub(hay : sorgal, needle : sorgal, start : u_alavu) : en {
     @(needle.alavu == 0) enil { thiruppu start aaga en; }
     @(hay.alavu < needle.alavu) enil { thiruppu -1; }
     edu limit : u_alavu = hay.alavu - needle.alavu;
@@ -43,7 +42,7 @@ seyal http_find_sub(hay : sorgal, needle : sorgal, start : u_alavu) : en {
     thiruppu -1;
 }
 
-seyal http_parse_int(s : sorgal) : en {
+seyal httpParseInt(s : sorgal) : en {
     edu maari val : en = 0;
     edu maari i : u_alavu = 0;
     @(i < s.alavu) varai {
@@ -58,7 +57,7 @@ seyal http_parse_int(s : sorgal) : en {
     thiruppu val;
 }
 
-seyal http_parse_request(raw : sorgal) : HttpKori {
+seyal httpParseRequest(raw : sorgal) : HttpKori {
     edu maari req := HttpKori {
         method: "",
         path: "",
@@ -66,13 +65,13 @@ seyal http_parse_request(raw : sorgal) : HttpKori {
         body: "",
         valid: illai
     };
-    edu line_end : en = http_find_sub(raw, "\r\n", 0);
+    edu line_end : en = httpFindSub(raw, "\r\n", 0);
     @(line_end <= 0) enil { thiruppu req; }
     edu line : sorgal = raw[0..(line_end aaga u_alavu)];
 
-    edu sp1 : en = http_find_sub(line, " ", 0);
+    edu sp1 : en = httpFindSub(line, " ", 0);
     @(sp1 <= 0) enil { thiruppu req; }
-    edu sp2 : en = http_find_sub(line, " ", (sp1 + 1) aaga u_alavu);
+    edu sp2 : en = httpFindSub(line, " ", (sp1 + 1) aaga u_alavu);
     @(sp2 <= sp1) enil { thiruppu req; }
 
     req.method = line[0..(sp1 aaga u_alavu)];
@@ -80,65 +79,65 @@ seyal http_parse_request(raw : sorgal) : HttpKori {
     req.version = line[((sp2 + 1) aaga u_alavu)..];
     req.valid = aam;
 
-    edu hdr_end : en = http_find_sub(raw, "\r\n\r\n", 0);
+    edu hdr_end : en = httpFindSub(raw, "\r\n\r\n", 0);
     @(hdr_end >= 0) enil {
         req.body = raw[((hdr_end + 4) aaga u_alavu)..];
     }
     thiruppu req;
 }
 
-seyal http_parse_response(raw : sorgal) : HttpBathil {
+seyal httpParseResponse(raw : sorgal) : HttpBathil {
     edu maari resp := HttpBathil {
         status: 0,
         reason: "",
         body: "",
         valid: illai
     };
-    edu line_end : en = http_find_sub(raw, "\r\n", 0);
+    edu line_end : en = httpFindSub(raw, "\r\n", 0);
     @(line_end <= 0) enil { thiruppu resp; }
     edu line : sorgal = raw[0..(line_end aaga u_alavu)];
 
-    edu sp1 : en = http_find_sub(line, " ", 0);
+    edu sp1 : en = httpFindSub(line, " ", 0);
     @(sp1 <= 0) enil { thiruppu resp; }
-    edu sp2 : en = http_find_sub(line, " ", (sp1 + 1) aaga u_alavu);
+    edu sp2 : en = httpFindSub(line, " ", (sp1 + 1) aaga u_alavu);
     @(sp2 > sp1) enil {
-        resp.status = http_parse_int(line[((sp1 + 1) aaga u_alavu)..(sp2 aaga u_alavu)]);
+        resp.status = httpParseInt(line[((sp1 + 1) aaga u_alavu)..(sp2 aaga u_alavu)]);
         resp.reason = line[((sp2 + 1) aaga u_alavu)..];
     } illayanil {
-        resp.status = http_parse_int(line[((sp1 + 1) aaga u_alavu)..]);
+        resp.status = httpParseInt(line[((sp1 + 1) aaga u_alavu)..]);
     }
     resp.valid = aam;
 
-    edu hdr_end : en = http_find_sub(raw, "\r\n\r\n", 0);
+    edu hdr_end : en = httpFindSub(raw, "\r\n\r\n", 0);
     @(hdr_end >= 0) enil {
         resp.body = raw[((hdr_end + 4) aaga u_alavu)..];
     }
     thiruppu resp;
 }
 
-seyal http_format_response(status : en, reason : sorgal, content_type : sorgal, body : sorgal) : sorgal {
+seyal httpFormatResponse(status : en, reason : sorgal, content_type : sorgal, body : sorgal) : sorgal {
     edu maari sb := SorgalValar();
     sb.serkkavum("HTTP/1.1 ");
-    sb.serkkavum_en(status);
+    sb.serkkavumEn(status);
     sb.serkkavum(" ");
     sb.serkkavum(reason);
     sb.serkkavum("\r\nContent-Type: ");
     sb.serkkavum(content_type);
     sb.serkkavum("\r\nContent-Length: ");
-    sb.serkkavum_en(body.alavu aaga en);
+    sb.serkkavumEn(body.alavu aaga en);
     sb.serkkavum("\r\nConnection: close\r\n\r\n");
     sb.serkkavum(body);
-    thiruppu sb.sorgal_aakku();
+    thiruppu sb.sorgalAakku();
 }
 
-seyal http_format_get(host : sorgal, path : sorgal) : sorgal {
+seyal httpFormatGet(host : sorgal, path : sorgal) : sorgal {
     thiruppu "GET " + path + " HTTP/1.1\r\nHost: " + host + "\r\nConnection: close\r\n\r\n";
 }
 
-seyal http_get_ipv4(ip : sorgal, port : u_en16, host : sorgal, path : sorgal) : HttpBathil {
+seyal httpGetIpv4(ip : sorgal, port : u_en16, host : sorgal, path : sorgal) : HttpBathil {
     edu maari sock := ValaiThodarbu();
     @(sock.seriyadhaa() && sock.inai(ip, port)) enil {
-        edu req : sorgal = http_format_get(host, path);
+        edu req : sorgal = httpFormatGet(host, path);
         sock.anuppu(req);
         edu maari sb := SorgalValar();
         edu buf : *ezhuthu = malloc(4096);
@@ -151,7 +150,7 @@ seyal http_get_ipv4(ip : sorgal, port : u_en16, host : sorgal, path : sorgal) : 
             }
             free(buf);
         }
-        thiruppu http_parse_response(sb.sorgal_aakku());
+        thiruppu httpParseResponse(sb.sorgalAakku());
     }
     thiruppu HttpBathil { status: 0, reason: "", body: "", valid: illai };
 }

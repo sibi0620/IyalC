@@ -2,12 +2,10 @@
 // Only 3 OS heap externs (`malloc`, `realloc`, `free`).
 // All byte operations and allocators are implemented in pure Iyal.
 
-veliyil "C" seyal malloc(bytes : u_alavu) : *ezhuthu;
-veliyil "C" seyal realloc(ptr : *ezhuthu, bytes : u_alavu) : *ezhuthu;
-veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
+pothu seku c_rt { malloc, realloc, free }
 
-// Pure-Iyal memcpy ("ninaivu_nagarthu")
-seyal ninaivu_nagarthu(dst : *ezhuthu, src : *ezhuthu, n : u_alavu) : inmai {
+// Pure-Iyal memcpy ("ninaivuNagarthu")
+seyal ninaivuNagarthu(dst : *ezhuthu, src : *ezhuthu, n : u_alavu) : inmai {
     edu maari i : u_alavu = 0;
     @(i < n) varai {
         dst[i] = src[i];
@@ -15,8 +13,8 @@ seyal ninaivu_nagarthu(dst : *ezhuthu, src : *ezhuthu, n : u_alavu) : inmai {
     }
 }
 
-// Pure-Iyal memset ("ninaivu_amaippu")
-seyal ninaivu_amaippu(dst : *ezhuthu, val : ezhuthu, n : u_alavu) : inmai {
+// Pure-Iyal memset ("ninaivuAmaippu")
+seyal ninaivuAmaippu(dst : *ezhuthu, val : ezhuthu, n : u_alavu) : inmai {
     edu maari i : u_alavu = 0;
     @(i < n) varai {
         dst[i] = val;
@@ -24,13 +22,13 @@ seyal ninaivu_amaippu(dst : *ezhuthu, val : ezhuthu, n : u_alavu) : inmai {
     }
 }
 
-// Pure-Iyal zero-fill ("ninaivu_poojyam")
-seyal ninaivu_poojyam(dst : *ezhuthu, n : u_alavu) : inmai {
-    ninaivu_amaippu(dst, '\0', n);
+// Pure-Iyal zero-fill ("ninaivuPoojyam")
+seyal ninaivuPoojyam(dst : *ezhuthu, n : u_alavu) : inmai {
+    ninaivuAmaippu(dst, '\0', n);
 }
 
-// Pure-Iyal memcmp ("ninaivu_oppeedu")
-seyal ninaivu_oppeedu(a : *ezhuthu, b : *ezhuthu, n : u_alavu) : en {
+// Pure-Iyal memcmp ("ninaivuOppeedu")
+seyal ninaivuOppeedu(a : *ezhuthu, b : *ezhuthu, n : u_alavu) : en {
     edu maari i : u_alavu = 0;
     @(i < n) varai {
         @(a[i] != b[i]) enil {
@@ -75,7 +73,7 @@ vagai AdukkuNinaivu vaguppu : NinaivuOthukki {
             thiruppu ptr;
         }
 
-        seyal othukku_aligned(bytes : u_alavu, align : u_alavu) : *ezhuthu {
+        seyal othukkuAligned(bytes : u_alavu, align : u_alavu) : *ezhuthu {
             edu a : u_alavu = (align == 0) ? 1 : align;
             edu rem : u_alavu = suya.offset % a;
             edu pad : u_alavu = (rem == 0) ? 0 : (a - rem);
@@ -92,7 +90,7 @@ vagai AdukkuNinaivu vaguppu : NinaivuOthukki {
             suya.offset = 0;
         }
 
-        seyal payan_alavu() : u_alavu {
+        seyal payanAlavu() : u_alavu {
             thiruppu suya.offset;
         }
 

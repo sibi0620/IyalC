@@ -4,49 +4,49 @@
 maradha KANITHAM_PI : thasam = 3.14159265358979323846;
 maradha KANITHAM_E  : thasam = 2.71828182845904523536;
 
-seyal abs_en(x : en) : en {
+seyal absEn(x : en) : en {
     @(x < 0) enil { thiruppu 0 - x; }
     thiruppu x;
 }
 
-seyal abs_thasam(x : thasam) : thasam {
+seyal absThasam(x : thasam) : thasam {
     @(x < 0.0) enil { thiruppu 0.0 - x; }
     thiruppu x;
 }
 
-seyal min_en(a : en, b : en) : en {
+seyal minEn(a : en, b : en) : en {
     @(a < b) enil { thiruppu a; }
     thiruppu b;
 }
 
-seyal max_en(a : en, b : en) : en {
+seyal maxEn(a : en, b : en) : en {
     @(a > b) enil { thiruppu a; }
     thiruppu b;
 }
 
-seyal clamp_en(v : en, lo : en, hi : en) : en {
+seyal clampEn(v : en, lo : en, hi : en) : en {
     @(v < lo) enil { thiruppu lo; }
     ^(v > hi) allathu enil { thiruppu hi; }
     thiruppu v;
 }
 
-seyal min_thasam(a : thasam, b : thasam) : thasam {
+seyal minThasam(a : thasam, b : thasam) : thasam {
     @(a < b) enil { thiruppu a; }
     thiruppu b;
 }
 
-seyal max_thasam(a : thasam, b : thasam) : thasam {
+seyal maxThasam(a : thasam, b : thasam) : thasam {
     @(a > b) enil { thiruppu a; }
     thiruppu b;
 }
 
-seyal clamp_thasam(v : thasam, lo : thasam, hi : thasam) : thasam {
+seyal clampThasam(v : thasam, lo : thasam, hi : thasam) : thasam {
     @(v < lo) enil { thiruppu lo; }
     ^(v > hi) allathu enil { thiruppu hi; }
     thiruppu v;
 }
 
-seyal pow_en(base : en, exp : en) : en {
+seyal powEn(base : en, exp : en) : en {
     @(exp < 0) enil { thiruppu 0; }
     edu maari res : en = 1;
     edu maari b : en = base;
@@ -59,7 +59,7 @@ seyal pow_en(base : en, exp : en) : en {
     thiruppu res;
 }
 
-seyal sqrt_thasam(x : thasam) : thasam {
+seyal sqrtThasam(x : thasam) : thasam {
     @(x <= 0.0) enil { thiruppu 0.0; }
     edu maari guess : thasam = x;
     @(guess < 1.0) enil { guess = 1.0; }
@@ -71,27 +71,27 @@ seyal sqrt_thasam(x : thasam) : thasam {
     thiruppu guess;
 }
 
-seyal floor_thasam(x : thasam) : en {
+seyal floorThasam(x : thasam) : en {
     edu iv : en = x aaga en;
     @((iv aaga thasam) > x) enil { thiruppu iv - 1; }
     thiruppu iv;
 }
 
-seyal ceil_thasam(x : thasam) : en {
+seyal ceilThasam(x : thasam) : en {
     edu iv : en = x aaga en;
     @((iv aaga thasam) < x) enil { thiruppu iv + 1; }
     thiruppu iv;
 }
 
-seyal deg_to_rad(deg : thasam) : thasam {
+seyal degToRad(deg : thasam) : thasam {
     thiruppu deg * (KANITHAM_PI / 180.0);
 }
 
-seyal rad_to_deg(rad : thasam) : thasam {
+seyal radToDeg(rad : thasam) : thasam {
     thiruppu rad * (180.0 / KANITHAM_PI);
 }
 
-seyal sin_thasam(rad : thasam) : thasam {
+seyal sinThasam(rad : thasam) : thasam {
     // Range reduce to [-PI, PI]
     edu maari x : thasam = rad;
     edu two_pi : thasam = 2.0 * KANITHAM_PI;
@@ -111,8 +111,8 @@ seyal sin_thasam(rad : thasam) : thasam {
     thiruppu sum;
 }
 
-seyal cos_thasam(rad : thasam) : thasam {
-    thiruppu sin_thasam(rad + KANITHAM_PI * 0.5);
+seyal cosThasam(rad : thasam) : thasam {
+    thiruppu sinThasam(rad + KANITHAM_PI * 0.5);
 }
 
 // Fast Xorshift64 PRNG ("Xorshift64")
@@ -146,22 +146,22 @@ vagai Xorshift64 vaguppu {
 }
 
 // Hardware bit manipulation helpers
-seyal bit_count(x : en) : en { thiruppu bit_ctpop!(x); }
-seyal bit_clz(x : en) : en { thiruppu bit_clz!(x); }
-seyal bit_ctz(x : en) : en { thiruppu bit_ctz!(x); }
+seyal bitCount(x : en) : en { thiruppu bit_ctpop!(x); }
+seyal bitClz(x : en) : en { thiruppu bit_clz!(x); }
+seyal bitCtz(x : en) : en { thiruppu bit_ctz!(x); }
 seyal bswap32(x : en32) : en32 { thiruppu bit_bswap32!(x); }
 seyal bswap64(x : en) : en { thiruppu bit_bswap64!(x); }
 
 // Extended trigonometry & interpolation for games
-seyal tan_thasam(rad : thasam) : thasam {
-    edu c : thasam = cos_thasam(rad);
-    @(abs_thasam(c) < 0.000000001) enil { thiruppu 0.0; }
-    thiruppu sin_thasam(rad) / c;
+seyal tanThasam(rad : thasam) : thasam {
+    edu c : thasam = cosThasam(rad);
+    @(absThasam(c) < 0.000000001) enil { thiruppu 0.0; }
+    thiruppu sinThasam(rad) / c;
 }
 
-seyal atan_thasam(z : thasam) : thasam {
+seyal atanThasam(z : thasam) : thasam {
     edu neg : boolium = z < 0.0;
-    edu maari x : thasam = abs_thasam(z);
+    edu maari x : thasam = absThasam(z);
     edu invert : boolium = x > 1.0;
     @(invert) enil { x = 1.0 / x; }
     // Minimax rational approximation accurate to ~1e-7 on [0, 1]
@@ -194,32 +194,32 @@ seyal atan_thasam(z : thasam) : thasam {
     thiruppu neg ? (0.0 - sum) : sum;
 }
 
-seyal atan2_thasam(y : thasam, x : thasam) : thasam {
-    @(x > 0.0) enil { thiruppu atan_thasam(y / x); }
-    @(x < 0.0 && y >= 0.0) enil { thiruppu atan_thasam(y / x) + KANITHAM_PI; }
-    @(x < 0.0 && y < 0.0) enil { thiruppu atan_thasam(y / x) - KANITHAM_PI; }
+seyal atan2Thasam(y : thasam, x : thasam) : thasam {
+    @(x > 0.0) enil { thiruppu atanThasam(y / x); }
+    @(x < 0.0 && y >= 0.0) enil { thiruppu atanThasam(y / x) + KANITHAM_PI; }
+    @(x < 0.0 && y < 0.0) enil { thiruppu atanThasam(y / x) - KANITHAM_PI; }
     @(y > 0.0) enil { thiruppu KANITHAM_PI * 0.5; }
     @(y < 0.0) enil { thiruppu 0.0 - KANITHAM_PI * 0.5; }
     thiruppu 0.0;
 }
 
-seyal asin_thasam(x : thasam) : thasam {
-    edu c : thasam = clamp_thasam(x, -1.0, 1.0);
-    edu denom : thasam = sqrt_thasam(1.0 - c * c);
-    thiruppu atan2_thasam(c, denom);
+seyal asinThasam(x : thasam) : thasam {
+    edu c : thasam = clampThasam(x, -1.0, 1.0);
+    edu denom : thasam = sqrtThasam(1.0 - c * c);
+    thiruppu atan2Thasam(c, denom);
 }
 
-seyal acos_thasam(x : thasam) : thasam {
-    thiruppu KANITHAM_PI * 0.5 - asin_thasam(x);
+seyal acosThasam(x : thasam) : thasam {
+    thiruppu KANITHAM_PI * 0.5 - asinThasam(x);
 }
 
-seyal lerp_thasam(a : thasam, b : thasam, t : thasam) : thasam {
+seyal lerpThasam(a : thasam, b : thasam, t : thasam) : thasam {
     thiruppu a + (b - a) * t;
 }
 
-seyal smoothstep_thasam(edge0 : thasam, edge1 : thasam, x : thasam) : thasam {
+seyal smoothstepThasam(edge0 : thasam, edge1 : thasam, x : thasam) : thasam {
     @(edge1 <= edge0) enil { thiruppu 0.0; }
-    edu t : thasam = clamp_thasam((x - edge0) / (edge1 - edge0), 0.0, 1.0);
+    edu t : thasam = clampThasam((x - edge0) / (edge1 - edge0), 0.0, 1.0);
     thiruppu t * t * (3.0 - 2.0 * t);
 }
 
@@ -246,19 +246,19 @@ vagai Mat4 kattamaippu {
     m : [thasam; 16]; // row-major 4x4
 }
 
-seyal vec2_add(a : Vec2, b : Vec2) : Vec2 { thiruppu Vec2 { x: a.x + b.x, y: a.y + b.y }; }
-seyal vec2_sub(a : Vec2, b : Vec2) : Vec2 { thiruppu Vec2 { x: a.x - b.x, y: a.y - b.y }; }
-seyal vec2_scale(v : Vec2, s : thasam) : Vec2 { thiruppu Vec2 { x: v.x * s, y: v.y * s }; }
-seyal vec2_dot(a : Vec2, b : Vec2) : thasam { thiruppu a.x * b.x + a.y * b.y; }
-seyal vec2_len(v : Vec2) : thasam { thiruppu sqrt_thasam(vec2_dot(v, v)); }
+seyal vec2Add(a : Vec2, b : Vec2) : Vec2 { thiruppu Vec2 { x: a.x + b.x, y: a.y + b.y }; }
+seyal vec2Sub(a : Vec2, b : Vec2) : Vec2 { thiruppu Vec2 { x: a.x - b.x, y: a.y - b.y }; }
+seyal vec2Scale(v : Vec2, s : thasam) : Vec2 { thiruppu Vec2 { x: v.x * s, y: v.y * s }; }
+seyal vec2Dot(a : Vec2, b : Vec2) : thasam { thiruppu a.x * b.x + a.y * b.y; }
+seyal vec2Len(v : Vec2) : thasam { thiruppu sqrtThasam(vec2Dot(v, v)); }
 
-seyal vec3_add(a : Vec3, b : Vec3) : Vec3 { thiruppu Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }; }
-seyal vec3_sub(a : Vec3, b : Vec3) : Vec3 { thiruppu Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; }
-seyal vec3_scale(v : Vec3, s : thasam) : Vec3 { thiruppu Vec3 { x: v.x * s, y: v.y * s, z: v.z * s }; }
-seyal vec3_dot(a : Vec3, b : Vec3) : thasam { thiruppu a.x * b.x + a.y * b.y + a.z * b.z; }
-seyal vec3_len(v : Vec3) : thasam { thiruppu sqrt_thasam(vec3_dot(v, v)); }
+seyal vec3Add(a : Vec3, b : Vec3) : Vec3 { thiruppu Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }; }
+seyal vec3Sub(a : Vec3, b : Vec3) : Vec3 { thiruppu Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; }
+seyal vec3Scale(v : Vec3, s : thasam) : Vec3 { thiruppu Vec3 { x: v.x * s, y: v.y * s, z: v.z * s }; }
+seyal vec3Dot(a : Vec3, b : Vec3) : thasam { thiruppu a.x * b.x + a.y * b.y + a.z * b.z; }
+seyal vec3Len(v : Vec3) : thasam { thiruppu sqrtThasam(vec3Dot(v, v)); }
 
-seyal vec3_cross(a : Vec3, b : Vec3) : Vec3 {
+seyal vec3Cross(a : Vec3, b : Vec3) : Vec3 {
     thiruppu Vec3 {
         x: a.y * b.z - a.z * b.y,
         y: a.z * b.x - a.x * b.z,
@@ -266,13 +266,13 @@ seyal vec3_cross(a : Vec3, b : Vec3) : Vec3 {
     };
 }
 
-seyal vec3_norm(v : Vec3) : Vec3 {
-    edu l : thasam = vec3_len(v);
+seyal vec3Norm(v : Vec3) : Vec3 {
+    edu l : thasam = vec3Len(v);
     @(l <= 0.0) enil { thiruppu Vec3 { x: 0.0, y: 0.0, z: 0.0 }; }
-    thiruppu vec3_scale(v, 1.0 / l);
+    thiruppu vec3Scale(v, 1.0 / l);
 }
 
-seyal mat4_identity() : Mat4 {
+seyal mat4Identity() : Mat4 {
     thiruppu Mat4 {
         m: [
             1.0, 0.0, 0.0, 0.0,
@@ -283,7 +283,7 @@ seyal mat4_identity() : Mat4 {
     };
 }
 
-seyal mat4_translate(tx : thasam, ty : thasam, tz : thasam) : Mat4 {
+seyal mat4Translate(tx : thasam, ty : thasam, tz : thasam) : Mat4 {
     thiruppu Mat4 {
         m: [
             1.0, 0.0, 0.0, tx,
@@ -294,7 +294,7 @@ seyal mat4_translate(tx : thasam, ty : thasam, tz : thasam) : Mat4 {
     };
 }
 
-seyal mat4_scale(sx : thasam, sy : thasam, sz : thasam) : Mat4 {
+seyal mat4Scale(sx : thasam, sy : thasam, sz : thasam) : Mat4 {
     thiruppu Mat4 {
         m: [
             sx,  0.0, 0.0, 0.0,
@@ -305,7 +305,7 @@ seyal mat4_scale(sx : thasam, sy : thasam, sz : thasam) : Mat4 {
     };
 }
 
-seyal mat4_mul_vec4(mat : Mat4, v : Vec4) : Vec4 {
+seyal mat4MulVec4(mat : Mat4, v : Vec4) : Vec4 {
     thiruppu Vec4 {
         x: mat.m[0]  * v.x + mat.m[1]  * v.y + mat.m[2]  * v.z + mat.m[3]  * v.w,
         y: mat.m[4]  * v.x + mat.m[5]  * v.y + mat.m[6]  * v.z + mat.m[7]  * v.w,
@@ -314,8 +314,8 @@ seyal mat4_mul_vec4(mat : Mat4, v : Vec4) : Vec4 {
     };
 }
 
-seyal mat4_mul(a : Mat4, b : Mat4) : Mat4 {
-    edu maari out : Mat4 = mat4_identity();
+seyal mat4Mul(a : Mat4, b : Mat4) : Mat4 {
+    edu maari out : Mat4 = mat4Identity();
     edu maari r : en = 0;
     @(r < 4) varai {
         edu maari c : en = 0;

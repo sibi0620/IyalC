@@ -1,0 +1,84 @@
+// Iyal Standard Library: Unified C & OS Runtime FFI Bridge (std/c_rt.effi)
+// `.effi` files declare external C ABI functions directly without needing `veliyil`.
+// Syntax:
+//   c_func(arg : Type) : RetType;
+//   desiredName = c_func(arg : Type) : RetType;   // bind C symbol to any desired Iyal name
+
+// Heap & Virtual Memory
+malloc(bytes : u_alavu) : *ezhuthu;
+realloc(ptr : *ezhuthu, bytes : u_alavu) : *ezhuthu;
+free(ptr : *ezhuthu) : inmai;
+iyal_mmap_anon(bytes : en) : *ezhuthu;
+iyal_munmap_anon(ptr : *ezhuthu, bytes : en) : en32;
+
+// C Standard I/O
+putchar(c : en32) : en32;
+getchar() : en32;
+fopen(path : *ezhuthu, mode : *ezhuthu) : *ezhuthu;
+fread(buf : *ezhuthu, sz : u_alavu, cnt : u_alavu, fp : *ezhuthu) : u_alavu;
+fwrite(buf : *ezhuthu, sz : u_alavu, cnt : u_alavu, fp : *ezhuthu) : u_alavu;
+fclose(fp : *ezhuthu) : en32;
+
+// OS / Process / Environment / Raw FD Syscalls
+open(path : *ezhuthu, flags : en32, mode : en32) : en32;
+read(fd : en32, buf : *ezhuthu, count : u_en32) : en32;
+write(fd : en32, buf : *ezhuthu, count : u_en32) : en32;
+close(fd : en32) : en32;
+lseek(fd : en32, offset : en32, whence : en32) : en32;
+getpid() : en32;
+getenv(name : *ezhuthu) : *ezhuthu;
+system(cmd : *ezhuthu) : en32;
+exit(code : en32) : inmai;
+clock() : en;
+time(tloc : *en) : en;
+iyal_env_set(key : *ezhuthu, val : *ezhuthu) : en32;
+iyal_os_cwd() : *ezhuthu;
+iyal_exec_capture(cmd : *ezhuthu, out_exit_code : *en32) : *ezhuthu;
+
+// High-Resolution Timing & Sleep
+iyal_time_now_ns() : en;
+iyal_time_unix_ms() : en;
+iyal_sleep_ms(ms : en) : inmai;
+
+// Threads, Mutexes & Condition Variables
+iyal_thread_spawn_raw(fn_ptr : *ezhuthu, env_ptr : *ezhuthu) : en;
+iyal_thread_join(handle : en) : en32;
+iyal_mutex_new() : *ezhuthu;
+iyal_mutex_lock(m : *ezhuthu) : inmai;
+iyal_mutex_unlock(m : *ezhuthu) : inmai;
+iyal_mutex_free(m : *ezhuthu) : inmai;
+iyal_cond_new() : *ezhuthu;
+iyal_cond_wait(c : *ezhuthu, m : *ezhuthu) : inmai;
+iyal_cond_signal(c : *ezhuthu) : inmai;
+iyal_cond_broadcast(c : *ezhuthu) : inmai;
+iyal_cond_free(c : *ezhuthu) : inmai;
+
+// File System
+iyal_fs_exists(path : sorgal) : en32;
+iyal_fs_is_dir(path : sorgal) : en32;
+iyal_fs_mkdir(path : sorgal) : en32;
+iyal_fs_remove(path : sorgal) : en32;
+iyal_fs_read_file(path : sorgal, out_len : *en) : *ezhuthu;
+iyal_fs_write_file(path : sorgal, data : *ezhuthu, len : en, append : en32) : en32;
+iyal_fs_list_dir(path : sorgal) : *ezhuthu;
+
+// Networking & Multi-FD Reactor
+socket(af : en32, typ : en32, proto : en32) : en;
+listen(sock : en, backlog : en32) : en32;
+send(sock : en, buf : *ezhuthu, len : en32, flags : en32) : en32;
+recv(sock : en, buf : *ezhuthu, len : en32, flags : en32) : en32;
+iyal_net_init() : en32;
+iyal_net_close(sock : en) : en32;
+iyal_net_bind_ipv4(sock : en, ip_be : u_en32, port_be : u_en16) : en32;
+iyal_net_connect_ipv4(sock : en, ip_be : u_en32, port_be : u_en16) : en32;
+iyal_net_accept(sock : en) : en;
+iyal_net_resolve_ipv4(host : *ezhuthu, out_ip_be : *u_en32) : en32;
+iyal_net_set_nonblocking(sock : en, enabled : en32) : en32;
+iyal_net_set_nodelay(sock : en, enabled : en32) : en32;
+iyal_net_set_reuseaddr(sock : en, enabled : en32) : en32;
+iyal_net_set_timeout_ms(sock : en, rx_ms : en32, tx_ms : en32) : en32;
+iyal_net_getsock_port(sock : en) : en32;
+iyal_net_sendto_ipv4(sock : en, buf : *ezhuthu, len : en32, ip_be : u_en32, port_be : u_en16) : en32;
+iyal_net_recvfrom_ipv4(sock : en, buf : *ezhuthu, len : en32, out_ip_be : *u_en32, out_port_be : *u_en16) : en32;
+iyal_net_poll_read(sock : en, timeout_ms : en32) : en32;
+iyal_net_poll_multi(fds : *en, req_events : *en32, out_events : *en32, count : en32, timeout_ms : en32) : en32;

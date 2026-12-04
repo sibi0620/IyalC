@@ -1,5 +1,5 @@
-seku io { achiduVari, achidu_en }
-$sorgal { sorgal_alavu, sorgal_samam, sorgal_kandu } ithai str aga serku
+seku io { achiduVari, achiduEn }
+$sorgal { sorgalAlavu, sorgalSamam, sorgalKandu } ithai str aga serku
 seku Pattiyal { EnPattiyal }
 
 seyal thodakkam() : en {
@@ -16,7 +16,7 @@ seyal thodakkam() : en {
 
     edu maari count : en = 3;
     @(count > 0) varai {
-        achidu_en(count);
+        achiduEn(count);
         count = count - 1;
     }
 
@@ -24,14 +24,14 @@ seyal thodakkam() : en {
     sei {
         dw = dw + 1;
     } @(dw < 2) varai
-    achidu_en(dw);
+    achiduEn(dw);
 
     vagai Point kattamaippu {
         px : en;
         py : thasam;
     }
     edu pt := Point { px: x, py: y };
-    achidu_en(pt.px);
+    achiduEn(pt.px);
 
     edu maari list := EnPattiyal(4);
     list.serkkavum(10);
@@ -40,8 +40,8 @@ seyal thodakkam() : en {
     list.azhikkavum();
 
     edu msg := "Iyal";
-    @(str.sorgal_samam(msg, "Iyal") && str.sorgal_kandu(msg, 'y') == 1) enil {
-        thiruppu sum + (str.sorgal_alavu(msg) aaga en);
+    @(str.sorgalSamam(msg, "Iyal") && str.sorgalKandu(msg, 'y') == 1) enil {
+        thiruppu sum + (str.sorgalAlavu(msg) aaga en);
     }
     thiruppu 0;
 }

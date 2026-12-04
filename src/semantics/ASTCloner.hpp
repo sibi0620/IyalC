@@ -263,6 +263,7 @@ public:
         n->loc = ext->loc;
         n->abi = ext->abi;
         n->name = ext->name;
+        n->linkName = ext->linkName;
         n->isVariadic = ext->isVariadic;
         n->isPublic = ext->isPublic;
         for (const auto& p : ext->params) {

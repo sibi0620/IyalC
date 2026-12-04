@@ -260,14 +260,14 @@ IYAL_TEST(m4_closures_with_captures) {
 
 IYAL_TEST(m5_sorgal_concat_interp_and_builder) {
     int rc = compileAndRun(R"(
-        seku sorgal { sorgal_samam, sorgal_ser, SorgalValar }
+        seku sorgal { sorgalSamam, sorgalSer, SorgalValar }
 
         seyal build_label(tag : sorgal, code : en) : sorgal {
             edu maari sb := SorgalValar();
             sb.serkkavum(tag);
-            sb.serkkavum_ezhuthu(':');
-            sb.serkkavum_en(code);
-            thiruppu sb.sorgal_aakku();
+            sb.serkkavumEzhuthu(':');
+            sb.serkkavumEn(code);
+            thiruppu sb.sorgalAakku();
         }
 
         seyal thodakkam() : en {
@@ -276,19 +276,19 @@ IYAL_TEST(m5_sorgal_concat_interp_and_builder) {
             edu a : sorgal = "Iyal";
             edu maari b : sorgal = a + "Lang";
             b += "!";
-            @(sorgal_samam(b, "IyalLang!")) enil { score += 10; } // 10
+            @(sorgalSamam(b, "IyalLang!")) enil { score += 10; } // 10
 
-            edu c := sorgal_ser("hi ", "there");
-            @(sorgal_samam(c, "hi there")) enil { score += 10; }  // 20
+            edu c := sorgalSer("hi ", "there");
+            @(sorgalSamam(c, "hi there")) enil { score += 10; }  // 20
 
             edu n : en = 42;
             edu ok : boolium = aam;
             edu ch : ezhuthu = 'Z';
             edu msg : sorgal = "n={n}, ok={ok}, ch={ch}, next={n + 1} \{lit\}";
-            @(sorgal_samam(msg, "n=42, ok=aam, ch=Z, next=43 \{lit\}")) enil { score += 25; } // 45
+            @(sorgalSamam(msg, "n=42, ok=aam, ch=Z, next=43 \{lit\}")) enil { score += 25; } // 45
 
             edu lbl := build_label("ERR", -7);
-            @(sorgal_samam(lbl, "ERR:-7")) enil { score += 20; } // 65
+            @(sorgalSamam(lbl, "ERR:-7")) enil { score += 20; } // 65
 
             thiruppu score;
         }
@@ -375,15 +375,15 @@ IYAL_TEST(m6_oppu_interfaces_defaults_named_args) {
 
 IYAL_TEST(m7_concurrency_cli_args_and_json) {
     int rc = compileAndRun(R"(
-        seku sorgal { sorgal_samam }
+        seku sorgal { sorgalSamam }
         seku nool { Nool, Thadai, Vaaykal }
-        seku json { json_padi, json_azhikkavum, JsonVagai }
+        seku json { jsonPadi, jsonAzhikkavum, JsonVagai }
 
         seyal thodakkam(args : [sorgal]) : en {
             edu maari score : en = 0;
 
             // 1. CLI args
-            @(args.alavu == 3 && sorgal_samam(args[1], "alpha") && sorgal_samam(args[2], "beta")) enil {
+            @(args.alavu == 3 && sorgalSamam(args[1], "alpha") && sorgalSamam(args[2], "beta")) enil {
                 score += 20;
             }
 
@@ -421,17 +421,17 @@ IYAL_TEST(m7_concurrency_cli_args_and_json) {
             }
 
             // 3. Pure-Iyal JSON parser & DOM
-            edu root := json_padi("\{ \"name\": \"Iyal\", \"ver\": 7, \"ok\": true, \"nums\": [5, 10, 15] \}");
-            @(root != verumai && root.vagai_kandu() == JsonVagai.J_PORUL) enil {
-                @(sorgal_samam(root.saavi_peru("name").sorgal_peru(), "Iyal")) enil { score += 10; }
-                @(root.saavi_peru("ver").int_peru() == 7) enil { score += 10; }
-                @(root.saavi_peru("ok").bool_peru()) enil { score += 10; }
-                edu nums := root.saavi_peru("nums");
-                @(nums.alavu_kandu() == 3) enil {
-                    score += nums.uru_peru(2).int_peru(); // +15
+            edu root := jsonPadi("\{ \"name\": \"Iyal\", \"ver\": 7, \"ok\": true, \"nums\": [5, 10, 15] \}");
+            @(root != verumai && root.vagaiKandu() == JsonVagai.J_PORUL) enil {
+                @(sorgalSamam(root.saaviPeru("name").sorgalPeru(), "Iyal")) enil { score += 10; }
+                @(root.saaviPeru("ver").intPeru() == 7) enil { score += 10; }
+                @(root.saaviPeru("ok").boolPeru()) enil { score += 10; }
+                edu nums := root.saaviPeru("nums");
+                @(nums.alavuKandu() == 3) enil {
+                    score += nums.uruPeru(2).intPeru(); // +15
                 }
             }
-            json_azhikkavum(root);
+            jsonAzhikkavum(root);
 
             thiruppu score; // 20 + 30 + 10 + 10 + 10 + 15 = 95
         }
@@ -442,11 +442,11 @@ IYAL_TEST(m7_concurrency_cli_args_and_json) {
 IYAL_TEST(m8_jit_dwarf_cache_and_lsp) {
     auto tmpDir = std::filesystem::temp_directory_path();
     std::string jitSrc = R"(
-        seku sorgal { sorgal_samam }
+        seku sorgal { sorgalSamam }
         seyal add(a : en, b : en = 10) : en { thiruppu a + b; }
         seyal thodakkam(args : [sorgal]) : en {
             edu maari res : en = add(30); // 40
-            @(args.alavu >= 2 && sorgal_samam(args[1], "jit_ok")) enil {
+            @(args.alavu >= 2 && sorgalSamam(args[1], "jit_ok")) enil {
                 res += 2;
             }
             thiruppu res;

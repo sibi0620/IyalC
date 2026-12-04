@@ -97,6 +97,7 @@ private:
     std::unordered_map<std::string, llvm::StructType*> structTypes_;
     std::unordered_map<std::string, TypePtr> iyalTypes_;
     std::unordered_set<std::string> externFuncs_;
+    std::unordered_map<std::string, llvm::Function*> externLLVMFuncs_;
     llvm::StructType* sorgalStructType_ = nullptr;
     llvm::StructType* sliceStructType_ = nullptr;
     llvm::StructType* closureStructType_ = nullptr;
@@ -174,6 +175,7 @@ private:
     void declareFunction(const FuncDecl* fn, const std::string& mangledName,
                          const TypePtr& ownerClass = nullptr, bool linkOnceOdr = false);
     void declareExtern(const ExternDecl* ext);
+    llvm::Function* lookupCalleeFunction(const std::string& name) const;
 
     void genTopLevel(const Stmt* stmt);
     void genFunc(const FuncDecl* fn, const std::string& mangledName, const TypePtr& ownerClass = nullptr);

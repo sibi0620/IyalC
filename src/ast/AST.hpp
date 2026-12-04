@@ -398,7 +398,8 @@ struct ConstructorDecl {
 
 struct ExternDecl : Decl {
     std::string abi = "C";
-    std::string name;
+    std::string name;      // Iyal-visible function name
+    std::string linkName;  // Actual C/ABI symbol name (if empty, defaults to `name`)
     std::vector<Param> params;
     bool isVariadic = false;
     std::unique_ptr<TypeNode> returnType; // nullptr means inmai (void)

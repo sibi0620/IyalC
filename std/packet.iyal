@@ -1,9 +1,7 @@
 // Iyal Standard Library: Binary Packet Buffer (std/packet.iyal)
 // Pure-Iyal cursor reader/writer for big-endian & little-endian binary protocols and game netcode.
 
-veliyil "C" seyal malloc(bytes : u_alavu) : *ezhuthu;
-veliyil "C" seyal realloc(ptr : *ezhuthu, bytes : u_alavu) : *ezhuthu;
-veliyil "C" seyal free(ptr : *ezhuthu) : inmai;
+seku c_rt { malloc, realloc, free }
 
 vagai PacketBuf vaguppu {
     thani:
@@ -13,7 +11,7 @@ vagai PacketBuf vaguppu {
         rpos : en;
         read_ok : boolium;
 
-        seyal ensure_cap(need : en) : inmai {
+        seyal ensureCap(need : en) : inmai {
             @(need <= suya.cap) enil { thiruppu; }
             edu maari new_cap : en = suya.cap;
             @(new_cap <= 0) enil { new_cap = 64; }
@@ -31,12 +29,12 @@ vagai PacketBuf vaguppu {
             suya.buf = malloc(suya.cap aaga u_alavu);
         }
 
-        seyal from_bytes(ptr : *ezhuthu, byte_len : en) : inmai {
+        seyal fromBytes(ptr : *ezhuthu, byte_len : en) : inmai {
             suya.len = 0;
             suya.rpos = 0;
             suya.read_ok = aam;
             @(byte_len > 0 && ptr != verumai) enil {
-                suya.ensure_cap(byte_len);
+                suya.ensureCap(byte_len);
                 edu maari i : en = 0;
                 @(i < byte_len) varai {
                     suya.buf[i] = ptr[i];
@@ -46,47 +44,47 @@ vagai PacketBuf vaguppu {
             }
         }
 
-        seyal data_ptr() : *ezhuthu { thiruppu suya.buf; }
+        seyal dataPtr() : *ezhuthu { thiruppu suya.buf; }
         seyal neelam() : en { thiruppu suya.len; }
         seyal meedham() : en { thiruppu suya.len - suya.rpos; }
         seyal seriyadhaa() : boolium { thiruppu suya.read_ok; }
         seyal meettamai() : inmai { suya.len = 0; suya.rpos = 0; suya.read_ok = aam; }
         seyal rewind() : inmai { suya.rpos = 0; suya.read_ok = aam; }
 
-        seyal write_u8(v : u_en8) : inmai {
-            suya.ensure_cap(suya.len + 1);
+        seyal writeU8(v : u_en8) : inmai {
+            suya.ensureCap(suya.len + 1);
             suya.buf[suya.len] = v aaga ezhuthu;
             suya.len += 1;
         }
 
-        seyal write_u16_be(v : u_en16) : inmai {
-            suya.write_u8(((v >> 8) & 255) aaga u_en8);
-            suya.write_u8((v & 255) aaga u_en8);
+        seyal writeU16Be(v : u_en16) : inmai {
+            suya.writeU8(((v >> 8) & 255) aaga u_en8);
+            suya.writeU8((v & 255) aaga u_en8);
         }
 
-        seyal write_u32_be(v : u_en32) : inmai {
-            suya.write_u8(((v >> 24) & 255) aaga u_en8);
-            suya.write_u8(((v >> 16) & 255) aaga u_en8);
-            suya.write_u8(((v >> 8) & 255) aaga u_en8);
-            suya.write_u8((v & 255) aaga u_en8);
+        seyal writeU32Be(v : u_en32) : inmai {
+            suya.writeU8(((v >> 24) & 255) aaga u_en8);
+            suya.writeU8(((v >> 16) & 255) aaga u_en8);
+            suya.writeU8(((v >> 8) & 255) aaga u_en8);
+            suya.writeU8((v & 255) aaga u_en8);
         }
 
-        seyal write_u32_le(v : u_en32) : inmai {
-            suya.write_u8((v & 255) aaga u_en8);
-            suya.write_u8(((v >> 8) & 255) aaga u_en8);
-            suya.write_u8(((v >> 16) & 255) aaga u_en8);
-            suya.write_u8(((v >> 24) & 255) aaga u_en8);
+        seyal writeU32Le(v : u_en32) : inmai {
+            suya.writeU8((v & 255) aaga u_en8);
+            suya.writeU8(((v >> 8) & 255) aaga u_en8);
+            suya.writeU8(((v >> 16) & 255) aaga u_en8);
+            suya.writeU8(((v >> 24) & 255) aaga u_en8);
         }
 
-        seyal write_u64_be(v : u_en64) : inmai {
-            suya.write_u32_be(((v >> 32) & 4294967295) aaga u_en32);
-            suya.write_u32_be((v & 4294967295) aaga u_en32);
+        seyal writeU64Be(v : u_en64) : inmai {
+            suya.writeU32Be(((v >> 32) & 4294967295) aaga u_en32);
+            suya.writeU32Be((v & 4294967295) aaga u_en32);
         }
 
-        seyal write_sorgal(s : sorgal) : inmai {
+        seyal writeSorgal(s : sorgal) : inmai {
             edu slen : en = s.alavu aaga en;
-            suya.write_u32_be(slen aaga u_en32);
-            suya.ensure_cap(suya.len + slen);
+            suya.writeU32Be(slen aaga u_en32);
+            suya.ensureCap(suya.len + slen);
             edu raw : *ezhuthu = c_sorgal!(s);
             edu maari i : en = 0;
             @(i < slen) varai {
@@ -96,7 +94,7 @@ vagai PacketBuf vaguppu {
             suya.len += slen;
         }
 
-        seyal read_u8() : u_en8 {
+        seyal readU8() : u_en8 {
             @(suya.rpos + 1 > suya.len) enil {
                 suya.read_ok = illai;
                 thiruppu 0;
@@ -106,48 +104,48 @@ vagai PacketBuf vaguppu {
             thiruppu b;
         }
 
-        seyal read_u16_be() : u_en16 {
+        seyal readU16Be() : u_en16 {
             @(suya.rpos + 2 > suya.len) enil {
                 suya.read_ok = illai;
                 thiruppu 0;
             }
-            edu b0 : u_en16 = (suya.read_u8() aaga u_en16) << 8;
-            edu b1 : u_en16 = suya.read_u8() aaga u_en16;
+            edu b0 : u_en16 = (suya.readU8() aaga u_en16) << 8;
+            edu b1 : u_en16 = suya.readU8() aaga u_en16;
             thiruppu b0 | b1;
         }
 
-        seyal read_u32_be() : u_en32 {
+        seyal readU32Be() : u_en32 {
             @(suya.rpos + 4 > suya.len) enil {
                 suya.read_ok = illai;
                 thiruppu 0;
             }
-            edu b0 : u_en32 = (suya.read_u8() aaga u_en32) << 24;
-            edu b1 : u_en32 = (suya.read_u8() aaga u_en32) << 16;
-            edu b2 : u_en32 = (suya.read_u8() aaga u_en32) << 8;
-            edu b3 : u_en32 = suya.read_u8() aaga u_en32;
+            edu b0 : u_en32 = (suya.readU8() aaga u_en32) << 24;
+            edu b1 : u_en32 = (suya.readU8() aaga u_en32) << 16;
+            edu b2 : u_en32 = (suya.readU8() aaga u_en32) << 8;
+            edu b3 : u_en32 = suya.readU8() aaga u_en32;
             thiruppu b0 | b1 | b2 | b3;
         }
 
-        seyal read_u32_le() : u_en32 {
+        seyal readU32Le() : u_en32 {
             @(suya.rpos + 4 > suya.len) enil {
                 suya.read_ok = illai;
                 thiruppu 0;
             }
-            edu b0 : u_en32 = suya.read_u8() aaga u_en32;
-            edu b1 : u_en32 = (suya.read_u8() aaga u_en32) << 8;
-            edu b2 : u_en32 = (suya.read_u8() aaga u_en32) << 16;
-            edu b3 : u_en32 = (suya.read_u8() aaga u_en32) << 24;
+            edu b0 : u_en32 = suya.readU8() aaga u_en32;
+            edu b1 : u_en32 = (suya.readU8() aaga u_en32) << 8;
+            edu b2 : u_en32 = (suya.readU8() aaga u_en32) << 16;
+            edu b3 : u_en32 = (suya.readU8() aaga u_en32) << 24;
             thiruppu b0 | b1 | b2 | b3;
         }
 
-        seyal read_u64_be() : u_en64 {
-            edu hi : u_en64 = (suya.read_u32_be() aaga u_en64) << 32;
-            edu lo : u_en64 = suya.read_u32_be() aaga u_en64;
+        seyal readU64Be() : u_en64 {
+            edu hi : u_en64 = (suya.readU32Be() aaga u_en64) << 32;
+            edu lo : u_en64 = suya.readU32Be() aaga u_en64;
             thiruppu hi | lo;
         }
 
-        seyal read_sorgal() : sorgal {
-            edu slen : en = suya.read_u32_be() aaga en;
+        seyal readSorgal() : sorgal {
+            edu slen : en = suya.readU32Be() aaga en;
             @(!suya.read_ok || slen < 0 || suya.rpos + slen > suya.len) enil {
                 suya.read_ok = illai;
                 thiruppu "";

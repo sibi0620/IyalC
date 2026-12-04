@@ -208,11 +208,11 @@ lib_dirs = ["."]
 
 IYAL_TEST(v09_game_timer_math_atomics_and_intrinsics) {
     int rc = compileAndRun(R"(
-        seku neram { neram_ns, neram_unix_ms, neram_thookam_ms, NeramAlavai }
+        seku neram { neramNs, neramUnixMs, neramThookamMs, NeramAlavai }
         seku kanitham {
-            Vec2, Vec3, Vec4, Mat4, vec2_len, vec3_cross, vec3_norm,
-            mat4_translate, mat4_mul_vec4, atan2_thasam, lerp_thasam,
-            abs_thasam, bit_count, bit_clz, bit_ctz, bswap32, bswap64
+            Vec2, Vec3, Vec4, Mat4, vec2Len, vec3Cross, vec3Norm,
+            mat4Translate, mat4MulVec4, atan2Thasam, lerpThasam,
+            absThasam, bitCount, bitClz, bitCtz, bswap32, bswap64
         }
         seku atomics { AtomicEn }
         seku nool { Nool }
@@ -222,30 +222,30 @@ IYAL_TEST(v09_game_timer_math_atomics_and_intrinsics) {
 
             // 1. Monotonic clock & stopwatch
             edu timer := NeramAlavai();
-            edu t0 := neram_ns();
-            neram_thookam_ms(12);
+            edu t0 := neramNs();
+            neramThookamMs(12);
             edu dt := timer.td();
-            edu t1 := neram_ns();
-            @(t1 > t0 && dt > 0.001 && neram_unix_ms() > 1700000000000) enil {
+            edu t1 := neramNs();
+            @(t1 > t0 && dt > 0.001 && neramUnixMs() > 1700000000000) enil {
                 score += 20;
             }
 
             // 2. Vector, matrix, & trig math
-            edu vlen := vec2_len(Vec2 { x: 3.0, y: 4.0 });
-            edu cross := vec3_cross(Vec3 { x: 1.0, y: 0.0, z: 0.0 }, Vec3 { x: 0.0, y: 1.0, z: 0.0 });
-            edu xf := mat4_mul_vec4(mat4_translate(10.0, 20.0, 30.0), Vec4 { x: 1.0, y: 2.0, z: 3.0, w: 1.0 });
-            edu ang := atan2_thasam(1.0, 1.0); // ~0.785398
-            edu mid := lerp_thasam(10.0, 20.0, 0.25);
-            @(abs_thasam(vlen - 5.0) < 0.001 && abs_thasam(cross.z - 1.0) < 0.001 &&
-              abs_thasam(xf.x - 11.0) < 0.001 && abs_thasam(xf.y - 22.0) < 0.001 &&
-              abs_thasam(ang - 0.785398) < 0.001 && abs_thasam(mid - 12.5) < 0.001) enil {
+            edu vlen := vec2Len(Vec2 { x: 3.0, y: 4.0 });
+            edu cross := vec3Cross(Vec3 { x: 1.0, y: 0.0, z: 0.0 }, Vec3 { x: 0.0, y: 1.0, z: 0.0 });
+            edu xf := mat4MulVec4(mat4Translate(10.0, 20.0, 30.0), Vec4 { x: 1.0, y: 2.0, z: 3.0, w: 1.0 });
+            edu ang := atan2Thasam(1.0, 1.0); // ~0.785398
+            edu mid := lerpThasam(10.0, 20.0, 0.25);
+            @(absThasam(vlen - 5.0) < 0.001 && absThasam(cross.z - 1.0) < 0.001 &&
+              absThasam(xf.x - 11.0) < 0.001 && absThasam(xf.y - 22.0) < 0.001 &&
+              absThasam(ang - 0.785398) < 0.001 && absThasam(mid - 12.5) < 0.001) enil {
                 score += 20;
             }
 
             // 3. Hardware bit intrinsics
-            edu pop := bit_count(0b10110101); // 5 bits
-            edu tz  := bit_ctz(8);            // 3 trailing zeros
-            edu lz  := bit_clz(1);            // 63 leading zeros
+            edu pop := bitCount(0b10110101); // 5 bits
+            edu tz  := bitCtz(8);            // 3 trailing zeros
+            edu lz  := bitClz(1);            // 63 leading zeros
             edu sw32 := bswap32(0x12345678);
             edu sw64 := bswap64(0x0102030405060708);
             @(pop == 5 && tz == 3 && lz == 63 && sw32 == 0x78563412 &&
@@ -253,9 +253,9 @@ IYAL_TEST(v09_game_timer_math_atomics_and_intrinsics) {
                 score += 20;
             }
 
-            // 4. Multi-threaded hardware atomics (fetch_add & cas)
+            // 4. Multi-threaded hardware atomics (fetchAdd & cas)
             edu maari counter := AtomicEn(0);
-            edu raw_p : *en = counter.raw_ptr();
+            edu raw_p : *en = counter.rawPtr();
             edu tA := Nool(seyal() {
                 edu maari i : en = 0;
                 @(i < 500) varai {
@@ -287,22 +287,22 @@ IYAL_TEST(v09_game_timer_math_atomics_and_intrinsics) {
 
 IYAL_TEST(v09_networking_udp_dns_poll_and_packet) {
     int rc = compileAndRun(R"(
-        seku net { UdpThodarbu, net_resolve_ipv4, ipv4_parse }
+        seku net { UdpThodarbu, netResolveIpv4, ipv4Parse }
         seku packet { PacketBuf }
         seku ninaivu { malloc, free }
-        seku sorgal { sorgal_samam }
+        seku sorgal { sorgalSamam }
 
         seyal thodakkam() : en {
             edu maari score : en = 0;
 
             // 1. DNS resolve ("127.0.0.1" / "localhost")
-            edu ip1 := net_resolve_ipv4("127.0.0.1");
-            edu ip2 := ipv4_parse("127.0.0.1");
+            edu ip1 := netResolveIpv4("127.0.0.1");
+            edu ip2 := ipv4Parse("127.0.0.1");
             @(ip1 == ip2 && ip1 != 0) enil {
                 score += 20;
             }
 
-            // 2. UDP loopback server bound to ephemeral port + Binary PacketBuf round-trip + poll_read
+            // 2. UDP loopback server bound to ephemeral port + Binary PacketBuf round-trip + pollRead
             edu srv := UdpThodarbu();
             edu cli := UdpThodarbu();
             @(srv.seriyadhaa() && cli.seriyadhaa() && srv.kattupaduthu("127.0.0.1", 0)) enil {
@@ -310,32 +310,32 @@ IYAL_TEST(v09_networking_udp_dns_poll_and_packet) {
                 @(port > 0) enil { score += 20; }
 
                 // Poll before packet arrives -> timeout 0 (0ms)
-                @(srv.poll_read(0) == 0) enil { score += 10; }
+                @(srv.pollRead(0) == 0) enil { score += 10; }
 
                 edu out_pkt := PacketBuf(128);
-                out_pkt.write_u16_be(0xCAFE);
-                out_pkt.write_u32_be(987654321);
-                out_pkt.write_u64_be(0x0102030405060708);
-                out_pkt.write_sorgal("IyalNet");
+                out_pkt.writeU16Be(0xCAFE);
+                out_pkt.writeU32Be(987654321);
+                out_pkt.writeU64Be(0x0102030405060708);
+                out_pkt.writeSorgal("IyalNet");
 
-                edu sent := cli.anuppu_to("127.0.0.1", port, out_pkt.data_ptr(), out_pkt.neelam() aaga en32);
+                edu sent := cli.anuppuTo("127.0.0.1", port, out_pkt.dataPtr(), out_pkt.neelam() aaga en32);
                 @(sent == (out_pkt.neelam() aaga en32)) enil { score += 20; }
 
-                @(srv.poll_read(1000) == 1) enil {
+                @(srv.pollRead(1000) == 1) enil {
                     edu rx : *ezhuthu = malloc(256);
                     mudivil free(rx);
                     edu maari peer_ip : u_en32 = 0;
                     edu maari peer_port : u_en16 = 0;
-                    edu recvd := srv.peru_from(rx, 256, &peer_ip, &peer_port);
+                    edu recvd := srv.peruFrom(rx, 256, &peer_ip, &peer_port);
                     @(recvd == sent && peer_port > 0) enil {
                         edu in_pkt := PacketBuf(128);
-                        in_pkt.from_bytes(rx, recvd aaga en);
-                        edu magic := in_pkt.read_u16_be();
-                        edu id := in_pkt.read_u32_be();
-                        edu seq := in_pkt.read_u64_be();
-                        edu tag := in_pkt.read_sorgal();
+                        in_pkt.fromBytes(rx, recvd aaga en);
+                        edu magic := in_pkt.readU16Be();
+                        edu id := in_pkt.readU32Be();
+                        edu seq := in_pkt.readU64Be();
+                        edu tag := in_pkt.readSorgal();
                         @(in_pkt.seriyadhaa() && magic == 0xCAFE && id == 987654321 &&
-                          seq == 0x0102030405060708 && sorgal_samam(tag, "IyalNet") &&
+                          seq == 0x0102030405060708 && sorgalSamam(tag, "IyalNet") &&
                           in_pkt.meedham() == 0) enil {
                             score += 30;
                         }
@@ -351,43 +351,43 @@ IYAL_TEST(v09_networking_udp_dns_poll_and_packet) {
 
 IYAL_TEST(v09_app_os_mmap_cli_and_lsp_completion) {
     int rc = compileAndRun(R"(
-        seku os { soozhal_amaippu, soozhal_madhippu, nadappu_idam, kattalai_veliyidu }
-        seku syscalls { ninaivu_map, ninaivu_unmap }
+        seku os { soozhalAmaippu, soozhalMadhippu, nadappuIdam, kattalaiVeliyidu }
+        seku syscalls { ninaivuMap, ninaivuUnmap }
         seku cli { CliArgs }
-        seku sorgal { sorgal_samam, sorgal_ulladha }
+        seku sorgal { sorgalSamam, sorgalUlladha }
 
         seyal thodakkam(args : [sorgal]) : en {
             edu maari score : en = 0;
 
             // 1. Virtual memory mmap / VirtualAlloc
-            edu page := ninaivu_map(4096);
+            edu page := ninaivuMap(4096);
             @(page != verumai) enil {
                 page[0] = 'I';
                 page[1] = 'Y';
                 @(page[0] == 'I' && page[1] == 'Y') enil { score += 25; }
-                @(ninaivu_unmap(page, 4096)) enil { score += 10; }
+                @(ninaivuUnmap(page, 4096)) enil { score += 10; }
             }
 
             // 2. Environment write/read, cwd, & captured subprocess stdout
-            @(soozhal_amaippu("IYAL_V09_ENV", "VanakkamEnv") &&
-              sorgal_samam(soozhal_madhippu("IYAL_V09_ENV"), "VanakkamEnv") &&
-              nadappu_idam().alavu > 0) enil {
+            @(soozhalAmaippu("IYAL_V09_ENV", "VanakkamEnv") &&
+              sorgalSamam(soozhalMadhippu("IYAL_V09_ENV"), "VanakkamEnv") &&
+              nadappuIdam().alavu > 0) enil {
                 score += 20;
             }
 
-            edu res := kattalai_veliyidu("echo IyalSubprocOk");
-            @(res.exit_code == 0 && sorgal_ulladha(res.stdout, "IyalSubprocOk")) enil {
+            edu res := kattalaiVeliyidu("echo IyalSubprocOk");
+            @(res.exit_code == 0 && sorgalUlladha(res.stdout, "IyalSubprocOk")) enil {
                 score += 20;
             }
 
             // 3. CLI flag & positional parser
             edu parser := CliArgs(args);
-            @(parser.has_flag("--verbose") &&
-              sorgal_samam(parser.get_opt("--mode", "none"), "release") &&
-              sorgal_samam(parser.get_opt("--port", "8080"), "9090") &&
-              parser.pos_count() == 2 &&
-              sorgal_samam(parser.pos_at(0), "input.iyal") &&
-              sorgal_samam(parser.pos_at(1), "out.bin")) enil {
+            @(parser.hasFlag("--verbose") &&
+              sorgalSamam(parser.getOpt("--mode", "none"), "release") &&
+              sorgalSamam(parser.getOpt("--port", "8080"), "9090") &&
+              parser.posCount() == 2 &&
+              sorgalSamam(parser.posAt(0), "input.iyal") &&
+              sorgalSamam(parser.posAt(1), "out.bin")) enil {
                 score += 25;
             }
 

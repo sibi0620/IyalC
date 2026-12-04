@@ -80,22 +80,22 @@ static int compileAndRun(const std::string& src, const std::string& cmdArgs = ""
 
 IYAL_TEST(mA_stdlib_math_path_fs_http) {
     int rc = compileAndRun(R"(
-        seku sorgal { sorgal_samam }
-        seku kanitham { abs_en, clamp_en, pow_en, sqrt_thasam, cos_thasam, Xorshift64 }
-        seku path { path_join, path_filename, path_parent, path_ext }
-        seku fs { fs_ezhuthu_sorgal, fs_padi_sorgal, fs_ulladha, fs_azhi }
+        seku sorgal { sorgalSamam }
+        seku kanitham { absEn, clampEn, powEn, sqrtThasam, cosThasam, Xorshift64 }
+        seku path { pathJoin, pathFilename, pathParent, pathExt }
+        seku fs { fsEzhuthuSorgal, fsPadiSorgal, fsUlladha, fsAzhi }
         seku mudivu { Mudivu }
-        seku http { http_parse_request, http_format_response, http_parse_response }
+        seku http { httpParseRequest, httpFormatResponse, httpParseResponse }
 
         seyal thodakkam() : en {
             edu maari score : en = 0;
 
             // 1. std/kanitham
-            @(abs_en(-12) == 12 && clamp_en(50, 0, 10) == 10 && pow_en(2, 5) == 32) enil {
+            @(absEn(-12) == 12 && clampEn(50, 0, 10) == 10 && powEn(2, 5) == 32) enil {
                 score += 15;
             }
-            edu sq : thasam = sqrt_thasam(25.0);
-            edu cs : thasam = cos_thasam(0.0);
+            edu sq : thasam = sqrtThasam(25.0);
+            edu cs : thasam = cosThasam(0.0);
             @(sq > 4.99 && sq < 5.01 && cs > 0.99 && cs < 1.01) enil {
                 score += 15;
             }
@@ -106,41 +106,41 @@ IYAL_TEST(mA_stdlib_math_path_fs_http) {
             }
 
             // 2. std/path
-            edu p : sorgal = path_join("a/b", "file.iyal");
-            @(sorgal_samam(p, "a/b/file.iyal") &&
-              sorgal_samam(path_filename(p), "file.iyal") &&
-              sorgal_samam(path_parent(p), "a/b") &&
-              sorgal_samam(path_ext(p), ".iyal")) enil {
+            edu p : sorgal = pathJoin("a/b", "file.iyal");
+            @(sorgalSamam(p, "a/b/file.iyal") &&
+              sorgalSamam(pathFilename(p), "file.iyal") &&
+              sorgalSamam(pathParent(p), "a/b") &&
+              sorgalSamam(pathExt(p), ".iyal")) enil {
                 score += 20;
             }
 
             // 3. std/fs (write, read, exists, remove)
             edu tmpf : sorgal = "iyal_fs_probe.txt";
-            poruthu fs_ezhuthu_sorgal(tmpf, "vanakkam") {
+            poruthu fsEzhuthuSorgal(tmpf, "vanakkam") {
                 nilai Mudivu<boolium, en>.Ok(ok) {
-                    @(ok && fs_ulladha(tmpf)) enil { score += 10; }
+                    @(ok && fsUlladha(tmpf)) enil { score += 10; }
                 }
                 nilai Mudivu<boolium, en>.Err(e) {}
             }
-            poruthu fs_padi_sorgal(tmpf) {
+            poruthu fsPadiSorgal(tmpf) {
                 nilai Mudivu<sorgal, en>.Ok(txt) {
-                    @(sorgal_samam(txt, "vanakkam")) enil { score += 10; }
+                    @(sorgalSamam(txt, "vanakkam")) enil { score += 10; }
                 }
                 nilai Mudivu<sorgal, en>.Err(e) {}
             }
-            @(fs_azhi(tmpf) && !fs_ulladha(tmpf)) enil {
+            @(fsAzhi(tmpf) && !fsUlladha(tmpf)) enil {
                 score += 5;
             }
 
             // 4. std/http
-            edu req := http_parse_request("GET /api/v1 HTTP/1.1\r\nHost: localhost\r\n\r\nhi");
-            @(req.valid && sorgal_samam(req.method, "GET") &&
-              sorgal_samam(req.path, "/api/v1") && sorgal_samam(req.body, "hi")) enil {
+            edu req := httpParseRequest("GET /api/v1 HTTP/1.1\r\nHost: localhost\r\n\r\nhi");
+            @(req.valid && sorgalSamam(req.method, "GET") &&
+              sorgalSamam(req.path, "/api/v1") && sorgalSamam(req.body, "hi")) enil {
                 score += 10;
             }
-            edu raw_resp : sorgal = http_format_response(200, "OK", "text/plain", "pong");
-            edu resp := http_parse_response(raw_resp);
-            @(resp.valid && resp.status == 200 && sorgal_samam(resp.body, "pong")) enil {
+            edu raw_resp : sorgal = httpFormatResponse(200, "OK", "text/plain", "pong");
+            edu resp := httpParseResponse(raw_resp);
+            @(resp.valid && resp.status == 200 && sorgalSamam(resp.body, "pong")) enil {
                 score += 10;
             }
 
@@ -273,11 +273,11 @@ IYAL_TEST(mC_sothanai_test_runner_and_fmt) {
 
     // 1. Passing unit tests discovered across subdirectories
     writeText(tmpDir / "sub" / "math_spec.iyal", R"(
-seku kanitham { abs_en, pow_en }
+seku kanitham { absEn, powEn }
 
 sothanai "kanitham abs & pow" {
-    urudhi!(abs_en(-12) == 12);
-    urudhi!(pow_en(2, 5) == 32);
+    urudhi!(absEn(-12) == 12);
+    urudhi!(powEn(2, 5) == 32);
 }
 
 sothanai "thodakkam alongside sothanai" {
@@ -428,7 +428,7 @@ sothanai "dependency test" {
 
 IYAL_TEST(mE_ternary_if) {
     int rc = compileAndRun(R"(
-        seku sorgal { sorgal_samam }
+        seku sorgal { sorgalSamam }
 
         vagai EvalResult pattiyal {
             Ok(en),
@@ -487,7 +487,7 @@ IYAL_TEST(mE_ternary_if) {
 
             // String branches & trait object unification
             edu label : sorgal = (2 + 2 == 4) ? "yes" : "no";
-            @(sorgal_samam(label, "yes")) enil { score = score + 10; }
+            @(sorgalSamam(label, "yes")) enil { score = score + 10; }
 
             edu pet : Pet = illai ? Dog() : Cat();
             @(pet.speak() == 19) enil { score = score + 10; }

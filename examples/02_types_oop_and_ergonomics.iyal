@@ -10,8 +10,8 @@
 
 seku io { achiduVari }
 seku pattiyal { Pattiyal }
-seku attavanai { Attavanai, hash_sorgal }
-seku sorgal { sorgal_samam }
+seku attavanai { Attavanai, hashSorgal }
+seku sorgal { sorgalSamam }
 
 // ----------------------------------------------------------------------------
 // 1. Memory Layout & Compiler Attributes
@@ -179,7 +179,7 @@ seyal thodakkam() : en {
 
     edu list := Pattiyal<en>(4);
     list.serkkavum(10);
-    edu map := Attavanai<sorgal, en>(8, hash_sorgal, sorgal_samam);
+    edu map := Attavanai<sorgal, en>(8, hashSorgal, sorgalSamam);
     map.podu("score", 6);
     total += list.edukkavum(0) + map.edukkavum("score", 0); // +16 -> 130
 
