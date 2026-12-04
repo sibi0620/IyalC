@@ -1,5 +1,5 @@
-// Iyal Standard Library: Unified C & OS Runtime FFI Bridge (std/c_rt.effi)
-// `.effi` files declare external C ABI functions directly without needing `veliyil`.
+// Iyal Standard Library: Unified C & OS Runtime FFI Bridge (std/effi.iyaleffi)
+// `.iyaleffi` files declare external C ABI functions directly without needing `veliyil`.
 // Syntax:
 //   c_func(arg : Type) : RetType;
 //   desiredName = c_func(arg : Type) : RetType;   // bind C symbol to any desired Iyal name

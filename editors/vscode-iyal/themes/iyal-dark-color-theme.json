@@ -32,7 +32,7 @@
       "settings": { "foreground": "#F59E0B", "fontStyle": "bold" }
     },
     {
-      "scope": ["storage.type.primitive.iyal"],
+      "scope": ["storage.type.primitive.iyal", "storage.type.attribute.iyal"],
       "settings": { "foreground": "#2DD4BF" }
     },
     {
@@ -40,19 +40,27 @@
       "settings": { "foreground": "#38BDF8", "fontStyle": "bold" }
     },
     {
-      "scope": ["entity.name.function.iyal", "entity.name.function.main.iyal"],
+      "scope": ["entity.name.function.iyal", "entity.name.function.main.iyal", "entity.name.function.ffi.alias.iyaleffi"],
       "settings": { "foreground": "#60A5FA" }
+    },
+    {
+      "scope": ["support.function.builtin.iyal", "support.function.c.iyaleffi", "entity.name.function.ffi.iyaleffi"],
+      "settings": { "foreground": "#38BDF8" }
+    },
+    {
+      "scope": ["variable.parameter.iyaleffi"],
+      "settings": { "foreground": "#CBD5E1" }
     },
     {
       "scope": ["variable.language.this.iyal"],
       "settings": { "foreground": "#FB7185", "fontStyle": "italic" }
     },
     {
-      "scope": ["string.quoted.double.iyal", "string.quoted.single.iyal"],
+      "scope": ["string.quoted.double.iyal", "string.interpolated.iyal", "string.quoted.double.iyaleffi", "string.quoted.single.iyal"],
       "settings": { "foreground": "#A3E635" }
     },
     {
-      "scope": ["constant.character.escape.iyal"],
+      "scope": ["constant.character.escape.iyal", "constant.character.escape.iyaleffi", "punctuation.definition.interpolation.iyal"],
       "settings": { "foreground": "#FBBF24" }
     },
     {
@@ -60,7 +68,7 @@
       "settings": { "foreground": "#FBBF24" }
     },
     {
-      "scope": ["keyword.operator.iyal"],
+      "scope": ["keyword.operator.iyal", "keyword.operator.iyaleffi", "keyword.operator.variadic.iyaleffi"],
       "settings": { "foreground": "#94A3B8" }
     }
   ]

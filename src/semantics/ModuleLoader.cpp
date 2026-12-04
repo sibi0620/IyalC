@@ -69,12 +69,12 @@ void pushModuleCandidates(std::vector<fs::path>& candidates,
                           bool includeStdSubdir) {
     if (root.empty()) return;
     candidates.push_back(root / (libRel + ".iyal"));
-    candidates.push_back(root / (libRel + ".effi"));
+    candidates.push_back(root / (libRel + ".iyaleffi"));
     candidates.push_back(root / libRel / "mod.iyal");
     candidates.push_back(root / libRel / "index.iyal");
     if (includeStdSubdir) {
         candidates.push_back(root / "std" / (libRel + ".iyal"));
-        candidates.push_back(root / "std" / (libRel + ".effi"));
+        candidates.push_back(root / "std" / (libRel + ".iyaleffi"));
         candidates.push_back(root / "std" / libRel / "mod.iyal");
     }
 }
@@ -260,7 +260,7 @@ bool ModuleLoader::loadModuleRecursive(const std::string& filePath,
         }
 
         Parser parser(std::move(tokens));
-        bool isEffi = (fs::path(filePath).extension() == ".effi");
+        bool isEffi = (fs::path(filePath).extension() == ".iyaleffi");
         modProg = isEffi ? parser.parseEffiProgram() : parser.parseProgram();
         if (parser.hasErrors()) {
             for (const auto& e : parser.errors()) {

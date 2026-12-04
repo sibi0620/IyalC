@@ -3,7 +3,7 @@
 
 seku mudivu { Mudivu }
 
-seku c_rt {
+seku effi {
     free, iyal_fs_exists, iyal_fs_is_dir, iyal_fs_mkdir,
     iyal_fs_remove, iyal_fs_read_file, iyal_fs_write_file, iyal_fs_list_dir
 }

@@ -60,10 +60,16 @@ function M.setup()
   set("Identifier",   { fg = p.fg })
   set("Delimiter",    { fg = p.slate })
 
-  -- Iyal-specific & Treesitter-compatible links
-  set("iyalCondMarker", { fg = p.amber, bold = true })
-  set("iyalDollarLib",  { fg = p.sky, bold = true })
-  set("iyalThis",       { fg = p.rose, italic = true })
+  -- Iyal-specific & .iyaleffi highlight links
+  set("iyalCondMarker",  { fg = p.amber, bold = true })
+  set("iyalDollarLib",   { fg = p.sky, bold = true })
+  set("iyalThis",        { fg = p.rose, italic = true })
+  set("iyalAttribute",   { fg = p.teal, bold = true })
+  set("iyalBuiltin",     { fg = p.sky })
+  set("iyalMacro",       { fg = p.sky })
+  set("iyaleffiAlias",   { fg = p.blue })
+  set("iyaleffiCFunc",   { fg = p.sky })
+  set("iyaleffiAttr",    { fg = p.teal, bold = true })
 end
 
 return M

@@ -1,7 +1,7 @@
 // Iyal Standard Library: OS Utilities (std/os.iyal)
 // Minimal OS/CRT externs (`getenv`, `system`, `exit`, `clock`, `time`).
 
-seku c_rt {
+seku effi {
     getenv, system, exit, clock, time,
     iyal_env_set, iyal_os_cwd, iyal_exec_capture, free
 }

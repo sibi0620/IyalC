@@ -3,7 +3,7 @@
 // Use `c_sorgal!(s)` to obtain a null-terminated `*ezhuthu` C-string,
 // and `sorgal!(c_ptr)` to wrap a `*ezhuthu` C-string as a modern `sorgal`.
 
-seku c_rt { malloc, realloc, free }
+seku effi { malloc, realloc, free }
 
 // O(1) length of a modern `sorgal` ("sorgalAlavu")
 seyal sorgalAlavu(s : sorgal) : u_alavu {

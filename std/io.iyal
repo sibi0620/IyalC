@@ -2,7 +2,7 @@
 // Uses ONLY raw OS/libc byte & file handle primitives (`putchar`, `getchar`, `fopen`, `fread`, `fwrite`, `fclose`).
 // All integer, unsigned, hex, float, boolean, and string formatting is written in pure Iyal (no `printf`).
 
-seku c_rt { putchar, getchar, fopen, fread, fwrite, fclose }
+seku effi { putchar, getchar, fopen, fread, fwrite, fclose }
 
 seyal achiduEzhuthu(c : ezhuthu) : inmai {
     putchar(c aaga en32);

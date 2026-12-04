@@ -775,9 +775,9 @@ seyal thodakkam() : en {
 )");
     IYAL_ASSERT_EQ(rcNoImport, 55);
 
-    // 2b. Dedicated `.effi` external FFI module (`c_bridge.effi`) with desiredName = cFunc & module alias
+    // 2b. Dedicated `.iyaleffi` external FFI module (`c_bridge.iyaleffi`) & `std/effi.iyaleffi`
     {
-        fs::path effiFile = tmpDir / "c_bridge.effi";
+        fs::path effiFile = tmpDir / "c_bridge.iyaleffi";
         writeTextFile(effiFile, R"(
 // External C FFI declarations without `veliyil`
 cStrLen = strlen(s : *ezhuthu) : u_alavu;
@@ -787,7 +787,8 @@ free(ptr : *ezhuthu) : inmai;
 )");
         fs::path effiCaller = tmpDir / "effi_caller.iyal";
         writeTextFile(effiCaller, R"(
-seku c_bridge { cStrLen, cAbs, malloc, free }
+seku c_bridge { cStrLen, cAbs }
+seku effi { malloc, free }
 seku c_bridge { cAbs } ithai CB aga serku
 seyal thodakkam() : en {
     edu mem : *ezhuthu = malloc(16);

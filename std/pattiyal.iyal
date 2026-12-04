@@ -1,7 +1,7 @@
 // Iyal Standard Library: Dynamic Arrays & Algorithms (std/pattiyal.iyal)
 // Built on Iyal's vaguppu + generics; minimal heap externs.
 
-seku c_rt { malloc, realloc, free }
+seku effi { malloc, realloc, free }
 
 // Generic auto-resizing dynamic array: Pattiyal<T>
 vagai Pattiyal<T> vaguppu {

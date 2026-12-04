@@ -1,7 +1,7 @@
 // Iyal Standard Library: Networking (std/net.iyal)
 // Pure-Iyal byte-order & IPv4 parsing + minimal OS socket ABI externs.
 
-seku c_rt {
+seku effi {
     socket, listen, send, recv,
     iyal_net_init, iyal_net_close, iyal_net_bind_ipv4, iyal_net_connect_ipv4,
     iyal_net_accept, iyal_net_resolve_ipv4, iyal_net_set_nonblocking,

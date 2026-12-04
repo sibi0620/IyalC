@@ -4,7 +4,7 @@
 seku sorgal { SorgalValar, sorgalSamam }
 seku net { ValaiThodarbu }
 
-seku c_rt { malloc, free }
+seku effi { malloc, free }
 
 vagai HttpKori kattamaippu {
     method : sorgal;

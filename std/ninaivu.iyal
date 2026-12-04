@@ -2,7 +2,7 @@
 // Only 3 OS heap externs (`malloc`, `realloc`, `free`).
 // All byte operations and allocators are implemented in pure Iyal.
 
-pothu seku c_rt { malloc, realloc, free }
+pothu seku effi { malloc, realloc, free }
 
 // Pure-Iyal memcpy ("ninaivuNagarthu")
 seyal ninaivuNagarthu(dst : *ezhuthu, src : *ezhuthu, n : u_alavu) : inmai {

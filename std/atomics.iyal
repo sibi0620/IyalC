@@ -1,7 +1,7 @@
 // Iyal Standard Library: Lock-Free Hardware Atomics (std/atomics.iyal)
 // Backed directly by LLVM SequentiallyConsistent atomic IR instructions.
 
-seku c_rt { malloc, free }
+seku effi { malloc, free }
 
 vagai AtomicEn vaguppu {
     thani:

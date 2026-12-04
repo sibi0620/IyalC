@@ -1,7 +1,7 @@
 // Iyal Standard Library: Binary Packet Buffer (std/packet.iyal)
 // Pure-Iyal cursor reader/writer for big-endian & little-endian binary protocols and game netcode.
 
-seku c_rt { malloc, realloc, free }
+seku effi { malloc, realloc, free }
 
 vagai PacketBuf vaguppu {
     thani:

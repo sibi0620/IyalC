@@ -2,7 +2,7 @@
 
 seku sorgal { SorgalValar, sorgalSamam }
 
-seku c_rt { malloc, realloc, free }
+seku effi { malloc, realloc, free }
 
 vagai JsonVagai pattiyal {
     J_VERUMAI,

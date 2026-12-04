@@ -16,6 +16,9 @@
       "include": "#numbers"
     },
     {
+      "include": "#attributes"
+    },
+    {
       "include": "#condition-markers"
     },
     {
@@ -52,15 +55,33 @@
       ]
     },
     "strings": {
-      "name": "string.quoted.double.iyal",
-      "begin": "\"",
-      "end": "\"",
       "patterns": [
         {
-          "name": "constant.character.escape.iyal",
-          "match": "\\\\."
+          "name": "string.interpolated.iyal",
+          "begin": "\\$?\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.iyal",
+              "match": "\\\\."
+            },
+            {
+              "name": "meta.embedded.expression.iyal",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": { "0": { "name": "punctuation.definition.interpolation.iyal" } },
+              "endCaptures": { "0": { "name": "punctuation.definition.interpolation.iyal" } },
+              "patterns": [
+                { "include": "$self" }
+              ]
+            }
+          ]
         }
       ]
+    },
+    "attributes": {
+      "match": "@(?:packed|inline|noinline|export_c|align)\\b",
+      "name": "storage.type.attribute.iyal"
     },
     "chars": {
       "name": "string.quoted.single.iyal",
@@ -109,7 +130,7 @@
         },
         {
           "name": "keyword.declaration.iyal",
-          "match": "\\b(seyal|edu|maradha|maari|vagai|pattiyal|kattamaippu|vaguppu|oppu|uruvakku|azhi|sothanai)\\b"
+          "match": "\\b(seyal|edu|maradha|maari|vagai|pattiyal|kattamaippu|vaguppu|oppu|virivu|uruvakku|azhi|sothanai)\\b"
         },
         {
           "name": "keyword.other.import.iyal",
@@ -130,7 +151,7 @@
       ]
     },
     "types": {
-      "match": "\\b(en|en8|en16|en32|en64|uen|uen8|uen16|uen32|uen64|thasam|thasam32|thasam64|ezhuthu|sorgal|alavu|ualavu|boolium|inmai)\\b",
+      "match": "\\b(en|en8|en16|en32|en64|u_en|u_en8|u_en16|u_en32|u_en64|thasam|thasam32|thasam64|ezhuthu|sorgal|alavu|u_alavu|boolium|inmai|v4f32|v4f64|v4i32)\\b",
       "name": "storage.type.primitive.iyal"
     },
     "constants": {
@@ -141,7 +162,11 @@
       "patterns": [
         {
           "name": "support.function.builtin.iyal",
-          "match": "\\b(urudhi|sorgal|c_sorgal)!"
+          "match": "\\b(urudhi|sorgal|c_sorgal|bit_ctpop|bit_clz|bit_ctz|bit_bswap32|bit_bswap64|atomic_load|atomic_store|atomic_add|atomic_cas|v4f32|v4f64|v4i32|simd_dot4|simd_hadd|asm)!"
+        },
+        {
+          "name": "support.function.builtin.iyal",
+          "match": "\\b(achidu|achiduVari)\\b"
         },
         {
           "match": "\\b([a-zA-Z_][a-zA-Z0-9_]*)(?=\\s*\\()",
@@ -150,7 +175,7 @@
       ]
     },
     "operators": {
-      "match": "(:=|=>|\\+=|-=|\\*=|/=|%=|==|!=|<=|>=|<<|>>|&&|\\|\\||[+\\-*/%=!<>&|^~])",
+      "match": "(:=|=>|\\?\\?|\\+=|-=|\\*=|/=|%=|==|!=|<=|>=|<<|>>|&&|\\|\\||[+\\-*/%=!<>&|^~?])",
       "name": "keyword.operator.iyal"
     }
   }
