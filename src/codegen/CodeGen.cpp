@@ -2832,7 +2832,9 @@ namespace iyal
                 std::string targetName = !resolvedGen.empty()
                                              ? resolvedGen
                                              : (!resolvedSym.empty() ? resolvedSym : sema_.resolveSymbolAlias(id->name));
-                if (ty && ty->kind == TypeKind::CLASS)
+                TypePtr calleeIyalTy = sema_.getExprType(call->callee.get());
+                if (ty && ty->kind == TypeKind::CLASS &&
+                    (!calleeIyalTy || calleeIyalTy->kind != TypeKind::FUNCTION))
                 {
                     return emitClassCtor(targetName);
                 }
@@ -2841,7 +2843,6 @@ namespace iyal
                 {
                     bool isExt = externFuncs_.count(targetName) > 0;
                     std::vector<llvm::Value *> args;
-                    TypePtr calleeIyalTy = sema_.getExprType(call->callee.get());
                     appendCallArgs(args, call, calleeFn->getFunctionType(), 0, isExt, calleeIyalTy);
                     return builder_->CreateCall(calleeFn, args);
                 }
@@ -2892,7 +2893,9 @@ namespace iyal
                     std::string targetName = sema_.getResolvedSymbolName(expr);
                     if (targetName.empty())
                         targetName = mem->member;
-                    if (ty && ty->kind == TypeKind::CLASS)
+                    TypePtr modCalleeTy = sema_.getExprType(call->callee.get());
+                    if (ty && ty->kind == TypeKind::CLASS &&
+                        (!modCalleeTy || modCalleeTy->kind != TypeKind::FUNCTION))
                     {
                         return emitClassCtor(targetName);
                     }
@@ -2901,7 +2904,7 @@ namespace iyal
                         return nullptr;
                     bool isExt = externFuncs_.count(targetName) > 0;
                     std::vector<llvm::Value *> args;
-                    appendCallArgs(args, call, modFn->getFunctionType(), 0, isExt, sema_.getExprType(call->callee.get()));
+                    appendCallArgs(args, call, modFn->getFunctionType(), 0, isExt, modCalleeTy);
                     return builder_->CreateCall(modFn, args);
                 }
                 TypePtr baseTy = (objTy->kind == TypeKind::POINTER) ? objTy->elementType : objTy;

@@ -3,6 +3,7 @@
 // All integer, unsigned, hex, float, boolean, and string formatting is written in pure Iyal (no `printf`).
 
 seku effi { putchar, getchar, fopen, fread, fwrite, fclose }
+seku sorgal { SorgalValar }
 
 seyal achiduEzhuthu(c : ezhuthu) : inmai {
     putchar(c aaga en32);
@@ -103,23 +104,46 @@ seyal achiduBool(b : boolium) : inmai {
     }
 }
 
+seyal padiVari() : sorgal {
+    edu maari sb := SorgalValar();
+    @(aam) varai {
+        edu ch : en32 = getchar();
+        @(ch < 0 || ch == 10) enil { niruthu; }
+        @(ch != 13) enil {
+            sb.serkkavumEzhuthu(ch aaga ezhuthu);
+        }
+    }
+    thiruppu sb.sorgalAakku();
+}
+
 seyal achiduThasam(val : thasam) : inmai {
+    @(val != val) enil {
+        achiduVari("NaN");
+        thiruppu;
+    }
     edu maari v : thasam = val;
     @(v < 0.0) enil {
         putchar(45);
         v = -v;
     }
-    edu whole : en = v aaga en;
+    @(v >= 1000000000000000.0) enil {
+        achiduVari("inf");
+        thiruppu;
+    }
+    edu maari whole : en = v aaga en;
+    edu maari frac : thasam = v - (whole aaga thasam);
+    edu maari scaled : en = (frac * 1000000.0 + 0.5) aaga en;
+    @(scaled >= 1000000) enil {
+        whole += 1;
+        scaled -= 1000000;
+    }
     achiduEnInline(whole);
     putchar(46); // '.'
-    edu maari frac : thasam = v - (whole aaga thasam);
-    edu maari i : en = 0;
-    @(i < 6) varai {
-        frac = frac * 10.0;
-        edu d : en = frac aaga en;
+    edu maari div : en = 100000;
+    @(div > 0) varai {
+        edu d : en = (scaled / div) % 10;
         putchar((48 + d) aaga en32);
-        frac = frac - (d aaga thasam);
-        i += 1;
+        div = div / 10;
     }
     putchar(10);
 }

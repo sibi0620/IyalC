@@ -2,6 +2,8 @@
 // Cross-platform file read/write, directory creation, listing, and metadata queries.
 
 seku mudivu { Mudivu }
+seku pattiyal { Pattiyal }
+seku sorgal { sorgalSplit }
 
 seku effi {
     free, iyal_fs_exists, iyal_fs_is_dir, iyal_fs_mkdir,
@@ -47,6 +49,38 @@ seyal fsSerSorgal(path : sorgal, content : sorgal) : Mudivu<boolium, en> {
         thiruppu Mudivu<boolium, en>.Err(-1);
     }
     thiruppu Mudivu<boolium, en>.Ok(aam);
+}
+
+seyal fsAzhikkavumSorgal(s : sorgal) : inmai {
+    edu p : *ezhuthu = c_sorgal!(s);
+    @(p != verumai) enil {
+        free(p);
+    }
+}
+
+seyal fsPadiVarigal(path : sorgal) : Mudivu<Pattiyal<sorgal>, en> {
+    edu res := fsPadiSorgal(path);
+    poruthu res {
+        nilai Mudivu<sorgal, en>.Ok(raw) {
+            edu lines := sorgalSplit(raw, '\n');
+            edu maari out := Pattiyal<sorgal>(lines.alavuKandu());
+            edu maari i : en = 0;
+            @(i < lines.alavuKandu()) varai {
+                edu line : sorgal = lines.edukkavum(i);
+                @(line.alavu > 0 && line[line.alavu - 1] == '\r') enil {
+                    out.serkkavum(line[0..(line.alavu - 1)]);
+                } illayanil {
+                    out.serkkavum(line);
+                }
+                i += 1;
+            }
+            thiruppu Mudivu<Pattiyal<sorgal>, en>.Ok(out);
+        }
+        nilai Mudivu<sorgal, en>.Err(e) {
+            thiruppu Mudivu<Pattiyal<sorgal>, en>.Err(e);
+        }
+    }
+    thiruppu Mudivu<Pattiyal<sorgal>, en>.Err(-1);
 }
 
 seyal fsListDir(path : sorgal) : Mudivu<sorgal, en> {

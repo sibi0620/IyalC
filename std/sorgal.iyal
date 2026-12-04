@@ -4,6 +4,8 @@
 // and `sorgal!(c_ptr)` to wrap a `*ezhuthu` C-string as a modern `sorgal`.
 
 seku effi { malloc, realloc, free }
+seku mudivu { Mudivu }
+seku pattiyal { Pattiyal }
 
 // O(1) length of a modern `sorgal` ("sorgalAlavu")
 seyal sorgalAlavu(s : sorgal) : u_alavu {
@@ -53,12 +55,17 @@ seyal sorgalThodakkamUlladha(s : sorgal, prefix : sorgal) : boolium {
     thiruppu aam;
 }
 
-// Substring search ("sorgalUlladha")
-seyal sorgalUlladha(haystack : sorgal, needle : sorgal) : boolium {
-    @(needle.alavu == 0) enil { thiruppu aam; }
-    @(needle.alavu > haystack.alavu) enil { thiruppu illai; }
+// Substring index search from offset ("sorgalKanduSub"), returns -1 if not found
+seyal sorgalKanduSub(haystack : sorgal, needle : sorgal, start : u_alavu = 0) : en {
+    @(needle.alavu == 0) enil {
+        @(start > haystack.alavu) enil { thiruppu haystack.alavu aaga en; }
+        thiruppu start aaga en;
+    }
+    @(haystack.alavu < needle.alavu || start > haystack.alavu - needle.alavu) enil {
+        thiruppu -1;
+    }
     edu limit : u_alavu = haystack.alavu - needle.alavu;
-    edu maari i : u_alavu = 0;
+    edu maari i : u_alavu = start;
     @(i <= limit) varai {
         edu maari matched : boolium = aam;
         edu maari j : u_alavu = 0;
@@ -69,10 +76,120 @@ seyal sorgalUlladha(haystack : sorgal, needle : sorgal) : boolium {
             }
             j += 1;
         }
-        @(matched) enil { thiruppu aam; }
+        @(matched) enil { thiruppu i aaga en; }
         i += 1;
     }
-    thiruppu illai;
+    thiruppu -1;
+}
+
+// Substring search ("sorgalUlladha")
+seyal sorgalUlladha(haystack : sorgal, needle : sorgal) : boolium {
+    thiruppu sorgalKanduSub(haystack, needle, 0) >= 0;
+}
+
+// Suffix check ("sorgalMudivuUlladha")
+seyal sorgalEndsWith(s : sorgal, suffix : sorgal) : boolium {
+    @(suffix.alavu > s.alavu) enil { thiruppu illai; }
+    edu start : u_alavu = s.alavu - suffix.alavu;
+    edu maari i : u_alavu = 0;
+    @(i < suffix.alavu) varai {
+        @(s[start + i] != suffix[i]) enil { thiruppu illai; }
+        i += 1;
+    }
+    thiruppu aam;
+}
+
+// Zero-copy slice trim of ASCII whitespace (' ', '\t', '\r', '\n')
+seyal sorgalTrim(s : sorgal) : sorgal {
+    edu maari start : u_alavu = 0;
+    @(start < s.alavu) varai {
+        edu c : ezhuthu = s[start];
+        @(c == ' ' || c == '\t' || c == '\r' || c == '\n') enil {
+            start += 1;
+        } illayanil {
+            niruthu;
+        }
+    }
+    edu maari end : u_alavu = s.alavu;
+    @(end > start) varai {
+        edu c : ezhuthu = s[end - 1];
+        @(c == ' ' || c == '\t' || c == '\r' || c == '\n') enil {
+            end -= 1;
+        } illayanil {
+            niruthu;
+        }
+    }
+    thiruppu s[start..end];
+}
+
+// ASCII case conversion & case-insensitive equality
+seyal sorgalLower(s : sorgal) : sorgal {
+    edu buf : *ezhuthu = malloc(s.alavu + 1);
+    edu maari i : u_alavu = 0;
+    @(i < s.alavu) varai {
+        edu maari c : ezhuthu = s[i];
+        @(c >= 'A' && c <= 'Z') enil {
+            c = ((c aaga en) + 32) aaga ezhuthu;
+        }
+        buf[i] = c;
+        i += 1;
+    }
+    buf[s.alavu] = '\0';
+    thiruppu sorgal!(buf);
+}
+
+seyal sorgalUpper(s : sorgal) : sorgal {
+    edu buf : *ezhuthu = malloc(s.alavu + 1);
+    edu maari i : u_alavu = 0;
+    @(i < s.alavu) varai {
+        edu maari c : ezhuthu = s[i];
+        @(c >= 'a' && c <= 'z') enil {
+            c = ((c aaga en) - 32) aaga ezhuthu;
+        }
+        buf[i] = c;
+        i += 1;
+    }
+    buf[s.alavu] = '\0';
+    thiruppu sorgal!(buf);
+}
+
+seyal sorgalSamamIgnoreCase(a : sorgal, b : sorgal) : boolium {
+    @(a.alavu != b.alavu) enil { thiruppu illai; }
+    edu maari i : u_alavu = 0;
+    @(i < a.alavu) varai {
+        edu maari ca : en = a[i] aaga en;
+        edu maari cb : en = b[i] aaga en;
+        @(ca >= 65 && ca <= 90) enil { ca += 32; }
+        @(cb >= 65 && cb <= 90) enil { cb += 32; }
+        @(ca != cb) enil { thiruppu illai; }
+        i += 1;
+    }
+    thiruppu aam;
+}
+
+// Safe decimal integer parsing ("sorgalToEn")
+seyal sorgalToEn(raw : sorgal) : Mudivu<en, en> {
+    edu s : sorgal = sorgalTrim(raw);
+    @(s.alavu == 0) enil { thiruppu Mudivu<en, en>.Err(-1); }
+    edu maari i : u_alavu = 0;
+    edu maari neg : boolium = illai;
+    @(s[0] == '-') enil {
+        neg = aam;
+        i = 1;
+    } ^(s[0] == '+') allathu enil {
+        i = 1;
+    }
+    @(i >= s.alavu) enil { thiruppu Mudivu<en, en>.Err(-1); }
+    edu maari val : en = 0;
+    @(i < s.alavu) varai {
+        edu c : ezhuthu = s[i];
+        @(!(c >= '0' && c <= '9')) enil {
+            thiruppu Mudivu<en, en>.Err(-1);
+        }
+        val = val * 10 + ((c aaga en) - 48);
+        i += 1;
+    }
+    thiruppu Mudivu<en, en>.Ok(neg ? -val : val);
 }
 
 // Dynamic RAII string builder ("SorgalValar")
@@ -190,4 +307,41 @@ vagai SorgalValar vaguppu {
             out[suya.len] = '\0';
             thiruppu sorgal!(out);
         }
+}
+
+// Split `s` by single-character delimiter ("sorgalSplit")
+seyal sorgalSplit(s : sorgal, delim : ezhuthu) : Pattiyal<sorgal> {
+    edu maari parts := Pattiyal<sorgal>(8);
+    edu maari start : u_alavu = 0;
+    edu maari i : u_alavu = 0;
+    @(i < s.alavu) varai {
+        @(s[i] == delim) enil {
+            parts.serkkavum(s[start..i]);
+            start = i + 1;
+        }
+        i += 1;
+    }
+    parts.serkkavum(s[start..s.alavu]);
+    thiruppu parts;
+}
+
+// Replace all occurrences of `oldSub` with `newSub` ("sorgalMaattru")
+seyal sorgalMaattru(s : sorgal, oldSub : sorgal, newSub : sorgal) : sorgal {
+    @(oldSub.alavu == 0) enil { thiruppu s; }
+    edu maari sb := SorgalValar();
+    edu maari pos : u_alavu = 0;
+    @(pos <= s.alavu) varai {
+        edu found : en = sorgalKanduSub(s, oldSub, pos);
+        @(found < 0) enil {
+            sb.serkkavum(s[pos..s.alavu]);
+            niruthu;
+        }
+        edu fIdx : u_alavu = found aaga u_alavu;
+        @(fIdx > pos) enil {
+            sb.serkkavum(s[pos..fIdx]);
+        }
+        sb.serkkavum(newSub);
+        pos = fIdx + oldSub.alavu;
+    }
+    thiruppu sb.sorgalAakku();
 }

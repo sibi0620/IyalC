@@ -83,6 +83,19 @@ vagai Reactor vaguppu {
             thiruppu illai;
         }
 
+        seyal modFd(fd : en, events : en32) : boolium {
+            edu maari i : en = 0;
+            @(i < suya.len) varai {
+                @(suya.fds[i] == fd) enil {
+                    suya.req_events[i] = events;
+                    suya.out_events[i] = 0;
+                    thiruppu aam;
+                }
+                i += 1;
+            }
+            thiruppu illai;
+        }
+
         seyal wait(timeout_ms : en32) : en32 {
             @(suya.len <= 0) enil { thiruppu 0; }
             thiruppu iyal_net_poll_multi(
@@ -103,6 +116,22 @@ vagai Reactor vaguppu {
             thiruppu suya.out_events[idx];
         }
 
+        seyal isReady(idx : en, mask : en32) : boolium {
+            @(idx < 0 || idx >= suya.len) enil { thiruppu illai; }
+            thiruppu (suya.out_events[idx] & mask) != 0;
+        }
+
+        seyal firstReadyFd(mask : en32) : en {
+            edu maari i : en = 0;
+            @(i < suya.len) varai {
+                @((suya.out_events[i] & mask) != 0) enil {
+                    thiruppu suya.fds[i];
+                }
+                i += 1;
+            }
+            thiruppu -1;
+        }
+
         seyal azhikkavum() : inmai {
             @(suya.fds != verumai) enil {
                 free(suya.fds aaga *ezhuthu);
@@ -117,6 +146,7 @@ vagai Reactor vaguppu {
                 suya.out_events = verumai;
             }
             suya.len = 0;
+            suya.cap = 0;
         }
 
         azhi() {

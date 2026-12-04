@@ -2,6 +2,7 @@
 // Built on Iyal's vaguppu + generics; minimal heap externs.
 
 seku effi { malloc, realloc, free }
+seku mudivu { Thervu }
 
 // Generic auto-resizing dynamic array: Pattiyal<T>
 vagai Pattiyal<T> vaguppu {
@@ -19,27 +20,63 @@ vagai Pattiyal<T> vaguppu {
             suya.data = malloc(bytes) aaga *T;
         }
 
-        seyal serkkavum(val : T) : inmai {
-            @(suya.count >= suya.cap) enil {
-                suya.cap *= 2;
-                edu bytes : u_alavu = (suya.cap aaga u_alavu) * alavu_of(T);
-                suya.data = realloc(suya.data aaga *ezhuthu, bytes) aaga *T;
+        seyal reserve(minCap : en) : inmai {
+            @(minCap <= suya.cap) enil { thiruppu; }
+            edu maari newCap : en = suya.cap;
+            @(newCap <= 0) enil { newCap = 4; }
+            @(newCap < minCap) varai { newCap *= 2; }
+            edu bytes : u_alavu = (newCap aaga u_alavu) * alavu_of(T);
+            edu nb : *T = realloc(suya.data aaga *ezhuthu, bytes) aaga *T;
+            @(nb != verumai) enil {
+                suya.data = nb;
+                suya.cap = newCap;
             }
-            suya.data[suya.count] = val;
-            suya.count += 1;
+        }
+
+        seyal serkkavum(val : T) : inmai {
+            suya.reserve(suya.count + 1);
+            @(suya.data != verumai) enil {
+                suya.data[suya.count] = val;
+                suya.count += 1;
+            }
         }
 
         seyal edukkavum(idx : en) : T {
+            @(idx < 0 || idx >= suya.count) enil {
+                thiruppu suya.data[0];
+            }
             thiruppu suya.data[idx];
         }
 
         seyal maattru(idx : en, val : T) : inmai {
-            suya.data[idx] = val;
+            @(idx >= 0 && idx < suya.count) enil {
+                suya.data[idx] = val;
+            }
         }
 
         seyal neekkuKadaisi() : T {
+            @(suya.count <= 0) enil {
+                thiruppu suya.data[0];
+            }
             suya.count -= 1;
             thiruppu suya.data[suya.count];
+        }
+
+        seyal tryPop(outVal : *T) : boolium {
+            @(suya.count <= 0 || outVal == verumai) enil { thiruppu illai; }
+            suya.count -= 1;
+            *outVal = suya.data[suya.count];
+            thiruppu aam;
+        }
+
+        seyal neekkuKadaisiOpt() : Thervu<T> {
+            @(suya.count <= 0) enil { thiruppu Thervu<T>.Illai; }
+            suya.count -= 1;
+            thiruppu Thervu<T>.Ulladhu(suya.data[suya.count]);
+        }
+
+        seyal clear() : inmai {
+            suya.count = 0;
         }
 
         seyal alavuKandu() : en {
@@ -108,6 +145,19 @@ vagai EnPattiyal vaguppu {
         }
 }
 
+// Generic array reverse ("thiraippu")
+seyal thiraippu<T>(arr : *T, len : en) : inmai {
+    edu maari l : en = 0;
+    edu maari r : en = len - 1;
+    @(l < r) varai {
+        edu tmp : T = arr[l];
+        arr[l] = arr[r];
+        arr[r] = tmp;
+        l += 1;
+        r -= 1;
+    }
+}
+
 // Pure-Iyal array algorithms (0 externs)
 seyal enKandu(arr : *en, len : en, target : en) : en {
     edu maari i : en = 0;
@@ -118,29 +168,61 @@ seyal enKandu(arr : *en, len : en, target : en) : en {
     thiruppu -1;
 }
 
-seyal enThiraippu(arr : *en, len : en) : inmai {
-    edu maari l : en = 0;
-    edu maari r : en = len - 1;
-    @(l < r) varai {
-        edu tmp : en = arr[l];
-        arr[l] = arr[r];
-        arr[r] = tmp;
-        l += 1;
-        r -= 1;
+seyal enBsearch(arr : *en, len : en, target : en) : en {
+    edu maari lo : en = 0;
+    edu maari hi : en = len - 1;
+    @(lo <= hi) varai {
+        edu mid : en = lo + (hi - lo) / 2;
+        @(arr[mid] == target) enil { thiruppu mid; }
+        @(arr[mid] < target) enil {
+            lo = mid + 1;
+        } illayanil {
+            hi = mid - 1;
+        }
     }
+    thiruppu -1;
+}
+
+seyal enThiraippu(arr : *en, len : en) : inmai {
+    thiraippu<en>(arr, len);
+}
+
+seyal enQsortRange(arr : *en, lo : en, hi : en) : inmai {
+    @(hi - lo <= 16) enil {
+        edu maari i : en = lo + 1;
+        @(i <= hi) varai {
+            edu key : en = arr[i];
+            edu maari j : en = i - 1;
+            @(j >= lo && arr[j] > key) varai {
+                arr[j + 1] = arr[j];
+                j -= 1;
+            }
+            arr[j + 1] = key;
+            i += 1;
+        }
+        thiruppu;
+    }
+    edu pivot : en = arr[lo + (hi - lo) / 2];
+    edu maari l : en = lo;
+    edu maari r : en = hi;
+    @(l <= r) varai {
+        @(arr[l] < pivot) varai { l += 1; }
+        @(arr[r] > pivot) varai { r -= 1; }
+        @(l <= r) enil {
+            edu tmp : en = arr[l];
+            arr[l] = arr[r];
+            arr[r] = tmp;
+            l += 1;
+            r -= 1;
+        }
+    }
+    @(lo < r) enil { enQsortRange(arr, lo, r); }
+    @(l < hi) enil { enQsortRange(arr, l, hi); }
 }
 
 seyal enNerpaduthu(arr : *en, len : en) : inmai {
-    edu maari i : en = 1;
-    @(i < len) varai {
-        edu key : en = arr[i];
-        edu maari j : en = i - 1;
-        @(j >= 0 && arr[j] > key) varai {
-            arr[j + 1] = arr[j];
-            j -= 1;
-        }
-        arr[j + 1] = key;
-        i += 1;
+    @(len > 1) enil {
+        enQsortRange(arr, 0, len - 1);
     }
 }
 

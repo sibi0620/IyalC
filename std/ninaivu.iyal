@@ -45,6 +45,28 @@ vagai BytesView kattamaippu {
     alavu_len : u_alavu;
 }
 
+virivu BytesView {
+    seyal isEmpty() : boolium {
+        thiruppu suya.alavu_len == 0 || suya.ptr == verumai;
+    }
+
+    seyal byteAt(idx : u_alavu) : ezhuthu {
+        @(suya.ptr == verumai || idx >= suya.alavu_len) enil { thiruppu '\0'; }
+        thiruppu suya.ptr[idx];
+    }
+
+    seyal slice(start : u_alavu, end : u_alavu) : BytesView {
+        edu maari s : u_alavu = start;
+        edu maari e : u_alavu = end;
+        @(s > suya.alavu_len) enil { s = suya.alavu_len; }
+        @(e > suya.alavu_len) enil { e = suya.alavu_len; }
+        @(e <= s || suya.ptr == verumai) enil {
+            thiruppu BytesView { ptr: verumai, alavu_len: 0 aaga u_alavu };
+        }
+        thiruppu BytesView { ptr: &suya.ptr[s], alavu_len: e - s };
+    }
+}
+
 // Custom allocator contract ("NinaivuOthukki")
 vagai NinaivuOthukki oppu {
     seyal othukku(bytes : u_alavu) : *ezhuthu;
@@ -110,47 +132,88 @@ vagai AdukkuNinaivu vaguppu : NinaivuOthukki {
         }
 }
 
-// Fixed-block pool allocator ("KuttaiNinaivu") in pure Iyal
+// O(1) free-list fixed-block pool allocator ("KuttaiNinaivu") in pure Iyal
 vagai KuttaiNinaivu vaguppu {
     thani:
         slab : *ezhuthu;
+        next_free : *en;
         used_flags : *en8;
+        free_head : en;
+        free_cnt : u_alavu;
         block_size : u_alavu;
         num_blocks : u_alavu;
 
     pothu:
         uruvakku(blk_sz : u_alavu, count : u_alavu) {
-            suya.block_size = blk_sz;
+            suya.block_size = (blk_sz == 0) ? 1 : blk_sz;
             suya.num_blocks = count;
-            suya.slab = malloc(blk_sz * count);
+            suya.slab = malloc(suya.block_size * count);
+            suya.next_free = malloc(count * alavu_of(en)) aaga *en;
             suya.used_flags = malloc(count) aaga *en8;
+            suya.free_head = (count > 0) ? 0 : -1;
+            suya.free_cnt = count;
             edu maari i : u_alavu = 0;
             @(i < count) varai {
                 suya.used_flags[i] = 0;
+                suya.next_free[i] = ((i + 1) < count) ? ((i + 1) aaga en) : -1;
                 i += 1;
             }
         }
 
         seyal othukku() : *ezhuthu {
-            edu maari i : u_alavu = 0;
-            @(i < suya.num_blocks) varai {
-                @(suya.used_flags[i] == 0) enil {
-                    suya.used_flags[i] = 1;
-                    thiruppu &suya.slab[i * suya.block_size];
-                }
-                i += 1;
+            @(suya.free_head < 0 || suya.slab == verumai) enil {
+                thiruppu verumai;
             }
-            thiruppu verumai;
+            edu idx : u_alavu = suya.free_head aaga u_alavu;
+            suya.free_head = suya.next_free[idx];
+            suya.used_flags[idx] = 1;
+            suya.free_cnt -= 1;
+            thiruppu &suya.slab[idx * suya.block_size];
         }
 
         seyal viduvikkavum(idx : u_alavu) : inmai {
-            @(idx < suya.num_blocks) enil {
+            @(idx < suya.num_blocks && suya.used_flags != verumai && suya.used_flags[idx] == 1) enil {
                 suya.used_flags[idx] = 0;
+                suya.next_free[idx] = suya.free_head;
+                suya.free_head = idx aaga en;
+                suya.free_cnt += 1;
             }
         }
 
+        seyal viduvikkavumPtr(ptr : *ezhuthu) : boolium {
+            @(ptr == verumai || suya.slab == verumai || suya.num_blocks == 0) enil { thiruppu illai; }
+            edu base : u_alavu = suya.slab aaga u_alavu;
+            edu paddr : u_alavu = ptr aaga u_alavu;
+            edu total : u_alavu = suya.num_blocks * suya.block_size;
+            @(paddr < base || paddr >= base + total) enil { thiruppu illai; }
+            edu off : u_alavu = paddr - base;
+            @(off % suya.block_size != 0) enil { thiruppu illai; }
+            suya.viduvikkavum(off / suya.block_size);
+            thiruppu aam;
+        }
+
+        seyal freeCount() : u_alavu {
+            thiruppu suya.free_cnt;
+        }
+
         seyal azhikkavum() : inmai {
-            free(suya.slab);
-            free(suya.used_flags aaga *ezhuthu);
+            @(suya.slab != verumai) enil {
+                free(suya.slab);
+                suya.slab = verumai;
+            }
+            @(suya.next_free != verumai) enil {
+                free(suya.next_free aaga *ezhuthu);
+                suya.next_free = verumai aaga *en;
+            }
+            @(suya.used_flags != verumai) enil {
+                free(suya.used_flags aaga *ezhuthu);
+                suya.used_flags = verumai aaga *en8;
+            }
+            suya.free_head = -1;
+            suya.free_cnt = 0;
+        }
+
+        azhi() {
+            suya.azhikkavum();
         }
 }

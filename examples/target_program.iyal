@@ -1,6 +1,6 @@
 seku io { achiduVari, achiduEn }
 $sorgal { sorgalAlavu, sorgalSamam, sorgalKandu } ithai str aga serku
-seku Pattiyal { EnPattiyal }
+seku pattiyal { EnPattiyal }
 
 seyal thodakkam() : en {
     edu maari x : en = 32;

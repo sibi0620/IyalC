@@ -129,6 +129,20 @@ vagai Vaaykal<T> vaguppu {
             iyal_mutex_unlock(suya.mu);
         }
 
+        seyal tryAnuppu(val : T) : boolium {
+            iyal_mutex_lock(suya.mu);
+            @(suya.closed || suya.count >= suya.cap) enil {
+                iyal_mutex_unlock(suya.mu);
+                thiruppu illai;
+            }
+            suya.buf[suya.tail] = val;
+            suya.tail = (suya.tail + 1) % suya.cap;
+            suya.count += 1;
+            iyal_cond_signal(suya.not_empty);
+            iyal_mutex_unlock(suya.mu);
+            thiruppu aam;
+        }
+
         seyal peru() : T {
             iyal_mutex_lock(suya.mu);
             @(suya.count == 0 && !suya.closed) varai {
@@ -144,6 +158,37 @@ vagai Vaaykal<T> vaguppu {
             thiruppu val;
         }
 
+        seyal tryPeru(outVal : *T) : boolium {
+            iyal_mutex_lock(suya.mu);
+            @(suya.count == 0 || outVal == verumai) enil {
+                iyal_mutex_unlock(suya.mu);
+                thiruppu illai;
+            }
+            *outVal = suya.buf[suya.head];
+            suya.head = (suya.head + 1) % suya.cap;
+            suya.count -= 1;
+            iyal_cond_signal(suya.not_full);
+            iyal_mutex_unlock(suya.mu);
+            thiruppu aam;
+        }
+
+        seyal peruInto(outVal : *T) : boolium {
+            iyal_mutex_lock(suya.mu);
+            @(suya.count == 0 && !suya.closed) varai {
+                iyal_cond_wait(suya.not_empty, suya.mu);
+            }
+            @(suya.count == 0 || outVal == verumai) enil {
+                iyal_mutex_unlock(suya.mu);
+                thiruppu illai;
+            }
+            *outVal = suya.buf[suya.head];
+            suya.head = (suya.head + 1) % suya.cap;
+            suya.count -= 1;
+            iyal_cond_signal(suya.not_full);
+            iyal_mutex_unlock(suya.mu);
+            thiruppu aam;
+        }
+
         seyal alavuKandu() : en {
             iyal_mutex_lock(suya.mu);
             edu n : en = suya.count;
@@ -156,6 +201,60 @@ vagai Vaaykal<T> vaguppu {
             suya.closed = aam;
             iyal_cond_broadcast(suya.not_empty);
             iyal_cond_broadcast(suya.not_full);
+            iyal_mutex_unlock(suya.mu);
+        }
+}
+
+// Counting semaphore ("EnThadai") built on mutex + condition variable
+vagai EnThadai vaguppu {
+    thani:
+        count : en;
+        mu : *ezhuthu;
+        cv : *ezhuthu;
+
+    pothu:
+        uruvakku(initial : en = 0) {
+            suya.count = (initial < 0) ? 0 : initial;
+            suya.mu = iyal_mutex_new();
+            suya.cv = iyal_cond_new();
+        }
+
+        azhi() {
+            @(suya.mu != verumai) enil {
+                iyal_mutex_free(suya.mu);
+                suya.mu = verumai;
+            }
+            @(suya.cv != verumai) enil {
+                iyal_cond_free(suya.cv);
+                suya.cv = verumai;
+            }
+        }
+
+        seyal pudi() : inmai {
+            iyal_mutex_lock(suya.mu);
+            @(suya.count <= 0) varai {
+                iyal_cond_wait(suya.cv, suya.mu);
+            }
+            suya.count -= 1;
+            iyal_mutex_unlock(suya.mu);
+        }
+
+        seyal tryPudi() : boolium {
+            iyal_mutex_lock(suya.mu);
+            @(suya.count <= 0) enil {
+                iyal_mutex_unlock(suya.mu);
+                thiruppu illai;
+            }
+            suya.count -= 1;
+            iyal_mutex_unlock(suya.mu);
+            thiruppu aam;
+        }
+
+        seyal vidu(permits : en = 1) : inmai {
+            @(permits <= 0) enil { thiruppu; }
+            iyal_mutex_lock(suya.mu);
+            suya.count += permits;
+            iyal_cond_broadcast(suya.cv);
             iyal_mutex_unlock(suya.mu);
         }
 }

@@ -58,19 +58,62 @@ seyal ipv4Parse(ip : sorgal) : u_en32 {
     thiruppu ipv4Pack(octets[0], octets[1], octets[2], octets[3]);
 }
 
+// Shared low-level socket helpers used by both ValaiThodarbu and UdpThodarbu
+seyal sockBindIpv4(fd : en, ip : sorgal, port : u_en16) : boolium {
+    edu addr : u_en32 = ipv4Parse(ip);
+    edu netPort : u_en16 = htonsIyal(port);
+    thiruppu iyal_net_bind_ipv4(fd, addr, netPort) == 0;
+}
+
+seyal sockSetNonblocking(fd : en, enabled : boolium) : boolium {
+    thiruppu iyal_net_set_nonblocking(fd, enabled ? (1 aaga en32) : (0 aaga en32)) == 0;
+}
+
+seyal sockSetTimeoutMs(fd : en, rx_ms : en32, tx_ms : en32) : boolium {
+    thiruppu iyal_net_set_timeout_ms(fd, rx_ms, tx_ms) == 0;
+}
+
+seyal sockPort(fd : en) : en32 {
+    thiruppu iyal_net_getsock_port(fd);
+}
+
+seyal sockPollRead(fd : en, timeout_ms : en32) : en32 {
+    thiruppu iyal_net_poll_read(fd, timeout_ms);
+}
+
+seyal sockClose(fd : *en) : inmai {
+    @(*fd >= 0) enil {
+        iyal_net_close(*fd);
+        *fd = -1;
+    }
+}
+
 // High-level TCP Socket class ("ValaiThodarbu")
 vagai ValaiThodarbu vaguppu {
     thani:
         fd : en;
 
     pothu:
-        uruvakku() {
+        uruvakku(existing_fd : en = -1) {
             iyal_net_init();
-            suya.fd = socket(AF_INET_IYAL, SOCK_STREAM_IYAL, 0);
+            @(existing_fd >= 0) enil {
+                suya.fd = existing_fd;
+            } illayanil {
+                suya.fd = socket(AF_INET_IYAL, SOCK_STREAM_IYAL, 0);
+            }
         }
 
         seyal seriyadhaa() : boolium {
             thiruppu suya.fd >= 0;
+        }
+
+        seyal rawFd() : en {
+            thiruppu suya.fd;
+        }
+
+        seyal adoptFd(new_fd : en) : inmai {
+            sockClose(&suya.fd);
+            suya.fd = new_fd;
         }
 
         seyal inai(ip : sorgal, port : u_en16) : boolium {
@@ -89,7 +132,7 @@ vagai ValaiThodarbu vaguppu {
         }
 
         seyal setNonblocking(enabled : boolium) : boolium {
-            thiruppu iyal_net_set_nonblocking(suya.fd, enabled ? (1 aaga en32) : (0 aaga en32)) == 0;
+            thiruppu sockSetNonblocking(suya.fd, enabled);
         }
 
         seyal setNodelay(enabled : boolium) : boolium {
@@ -101,21 +144,19 @@ vagai ValaiThodarbu vaguppu {
         }
 
         seyal setTimeoutMs(rx_ms : en32, tx_ms : en32) : boolium {
-            thiruppu iyal_net_set_timeout_ms(suya.fd, rx_ms, tx_ms) == 0;
+            thiruppu sockSetTimeoutMs(suya.fd, rx_ms, tx_ms);
         }
 
         seyal port() : en32 {
-            thiruppu iyal_net_getsock_port(suya.fd);
+            thiruppu sockPort(suya.fd);
         }
 
         seyal pollRead(timeout_ms : en32) : en32 {
-            thiruppu iyal_net_poll_read(suya.fd, timeout_ms);
+            thiruppu sockPollRead(suya.fd, timeout_ms);
         }
 
         seyal kattupaduthu(ip : sorgal, port : u_en16) : boolium {
-            edu addr : u_en32 = ipv4Parse(ip);
-            edu net_port : u_en16 = htonsIyal(port);
-            thiruppu iyal_net_bind_ipv4(suya.fd, addr, net_port) == 0;
+            thiruppu sockBindIpv4(suya.fd, ip, port);
         }
 
         seyal kel(backlog : en32) : boolium {
@@ -126,19 +167,47 @@ vagai ValaiThodarbu vaguppu {
             thiruppu iyal_net_accept(suya.fd);
         }
 
+        // Accept and wrap client socket directly into RAII ValaiThodarbu
+        seyal etruClient() : ValaiThodarbu {
+            edu cfd : en = iyal_net_accept(suya.fd);
+            edu client := ValaiThodarbu(cfd);
+            thiruppu client;
+        }
+
         seyal anuppu(data : sorgal) : en32 {
             thiruppu send(suya.fd, c_sorgal!(data), data.alavu aaga en32, 0);
+        }
+
+        // Reliable loop sending all bytes of `data`
+        seyal sendAll(data : sorgal) : boolium {
+            edu ptr : *ezhuthu = c_sorgal!(data);
+            edu maari sentTotal : u_alavu = 0;
+            @(sentTotal < data.alavu) varai {
+                edu rem : en32 = (data.alavu - sentTotal) aaga en32;
+                edu n : en32 = send(suya.fd, &ptr[sentTotal], rem, 0);
+                @(n <= 0) enil { thiruppu illai; }
+                sentTotal += n aaga u_alavu;
+            }
+            thiruppu aam;
         }
 
         seyal peru(buf : *ezhuthu, max_len : en32) : en32 {
             thiruppu recv(suya.fd, buf, max_len, 0);
         }
 
-        seyal moodu() : inmai {
-            @(suya.fd >= 0) enil {
-                iyal_net_close(suya.fd);
-                suya.fd = -1;
+        // Reliable loop reading `exact_len` bytes into `buf`
+        seyal recvExact(buf : *ezhuthu, exact_len : en32) : boolium {
+            edu maari recvd : en32 = 0;
+            @(recvd < exact_len) varai {
+                edu n : en32 = recv(suya.fd, &buf[recvd aaga u_alavu], exact_len - recvd, 0);
+                @(n <= 0) enil { thiruppu illai; }
+                recvd += n;
             }
+            thiruppu aam;
+        }
+
+        seyal moodu() : inmai {
+            sockClose(&suya.fd);
         }
 
         azhi() {
@@ -171,25 +240,23 @@ vagai UdpThodarbu vaguppu {
         }
 
         seyal kattupaduthu(ip : sorgal, port : u_en16) : boolium {
-            edu addr : u_en32 = ipv4Parse(ip);
-            edu net_port : u_en16 = htonsIyal(port);
-            thiruppu iyal_net_bind_ipv4(suya.fd, addr, net_port) == 0;
+            thiruppu sockBindIpv4(suya.fd, ip, port);
         }
 
         seyal port() : en32 {
-            thiruppu iyal_net_getsock_port(suya.fd);
+            thiruppu sockPort(suya.fd);
         }
 
         seyal setNonblocking(enabled : boolium) : boolium {
-            thiruppu iyal_net_set_nonblocking(suya.fd, enabled ? (1 aaga en32) : (0 aaga en32)) == 0;
+            thiruppu sockSetNonblocking(suya.fd, enabled);
         }
 
         seyal setTimeoutMs(rx_ms : en32, tx_ms : en32) : boolium {
-            thiruppu iyal_net_set_timeout_ms(suya.fd, rx_ms, tx_ms) == 0;
+            thiruppu sockSetTimeoutMs(suya.fd, rx_ms, tx_ms);
         }
 
         seyal pollRead(timeout_ms : en32) : en32 {
-            thiruppu iyal_net_poll_read(suya.fd, timeout_ms);
+            thiruppu sockPollRead(suya.fd, timeout_ms);
         }
 
         seyal anuppuTo(ip : sorgal, port : u_en16, buf : *ezhuthu, len : en32) : en32 {
@@ -212,10 +279,7 @@ vagai UdpThodarbu vaguppu {
         }
 
         seyal moodu() : inmai {
-            @(suya.fd >= 0) enil {
-                iyal_net_close(suya.fd);
-                suya.fd = -1;
-            }
+            sockClose(&suya.fd);
         }
 
         azhi() {

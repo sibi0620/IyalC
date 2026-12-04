@@ -830,6 +830,134 @@ seyal thodakkam() : en {
     return true;
 }
 
+static bool test_stdlib_improvements()
+{
+    // 1. Rehashable Attavanai, O(1) KuttaiNinaivu, virivu BytesView, safe Pattiyal + qsort/bsearch,
+    //    sorgal utilities, HTTP headers, TCP etruClient/sendAll/recvExact, Reactor modFd/firstReadyFd,
+    //    non-blocking Vaaykal tryPeru/peruInto + EnThadai semaphore
+    int rc = compileSrcAndJitRun(R"(
+seku attavanai { Attavanai, hashEn, eqEn }
+seku ninaivu { KuttaiNinaivu, BytesView }
+seku pattiyal { Pattiyal, thiraippu, enBsearch, enNerpaduthu }
+seku mudivu { Thervu, Mudivu }
+seku sorgal {
+    sorgalSamam, sorgalSamamIgnoreCase, sorgalKanduSub, sorgalEndsWith,
+    sorgalTrim, sorgalLower, sorgalUpper, sorgalToEn, sorgalSplit, sorgalMaattru
+}
+seku http { httpGetHeader, httpParseRequest }
+seku net { ValaiThodarbu }
+seku reactor { Reactor, REACTOR_READ }
+seku nool { Nool, Vaaykal, EnThadai }
+
+seyal thodakkam() : en {
+    edu maari score : en = 0;
+
+    // Attavanai<en, en> auto-rehash beyond initial capacity=8 (insert 20 items)
+    edu tbl := Attavanai<en, en>(8, hashEn, eqEn);
+    ovvoru (edu maari i : en = 0; i < 20; i += 1) {
+        tbl.podu(i * 3, i * 10);
+    }
+    @(tbl.alavuKandu() == 20 && tbl.edukkavum(57, -1) == 190) enil {
+        score += 15; // 15
+    }
+    tbl.clear();
+    @(tbl.alavuKandu() == 0) enil { score += 5; } // 20
+
+    // KuttaiNinaivu O(1) pool + viduvikkavumPtr + BytesView virivu
+    edu pool := KuttaiNinaivu(16, 4);
+    edu b0 : *ezhuthu = pool.othukku();
+    edu b1 : *ezhuthu = pool.othukku();
+    edu b2 : *ezhuthu = pool.othukku();
+    b0[0] = 'I';
+    b0[1] = 'Y';
+    edu bv := BytesView { ptr: b0, alavu_len: 2 aaga u_alavu };
+    edu bvSub := bv.slice(1, 2);
+    @(pool.freeCount() == 1 && pool.viduvikkavumPtr(b1) && pool.freeCount() == 2 &&
+      b2 != verumai && !bv.isEmpty() && bvSub.byteAt(0) == 'Y') enil {
+        score += 15; // 35
+    }
+
+    // Safe Pattiyal + neekkuKadaisiOpt + quicksort (>16 elements) + bsearch + thiraippu<T>
+    edu arr := Pattiyal<en>(4);
+    edu emptyOpt := arr.neekkuKadaisiOpt();
+    edu maari dummyPop : en = 0;
+    @(!arr.tryPop(&dummyPop)) enil {
+        poruthu emptyOpt {
+            nilai Thervu<en>.Illai { score += 5; } // 40
+            matravai {}
+        }
+    }
+    ovvoru (edu maari k : en = 20; k >= 1; k -= 1) {
+        arr.serkkavum(k);
+    }
+    enNerpaduthu(arr.ulloorPtr(), arr.alavuKandu());
+    @(enBsearch(arr.ulloorPtr(), arr.alavuKandu(), 14) == 13) enil {
+        score += 10; // 50
+    }
+    thiraippu<en>(arr.ulloorPtr(), arr.alavuKandu());
+    @(arr.edukkavum(0) == 20 && arr.edukkavum(19) == 1) enil {
+        score += 5; // 55
+    }
+
+    // sorgal utilities + httpGetHeader
+    edu trimmed := sorgalTrim("  Hello Iyal  ");
+    edu upper := sorgalUpper(trimmed);
+    edu lower := sorgalLower(trimmed);
+    edu replaced := sorgalMaattru("a-b-a", "a", "X");
+    edu splitParts := sorgalSplit("one,two,three", ',');
+    edu parsedNum := sorgalToEn(" -42 ");
+    edu pVal : en = parsedNum ?? 0;
+    edu rawHttp := "GET /api HTTP/1.1\r\nHost: example.com\r\nContent-Type: application/json\r\n\r\n\{\}";
+    edu ct := httpGetHeader(rawHttp, "content-type");
+    edu hReq := httpParseRequest(rawHttp);
+    @(sorgalSamam(trimmed, "Hello Iyal") && sorgalSamam(upper, "HELLO IYAL") &&
+      sorgalSamam(lower, "hello iyal") && sorgalSamamIgnoreCase(upper, lower) &&
+      sorgalEndsWith(trimmed, "Iyal") && sorgalKanduSub(trimmed, "Iyal") == 6 &&
+      sorgalSamam(replaced, "X-b-X") && splitParts.alavuKandu() == 3 && pVal == -42 &&
+      hReq.valid && sorgalSamam(ct, "application/json")) enil {
+        score += 20; // 75
+    }
+
+    // Vaaykal non-blocking tryAnuppu/tryPeru + EnThadai counting semaphore
+    edu ch := Vaaykal<en>(2);
+    edu sem := EnThadai(1);
+    edu okSem1 := sem.tryPudi();
+    edu okSem2 := sem.tryPudi();
+    sem.vidu(2);
+    edu maari poppedCh : en = 0;
+    @(okSem1 && !okSem2 && ch.tryAnuppu(99) && ch.tryPeru(&poppedCh) && poppedCh == 99) enil {
+        score += 10; // 85
+    }
+
+    // TCP ValaiThodarbu.etruClient() + sendAll/recvExact + Reactor.modFd/isReady/firstReadyFd
+    edu srv := ValaiThodarbu();
+    @(srv.kattupaduthu("127.0.0.1", 0) && srv.kel(4)) enil {
+        edu port : u_en16 = srv.port() aaga u_en16;
+        edu r := Reactor(4);
+        r.addFd(srv.rawFd(), REACTOR_READ);
+        @(r.modFd(srv.rawFd(), REACTOR_READ)) enil {}
+        edu cli := ValaiThodarbu();
+        @(cli.inai("127.0.0.1", port)) enil {
+            edu ready : en32 = r.wait(1000);
+            @(ready > 0 && r.isReady(0, REACTOR_READ) && r.firstReadyFd(REACTOR_READ) == srv.rawFd()) enil {
+                edu accepted := srv.etruClient();
+                @(accepted.seriyadhaa() && cli.sendAll("PING")) enil {
+                    edu maari rx : [ezhuthu; 8] = ['\0', '\0', '\0', '\0', '\0', '\0', '\0', '\0'];
+                    @(accepted.recvExact(&rx[0], 4) && rx[0] == 'P' && rx[3] == 'G') enil {
+                        score += 15; // 100
+                    }
+                }
+            }
+        }
+    }
+
+    thiruppu score;
+}
+)");
+    IYAL_ASSERT_EQ(rc, 100);
+    return true;
+}
+
 int main()
 {
     std::vector<std::pair<std::string, bool (*)()>> tests = {
@@ -838,6 +966,7 @@ int main()
         {"v11_mir_comptime_and_incremental_separate_compile", test_mir_comptime_and_incremental_separate_compile},
         {"v11_reactor_allocator_ringbuf_lsp_git_deps", test_reactor_allocator_ringbuf_lsp_git_deps},
         {"v11_print_system_and_interpolation", test_print_system_and_interpolation},
+        {"v11_stdlib_improvements", test_stdlib_improvements},
     };
 
     int passed = 0;
