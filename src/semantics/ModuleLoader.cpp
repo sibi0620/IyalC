@@ -163,7 +163,9 @@ std::string ModuleLoader::findModuleFile(const ImportDecl& imp, const std::strin
     for (const auto& c : candidates) {
         std::error_code ec;
         if (fs::exists(c, ec) && fs::is_regular_file(c, ec)) {
-            std::string found = fs::weakly_canonical(c, ec).string();
+            std::error_code canonEc;
+            fs::path canon = fs::canonical(c, canonEc);
+            std::string found = canonEc ? fs::weakly_canonical(c, ec).string() : canon.string();
             if (cache_) cache_->resolvedPaths[cacheKey] = found;
             return found;
         }
@@ -202,14 +204,25 @@ bool ModuleLoader::loadModuleRecursive(const std::string& filePath,
                                        const std::string& logicalName,
                                        std::vector<std::unique_ptr<Stmt>>& outDecls,
                                        const ImportDecl* requester) {
-    if (auto visIt = visitStates_.find(filePath); visIt != visitStates_.end()) {
+    // Deduplicate paths that refer to the same physical file (e.g. mixed-case on Windows/WSL drvfs)
+    std::string canonicalKey = filePath;
+    if (!visitStates_.count(canonicalKey)) {
+        std::error_code eqEc;
+        for (const auto& kv : visitStates_) {
+            if (fs::equivalent(fs::path(kv.first), fs::path(filePath), eqEc) && !eqEc) {
+                canonicalKey = kv.first;
+                break;
+            }
+        }
+    }
+    if (auto visIt = visitStates_.find(canonicalKey); visIt != visitStates_.end()) {
         if (visIt->second == VisitState::Visiting) {
             errors_.push_back({requester ? requester->loc : SourceLocation{},
-                               "Circular module import detected: " + formatCycleChain(loadingStack_, filePath)});
+                               "Circular module import detected: " + formatCycleChain(loadingStack_, canonicalKey)});
             return false;
         }
         // Already loaded cleanly; still validate requester's selective/visibility items
-        if (const ModuleUnit* unit = graph_.findUnit(filePath)) {
+        if (const ModuleUnit* unit = graph_.findUnit(canonicalKey)) {
             validateRequestedItems(requester, *unit);
         }
         return !hasErrors();

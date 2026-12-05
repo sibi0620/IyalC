@@ -80,7 +80,11 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
 - `sorgalSer(a : sorgal, b : sorgal) : sorgal` — concatenate
 - `sorgalLower(s : sorgal) : sorgal` / `sorgalUpper(s : sorgal) : sorgal` — ASCII case conversion
 - `sorgalSplit(s : sorgal, delim : ezhuthu) : Pattiyal<sorgal>` — split into `Pattiyal` of zero-copy slices
+- `sorgalLines(s : sorgal) : Pattiyal<sorgal>` — split on `\n` and strip trailing `\r`
+- `sorgalJoin(parts : *Pattiyal<sorgal>, sep : sorgal) : sorgal` — join slices with delimiter
+- `sorgalRepeat(s : sorgal, count : en) : sorgal` — repeat string `count` times
 - `sorgalMaattru(s : sorgal, oldSub : sorgal, newSub : sorgal) : sorgal` — replace all occurrences
+- `sorgalIsDigit(c : ezhuthu) : boolium` / `sorgalIsAlpha(c : ezhuthu) : boolium` — ASCII char predicates
 - **RAII String Builder (`SorgalValar`):**
   - `SorgalValar()`
   - `serkkavum(s)`, `serkkavumEzhuthu(c)`, `serkkavumEn(val)`, `serkkavumBool(b)`
@@ -92,7 +96,7 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
 
 ### `std/ninaivu.iyal`
 - **Byte utilities:** `ninaivuNagarthu`, `ninaivuAmaippu`, `ninaivuPoojyam`, `ninaivuOppeedu`.
-- **`BytesView` (`kattamaippu` + `virivu`):** `{ ptr : *ezhuthu, alavu_len : u_alavu }` with `isEmpty()`, `byteAt(idx)`, `slice(start, end)`.
+- **`BytesView` (`kattamaippu` + `virivu`):** `{ ptr : *ezhuthu, alavu_len : u_alavu }` with `isEmpty()`, `byteAt(idx)`, `slice(start, end)`, `equals(other)`, `startsWith(prefix)`, plus `sorgalToBytes(s)` and `bytesViewToSorgal(bv)`.
 - **`NinaivuOthukki` (`oppu`):** Allocator interface `seyal othukku(bytes : u_alavu) : *ezhuthu`.
 - **`AdukkuNinaivu`:** Linear bump/arena allocator implementing `NinaivuOthukki`: `othukku(bytes)`, `othukkuAligned(bytes, align)`, `meettamai()` (reset), `payanAlavu()`, `meedham()`, `azhikkavum()`, `azhi()`.
 - **`KuttaiNinaivu`:** `O(1)` free-list fixed-block pool allocator: `KuttaiNinaivu(blk_sz, count)`, `othukku()`, `viduvikkavum(idx)`, `viduvikkavumPtr(ptr) : boolium`, `freeCount() : u_alavu`, `azhi()`.
@@ -102,14 +106,14 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
   - `Pattiyal<T>(initial_cap : en)`
   - `reserve(minCap : en)`
   - `serkkavum(val : T)`, `edukkavum(idx : en) : T` (bounds-guarded), `maattru(idx : en, val : T)` (bounds-guarded)
-  - `neekkuKadaisi() : T`, `tryPop(outVal : *T) : boolium`, `neekkuKadaisiOpt() : Thervu<T>`
+  - `neekkuKadaisi() : T`, `tryPop(outVal : *T) : boolium`, `neekkuKadaisiOpt() : Thervu<T>`, `firstOpt() : Thervu<T>`, `lastOpt() : Thervu<T>`
   - `clear()`, `alavuKandu() : en`, `ulloorPtr() : *T`, `azhikkavum()`
 - **`EnPattiyal`:** Non-generic `en` dynamic vector with identical API.
 - **Algorithms:**
   - `thiraippu<T>(arr : *T, len : en)` — generic in-place reverse
   - `enNerpaduthu(arr : *en, len : en)` — hybrid `O(n log n)` quicksort + insertion sort (`enQsortRange`)
   - `enBsearch(arr : *en, len : en, target : en) : en` — binary search (`-1` if absent)
-  - `enKandu(arr, len, target)`, `enThiraippu(arr, len)`, `enKoottu(arr, len)`
+  - `enContains(arr, len, target) : boolium`, `enKandu(arr, len, target)`, `enThiraippu(arr, len)`, `enKoottu(arr, len)`
 
 ### `std/adukku.iyal` & `std/ringbuf.iyal`
 - **`Adukku<T>(initial_cap)`:** Generic RAII LIFO stack (`thallu`, `eduMel`, `paar`, `kaaliya`, `alavuKandu`, `azhikkavum`, `azhi`).
@@ -117,7 +121,7 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
 
 ### `std/attavanai.iyal`
 - **`Attavanai<K, V>(capacity, hfn, efn)`:** Open-addressing linear-probe hash map with tombstones, **automatic 2x rehash at >= 70% load**, RAII `azhi()`:
-  - Built-in key helpers: `hashEn(en)`, `eqEn(en, en)`, `hashSorgal(sorgal)`
+  - Built-in key helpers: `hashEn(en)`, `eqEn(en, en)`, `hashSorgal(sorgal)`, `eqSorgal(sorgal, sorgal)`
   - Methods: `podu(key, val)`, `edukkavum(key, fallback) : V`, `ulladha(key) : boolium`, `neekku(key) : boolium`, `rehash(newCap)`, `clear()`, `alavuKandu() : en`, `azhikkavum()`.
 
 ---
@@ -127,8 +131,8 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
 ### `std/kanitham.iyal`
 - **Constants:** `KANITHAM_PI`, `KANITHAM_E`.
 - **Scalar & trig:** `absEn`, `absThasam`, `minEn`, `maxEn`, `clampEn`, `minThasam`, `maxThasam`, `clampThasam`, `powEn`, `sqrtThasam`, `floorThasam`, `ceilThasam`, `degToRad`, `radToDeg`, `sinThasam`, `cosThasam`, `tanThasam`, `atanThasam`, `atan2Thasam`, `asinThasam`, `acosThasam`, `lerpThasam`, `smoothstepThasam`.
-- **Bits & RNG:** `bitCount`, `bitClz`, `bitCtz`, `bswap32`, `bswap64`, `Xorshift64`.
-- **Game Linear Algebra:** `Vec2`, `Vec3`, `Vec4`, `Mat4` structs with `vec2*`, `vec3*`, `mat4Identity`, `mat4Translate`, `mat4Scale`, `mat4MulVec4`, `mat4Mul`.
+- **Bits & RNG:** `bitCount`, `bitClz`, `bitCtz`, `bswap32`, `bswap64`, `Xorshift64` (`adutha`, `varambu`, `nextRange`).
+- **Game Linear Algebra:** `Vec2`, `Vec3`, `Vec4`, `Mat4` structs with `vec2*` (`vec2Norm`, `vec2Dist`), `vec3*` (`vec3Norm`, `vec3Dist`, `vec3Lerp`), `mat4Identity`, `mat4Translate`, `mat4Scale`, `mat4MulVec4`, `mat4Mul`.
 
 ### `std/atomics.iyal` & `std/neram.iyal`
 - **`AtomicEn(initial = 0)`:** RAII atomic `en` counter (`load`, `rawPtr`, `store`, `fetchAdd`, `fetchSub`, `cas`).
@@ -138,7 +142,7 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
 
 ## 5. Paths, Filesystem, OS & Syscalls
 
-- **`std/path.iyal`:** `pathIsSep`, `pathJoin`, `pathFilename`, `pathParent`, `pathExt`, `pathIsAbs`.
+- **`std/path.iyal`:** `pathIsSep`, `pathJoin`, `pathFilename`, `pathParent`, `pathExt`, `pathStem`, `pathHasExt`, `pathIsAbs`.
 - **`std/fs.iyal`:** `fsUlladha`, `fsAdaippuUlladha`, `fsAdaippuUruvaakku`, `fsAzhi`, `fsPadiSorgal(path) : Mudivu<sorgal, en>`, `fsPadiVarigal(path) : Mudivu<Pattiyal<sorgal>, en>`, `fsEzhuthuSorgal`, `fsSerSorgal`, `fsListDir`, `fsAzhikkavumSorgal`.
 - **`std/os.iyal`:** `soozhalMadhippu`, `soozhalUlladha`, `soozhalAmaippu`, `nadappuIdam`, `kattalaiIyakku`, `kattalaiVeliyidu` (`KattalaiResult { output, exit_code }`), `neramSec`, `iyakkuClock`, `veliyeru`.
 - **`std/syscalls.iyal`:** `FD_STDIN`/`FD_STDOUT`/`FD_STDERR`, `O_*_IYAL`, `amaippuThira`, `amaippuPadi`, `amaippuEzhuthu`, `amaippuEzhuthuSorgal`, `stdoutEzhuthu`, `stderrEzhuthu`, `amaippuMoodu`, `amaippuNagar`, `seyalId`, `ninaivuMap`, `ninaivuUnmap`.

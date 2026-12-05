@@ -102,6 +102,7 @@ private:
     std::unique_ptr<Expr> parseUnary();
     std::unique_ptr<Expr> parsePostfix();
     std::unique_ptr<Expr> parsePrimary();
+    bool suppressStructLit_ = false;
 };
 
 } // namespace iyal

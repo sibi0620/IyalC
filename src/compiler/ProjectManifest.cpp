@@ -1,4 +1,5 @@
 #include "compiler/ProjectManifest.hpp"
+#include "compiler/Toolchain.hpp"
 
 #include <cstdlib>
 #include <fstream>
@@ -180,7 +181,7 @@ namespace iyal
 
         std::string resolveGitRevHead(const fs::path &repoDir)
         {
-            fs::path tmpFile = fs::temp_directory_path() / "iyal_git_head.txt";
+            fs::path tmpFile = Toolchain::makeUniqueTempPath("iyal_git_head", ".txt");
             std::string cmd = "git -C \"" + repoDir.string() + "\" rev-parse HEAD > \"" + tmpFile.string() + "\"";
             if (std::system(cmd.c_str()) != 0)
                 return "";

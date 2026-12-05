@@ -1,11 +1,31 @@
 #include "compiler/Toolchain.hpp"
 
+#include <atomic>
 #include <cstdlib>
+#include <sstream>
 #include <vector>
+#ifdef _WIN32
+#include <process.h>
+#else
+#include <unistd.h>
+#endif
 
 namespace fs = std::filesystem;
 
 namespace iyal {
+
+fs::path Toolchain::makeUniqueTempPath(const std::string& prefix, const std::string& ext) {
+    static std::atomic<uint64_t> seq{0};
+#ifdef _WIN32
+    unsigned long pid = static_cast<unsigned long>(_getpid());
+#else
+    unsigned long pid = static_cast<unsigned long>(getpid());
+#endif
+    uint64_t n = seq.fetch_add(1, std::memory_order_relaxed);
+    std::ostringstream oss;
+    oss << prefix << "_" << pid << "_" << n << ext;
+    return fs::temp_directory_path() / oss.str();
+}
 
 namespace {
 
@@ -168,7 +188,7 @@ bool Toolchain::packageLibrary(const std::vector<std::string>& objPaths,
     std::vector<std::string> archiveObjs = objPaths;
     std::string tmpRtObj;
     if (!rtPath.empty()) {
-        tmpRtObj = (fs::temp_directory_path() / "iyal_rt_lib_tmp.o").string();
+        tmpRtObj = Toolchain::makeUniqueTempPath("iyal_rt_lib_tmp", ".o").string();
         std::string rtCmd = "clang -c \"" + rtPath.string() + "\"";
         if (!opts.targetTriple.empty()) rtCmd += " --target=" + opts.targetTriple;
 #ifndef _WIN32

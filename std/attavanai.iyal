@@ -13,7 +13,7 @@ seyal eqEn(a : en, b : en) : boolium {
     thiruppu a == b;
 }
 
-// FNV-1a 64-bit hash for modern sorgal in pure Iyal
+// FNV-1a 64-bit hash & equality for modern sorgal in pure Iyal
 seyal hashSorgal(s : sorgal) : u_alavu {
     edu maari h : u_alavu = 14695981039346656037;
     edu maari i : u_alavu = 0;
@@ -23,6 +23,16 @@ seyal hashSorgal(s : sorgal) : u_alavu {
         i += 1;
     }
     thiruppu h;
+}
+
+seyal eqSorgal(a : sorgal, b : sorgal) : boolium {
+    @(a.alavu != b.alavu) enil { thiruppu illai; }
+    edu maari i : u_alavu = 0;
+    @(i < a.alavu) varai {
+        @(a[i] != b[i]) enil { thiruppu illai; }
+        i += 1;
+    }
+    thiruppu aam;
 }
 
 // Generic open-addressing hash table: Attavanai<K, V>

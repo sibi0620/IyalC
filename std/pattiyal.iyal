@@ -75,6 +75,16 @@ vagai Pattiyal<T> vaguppu {
             thiruppu Thervu<T>.Ulladhu(suya.data[suya.count]);
         }
 
+        seyal firstOpt() : Thervu<T> {
+            @(suya.count <= 0) enil { thiruppu Thervu<T>.Illai; }
+            thiruppu Thervu<T>.Ulladhu(suya.data[0]);
+        }
+
+        seyal lastOpt() : Thervu<T> {
+            @(suya.count <= 0) enil { thiruppu Thervu<T>.Illai; }
+            thiruppu Thervu<T>.Ulladhu(suya.data[suya.count - 1]);
+        }
+
         seyal clear() : inmai {
             suya.count = 0;
         }
@@ -234,4 +244,8 @@ seyal enKoottu(arr : *en, len : en) : en {
         i += 1;
     }
     thiruppu total;
+}
+
+seyal enContains(arr : *en, len : en, target : en) : boolium {
+    thiruppu enKandu(arr, len, target) >= 0;
 }

@@ -1082,7 +1082,10 @@ std::unique_ptr<MatchStmt> Parser::parseMatchStmt() {
     while (!check(TokenKind::RBRACE) && !isAtEnd()) {
         if (match(TokenKind::KW_NILAI)) {
             SourceLocation armLoc = previous().loc;
+            bool prevSuppress = suppressStructLit_;
+            suppressStructLit_ = true;
             auto pattern = parseExpr();
+            suppressStructLit_ = prevSuppress;
             std::unique_ptr<Expr> guard;
             if (check(TokenKind::AT) || check(TokenKind::CARET)) {
                 guard = parseCondMarker();
@@ -1363,6 +1366,7 @@ std::unique_ptr<Expr> Parser::parseUnary() {
 }
 
 bool Parser::isStructLitAhead() const {
+    if (suppressStructLit_) return false;
     return check(TokenKind::LBRACE) &&
            (peek(1).kind == TokenKind::RBRACE ||
             (peek(1).kind == TokenKind::IDENT && peek(2).kind == TokenKind::COLON));

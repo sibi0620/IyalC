@@ -2117,18 +2117,26 @@ namespace iyal
                     if (auto *mem = dynamic_cast<const MemberExpr *>(call->callee.get()))
                     {
                         variantName = mem->member;
-                        if (call->args.size() == 1)
+                    }
+                    else if (auto *id = dynamic_cast<const IdentExpr *>(call->callee.get()))
+                    {
+                        variantName = id->name;
+                    }
+                    if (call->args.size() == 1)
+                    {
+                        if (auto *bindId = dynamic_cast<const IdentExpr *>(call->args[0].get()))
                         {
-                            if (auto *id = dynamic_cast<const IdentExpr *>(call->args[0].get()))
-                            {
-                                bindName = id->name;
-                            }
+                            bindName = bindId->name;
                         }
                     }
                 }
                 else if (auto *mem = dynamic_cast<const MemberExpr *>(arm.pattern.get()))
                 {
                     variantName = mem->member;
+                }
+                else if (auto *id = dynamic_cast<const IdentExpr *>(arm.pattern.get()))
+                {
+                    variantName = id->name;
                 }
 
                 int64_t tagVal = scrTy->enumVariants.count(variantName) ? scrTy->enumVariants.at(variantName) : -1;
@@ -2179,7 +2187,26 @@ namespace iyal
 
         for (const auto &arm : stmt->arms)
         {
-            llvm::Value *pat = genExpr(arm.pattern.get());
+            llvm::Value *pat = nullptr;
+            if (scrTy && scrTy->kind == TypeKind::ENUM)
+            {
+                if (auto *id = dynamic_cast<const IdentExpr *>(arm.pattern.get()))
+                {
+                    if (scrTy->enumVariants.count(id->name) && !lookupVar(id->name))
+                    {
+                        pat = llvm::ConstantInt::get(i64Ty_, scrTy->enumVariants.at(id->name));
+                    }
+                }
+                else if (auto *mem = dynamic_cast<const MemberExpr *>(arm.pattern.get()))
+                {
+                    if (scrTy->enumVariants.count(mem->member))
+                    {
+                        pat = llvm::ConstantInt::get(i64Ty_, scrTy->enumVariants.at(mem->member));
+                    }
+                }
+            }
+            if (!pat)
+                pat = genExpr(arm.pattern.get());
             llvm::Value *eq = builder_->CreateICmpEQ(scr, pat);
             llvm::BasicBlock *armBB = llvm::BasicBlock::Create(*ctx_, "nilai.arm", fn);
             llvm::BasicBlock *nextBB = llvm::BasicBlock::Create(*ctx_, "nilai.next", fn);
@@ -2813,11 +2840,12 @@ namespace iyal
                 llvm::Function *fn = builder_->GetInsertBlock()->getParent();
                 llvm::Type *clsLLVM = toLLVMType(ty);
                 llvm::AllocaInst *tmp = createEntryAlloca(fn, clsLLVM, clsName + ".obj");
-                llvm::Function *ctorFn = module_->getFunction(clsName + "__uruvakku_0");
+                size_t ctorIdx = sema_.getResolvedCtorIndex(call);
+                llvm::Function *ctorFn = module_->getFunction(clsName + "__uruvakku_" + std::to_string(ctorIdx));
                 if (ctorFn)
                 {
                     std::vector<llvm::Value *> args{tmp};
-                    TypePtr ctorIyalTy = (!ty->constructorTypes.empty()) ? ty->constructorTypes[0] : nullptr;
+                    TypePtr ctorIyalTy = (ctorIdx < ty->constructorTypes.size()) ? ty->constructorTypes[ctorIdx] : nullptr;
                     appendCallArgs(args, call, ctorFn->getFunctionType(), 1, false, ctorIyalTy);
                     builder_->CreateCall(ctorFn, args);
                 }

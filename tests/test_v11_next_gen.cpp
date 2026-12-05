@@ -958,6 +958,131 @@ seyal thodakkam() : en {
     return true;
 }
 
+static bool test_compiler_language_and_libs_v11()
+{
+    int rc = compileSrcAndJitRun(R"(
+seku pattiyal { Pattiyal, enContains }
+seku attavanai { Attavanai, hashSorgal, eqSorgal }
+seku sorgal { sorgalSamam, sorgalJoin, sorgalRepeat, sorgalLines, sorgalIsDigit, sorgalIsAlpha }
+seku ninaivu { BytesView, sorgalToBytes, bytesViewToSorgal }
+seku path { pathStem, pathHasExt }
+seku kanitham { Vec2, Vec3, Xorshift64, vec2Norm, vec2Dist, vec3Dist, vec3Lerp }
+seku mudivu { Thervu, Mudivu }
+
+vagai Color pattiyal { Red, Green, Blue }
+
+vagai Box vaguppu {
+    pothu:
+        a : en;
+        b : en;
+
+        uruvakku() {
+            suya.a = 1;
+            suya.b = 2;
+        }
+        uruvakku(v : en) {
+            suya.a = v;
+            suya.b = v * 2;
+        }
+        uruvakku(x : en, y : en) {
+            suya.a = x;
+            suya.b = y;
+        }
+
+        seyal __lt(rhs : Box) : boolium { thiruppu (suya.a + suya.b) < (rhs.a + rhs.b); }
+        seyal __le(rhs : Box) : boolium { thiruppu (suya.a + suya.b) <= (rhs.a + rhs.b); }
+        seyal __gt(rhs : Box) : boolium { thiruppu (suya.a + suya.b) > (rhs.a + rhs.b); }
+        seyal __ge(rhs : Box) : boolium { thiruppu (suya.a + suya.b) >= (rhs.a + rhs.b); }
+        seyal __mod(m : en) : en { thiruppu (suya.a + suya.b) % m; }
+}
+
+seyal thodakkam() : en {
+    edu maari score : en = 0;
+
+    // 1. Overloaded constructors + relational/mod operator overloads
+    edu b0 := Box();
+    edu b1 := Box(5);
+    edu b2 := Box(10, 12);
+    @(b0.a == 1 && b0.b == 2 && b1.a == 5 && b1.b == 10 && b2.a == 10 && b2.b == 12 &&
+      (b0 < b1) && (b1 <= b1) && (b2 > b1) && (b2 >= b2) && (b2 % 5 == 2)) enil {
+        score += 25; // 25
+    }
+
+    // 2. Shorthand poruthu arms: unqualified, untyped generic Mudivu.Ok / Thervu.Illai, plain enum
+    edu r1 : Mudivu<en, en> = Mudivu<en, en>.Ok(30);
+    edu r2 : Thervu<en> = Thervu<en>.Illai;
+    edu clr : Color = Color.Green;
+    poruthu r1 {
+        nilai Mudivu.Ok(v) @(v > 10) { score += 10; } // 35
+        nilai Err(_) { score -= 50; }
+    }
+    poruthu r2 {
+        nilai Ulladhu(v) { score -= 50; }
+        nilai Illai { score += 10; } // 45
+    }
+    poruthu clr {
+        nilai Red { score -= 50; }
+        nilai Green { score += 10; } // 55
+        nilai Blue { score -= 50; }
+    }
+
+    // 3. Stdlib helpers: eqSorgal, Pattiyal firstOpt/lastOpt/enContains
+    edu tbl := Attavanai<sorgal, en>(8, hashSorgal, eqSorgal);
+    tbl.podu("alpha", 11);
+    tbl.podu("beta", 22);
+    edu p := Pattiyal<en>(4);
+    p.serkkavum(3);
+    p.serkkavum(7);
+    p.serkkavum(11);
+    edu fOpt := p.firstOpt();
+    edu lOpt := p.lastOpt();
+    edu maari fVal : en = 0;
+    edu maari lVal : en = 0;
+    poruthu fOpt { nilai Ulladhu(v) { fVal = v; } nilai Illai {} }
+    poruthu lOpt { nilai Ulladhu(v) { lVal = v; } nilai Illai {} }
+    @(tbl.edukkavum("beta", 0) == 22 && fVal == 3 && lVal == 11 &&
+      enContains(p.ulloorPtr(), p.alavuKandu(), 7)) enil {
+        score += 15; // 70
+    }
+
+    // 4. sorgalJoin / sorgalRepeat / sorgalLines / sorgalIsDigit / sorgalIsAlpha
+    edu parts := Pattiyal<sorgal>(4);
+    parts.serkkavum("a");
+    parts.serkkavum("b");
+    parts.serkkavum("c");
+    edu joined := sorgalJoin(&parts, "-");
+    edu rep := sorgalRepeat("ha", 3);
+    edu lines := sorgalLines("one\r\ntwo\nthree");
+    @(sorgalSamam(joined, "a-b-c") && sorgalSamam(rep, "hahaha") &&
+      lines.alavuKandu() == 3 && sorgalSamam(lines.edukkavum(0), "one") &&
+      sorgalIsDigit('7') && !sorgalIsDigit('x') && sorgalIsAlpha('I')) enil {
+        score += 15; // 85
+    }
+
+    // 5. BytesView helpers + pathStem/pathHasExt + kanitham vec2/vec3/Xorshift64
+    edu bv1 := sorgalToBytes("IyalCompiler");
+    edu bvPre := sorgalToBytes("Iyal");
+    edu bvStr := bytesViewToSorgal(bvPre);
+    edu n2 := vec2Norm(Vec2 { x: 3.0, y: 4.0 });
+    edu d2 := vec2Dist(Vec2 { x: 0.0, y: 0.0 }, Vec2 { x: 3.0, y: 4.0 });
+    edu d3 := vec3Dist(Vec3 { x: 1.0, y: 2.0, z: 3.0 }, Vec3 { x: 1.0, y: 2.0, z: 8.0 });
+    edu m3 := vec3Lerp(Vec3 { x: 0.0, y: 0.0, z: 0.0 }, Vec3 { x: 10.0, y: 20.0, z: 30.0 }, 0.5);
+    edu rng := Xorshift64(12345);
+    edu rVal := rng.nextRange(10, 20);
+    @(bv1.startsWith(bvPre) && bvPre.equals(sorgalToBytes(bvStr)) &&
+      sorgalSamam(pathStem("/dir/main.iyal"), "main") && pathHasExt("app.iyaleffi", ".iyaleffi") &&
+      (d2 > 4.9 && d2 < 5.1) && (d3 > 4.9 && d3 < 5.1) && (n2.x > 0.59 && m3.y > 9.9) &&
+      (rVal >= 10 && rVal <= 20)) enil {
+        score += 15; // 100
+    }
+
+    thiruppu score;
+}
+)");
+    IYAL_ASSERT_EQ(rc, 100);
+    return true;
+}
+
 int main()
 {
     std::vector<std::pair<std::string, bool (*)()>> tests = {
@@ -967,6 +1092,7 @@ int main()
         {"v11_reactor_allocator_ringbuf_lsp_git_deps", test_reactor_allocator_ringbuf_lsp_git_deps},
         {"v11_print_system_and_interpolation", test_print_system_and_interpolation},
         {"v11_stdlib_improvements", test_stdlib_improvements},
+        {"v11_compiler_language_and_libs", test_compiler_language_and_libs_v11},
     };
 
     int passed = 0;

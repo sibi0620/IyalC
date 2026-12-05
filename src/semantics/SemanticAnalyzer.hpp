@@ -57,6 +57,7 @@ public:
     };
     const std::vector<CapturedVar>& getLambdaCaptures(const LambdaExpr* lam) const;
     const std::vector<const Expr*>& getResolvedCallArgs(const CallExpr* call) const;
+    size_t getResolvedCtorIndex(const CallExpr* call) const;
     const std::unordered_map<std::string, Symbol>& allDeclaredSymbols() const { return allDeclaredSymbols_; }
     std::vector<std::pair<std::string, Symbol>> getModuleMembers(const Type* modTy) const;
     const MIRProgram& mirProgram() const { return mirProgram_; }
@@ -87,6 +88,7 @@ private:
     std::unordered_map<const Expr*, TypePtr> tryReturnTypes_;
     std::unordered_map<const LambdaExpr*, std::vector<CapturedVar>> lambdaCaptures_;
     std::unordered_map<const CallExpr*, std::vector<const Expr*>> resolvedCallArgs_;
+    std::unordered_map<const CallExpr*, size_t> resolvedCtorIndices_;
     std::unordered_map<const CallExpr*, std::string> builtinPrintCalls_;
     std::unordered_map<std::string, Symbol> allDeclaredSymbols_;
     std::vector<LambdaCaptureCtx> lambdaCaptureStack_;

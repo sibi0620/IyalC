@@ -83,6 +83,12 @@ namespace iyal
         return it != resolvedCallArgs_.end() ? it->second : empty;
     }
 
+    size_t SemanticAnalyzer::getResolvedCtorIndex(const CallExpr *call) const
+    {
+        auto it = resolvedCtorIndices_.find(call);
+        return it != resolvedCtorIndices_.end() ? it->second : 0;
+    }
+
     void SemanticAnalyzer::checkTypeConstraints(
         const std::vector<std::string> &typeParams,
         const std::unordered_map<std::string, std::vector<std::string>> &bounds,
@@ -2190,19 +2196,91 @@ namespace iyal
         {
             if (scrTy->kind == TypeKind::ENUM)
             {
+                auto matchesEnumTypePrefix = [&](const Expr *objExpr) -> bool {
+                    if (auto *id = dynamic_cast<const IdentExpr *>(objExpr))
+                    {
+                        return id->name == scrTy->name ||
+                               scrTy->name.rfind(id->name + "__", 0) == 0;
+                    }
+                    return false;
+                };
+                std::string shortVariant;
+                std::string shortBind;
+                bool matchedShorthand = false;
+                bool hasCallSyntax = false;
+
                 if (auto *call = dynamic_cast<const CallExpr *>(arm.pattern.get()))
                 {
+                    hasCallSyntax = true;
                     if (auto *mem = dynamic_cast<const MemberExpr *>(call->callee.get()))
                     {
                         coveredVariants[mem->member] = true;
+                        if (matchesEnumTypePrefix(mem->object.get()) && scrTy->enumVariants.count(mem->member))
+                        {
+                            shortVariant = mem->member;
+                            matchedShorthand = true;
+                        }
+                    }
+                    else if (auto *id = dynamic_cast<const IdentExpr *>(call->callee.get()))
+                    {
+                        if (scrTy->enumVariants.count(id->name))
+                        {
+                            coveredVariants[id->name] = true;
+                            shortVariant = id->name;
+                            matchedShorthand = true;
+                        }
+                    }
+                    if (matchedShorthand && call->args.size() == 1)
+                    {
+                        if (auto *bindId = dynamic_cast<const IdentExpr *>(call->args[0].get()))
+                        {
+                            shortBind = bindId->name;
+                        }
                     }
                 }
                 else if (auto *mem = dynamic_cast<const MemberExpr *>(arm.pattern.get()))
                 {
                     coveredVariants[mem->member] = true;
+                    if (matchesEnumTypePrefix(mem->object.get()) && scrTy->enumVariants.count(mem->member))
+                    {
+                        shortVariant = mem->member;
+                        matchedShorthand = true;
+                    }
+                }
+                else if (auto *id = dynamic_cast<const IdentExpr *>(arm.pattern.get()))
+                {
+                    if (scrTy->enumVariants.count(id->name) && !lookupSymbol(id->name))
+                    {
+                        coveredVariants[id->name] = true;
+                        shortVariant = id->name;
+                        matchedShorthand = true;
+                    }
+                }
+
+                if (matchedShorthand)
+                {
+                    if (scrTy->isTaggedUnion() && scrTy->enumPayloads.count(shortVariant))
+                    {
+                        TypePtr payloadTy = scrTy->enumPayloads.at(shortVariant);
+                        checkBlockWithExtraVar(arm.body.get(), shortBind, payloadTy, arm.loc, arm.guard.get());
+                        continue;
+                    }
+                    if (!hasCallSyntax || !scrTy->enumPayloads.count(shortVariant))
+                    {
+                        if (arm.guard)
+                        {
+                            TypePtr gTy = checkExpr(arm.guard.get());
+                            if (gTy->kind != TypeKind::BOOLIUM && gTy->kind != TypeKind::ERROR_TYPE)
+                            {
+                                error(arm.guard->loc, "Match guard must be 'boolium', got '" + gTy->toString() + "'");
+                            }
+                        }
+                        checkBlock(arm.body.get(), true);
+                        continue;
+                    }
                 }
             }
-            // Tagged union pattern: nilai Enum.Variant(binding) { ... }
+            // Tagged union pattern with explicit generic arguments: nilai Enum<T>.Variant(binding) { ... }
             if (scrTy->kind == TypeKind::ENUM && scrTy->isTaggedUnion())
             {
                 if (auto *call = dynamic_cast<const CallExpr *>(arm.pattern.get()))
@@ -2277,7 +2355,96 @@ namespace iyal
     {
         if (!clsTy->constructorTypes.empty())
         {
-            resolveCallArguments(call, clsTy->constructorTypes[0], true);
+            size_t bestIdx = 0;
+            if (clsTy->constructorTypes.size() > 1)
+            {
+                for (const auto &a : call->args)
+                    checkExpr(a.get());
+                int bestScore = -1;
+                for (size_t idx = 0; idx < clsTy->constructorTypes.size(); ++idx)
+                {
+                    const TypePtr &fnTy = clsTy->constructorTypes[idx];
+                    if (!fnTy || fnTy->kind != TypeKind::FUNCTION)
+                        continue;
+                    size_t paramCount = fnTy->paramTypes.size();
+                    std::vector<const Expr *> mapped(paramCount, nullptr);
+                    bool ok = true;
+                    size_t posIdx = 0;
+                    bool seenNamed = false;
+                    for (size_t i = 0; i < call->args.size(); ++i)
+                    {
+                        std::string aName = (i < call->argNames.size()) ? call->argNames[i] : "";
+                        const Expr *argPtr = call->args[i].get();
+                        if (aName.empty())
+                        {
+                            if (seenNamed || posIdx >= paramCount)
+                            {
+                                ok = false;
+                                break;
+                            }
+                            mapped[posIdx++] = argPtr;
+                        }
+                        else
+                        {
+                            seenNamed = true;
+                            size_t targetIdx = paramCount;
+                            for (size_t j = 0; j < fnTy->paramNames.size(); ++j)
+                            {
+                                if (fnTy->paramNames[j] == aName)
+                                {
+                                    targetIdx = j;
+                                    break;
+                                }
+                            }
+                            if (targetIdx >= paramCount || mapped[targetIdx] != nullptr)
+                            {
+                                ok = false;
+                                break;
+                            }
+                            mapped[targetIdx] = argPtr;
+                        }
+                    }
+                    if (!ok)
+                        continue;
+                    int score = 0;
+                    for (size_t j = 0; j < paramCount; ++j)
+                    {
+                        if (!mapped[j])
+                        {
+                            if (j < fnTy->defaultArgs.size() && fnTy->defaultArgs[j] != nullptr)
+                                score += 1;
+                            else
+                            {
+                                ok = false;
+                                break;
+                            }
+                        }
+                        else
+                        {
+                            TypePtr expected = fnTy->paramTypes[j];
+                            TypePtr argTy = getExprType(mapped[j]);
+                            bool litOk = (expected->isInteger() && dynamic_cast<const IntLitExpr *>(mapped[j])) ||
+                                         (expected->isFloat() && dynamic_cast<const FloatLitExpr *>(mapped[j]));
+                            if (expected->equals(*argTy))
+                                score += 10;
+                            else if (litOk || isAssignable(expected, argTy))
+                                score += 5;
+                            else
+                            {
+                                ok = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (ok && score > bestScore)
+                    {
+                        bestScore = score;
+                        bestIdx = idx;
+                    }
+                }
+            }
+            resolvedCtorIndices_[call] = bestIdx;
+            resolveCallArguments(call, clsTy->constructorTypes[bestIdx], true);
         }
         else
         {
@@ -2446,6 +2613,18 @@ namespace iyal
                     break;
                 case TokenKind::BANG_EQ:
                     opName = "__ne";
+                    break;
+                case TokenKind::LT:
+                    opName = "__lt";
+                    break;
+                case TokenKind::LT_EQ:
+                    opName = "__le";
+                    break;
+                case TokenKind::GT:
+                    opName = "__gt";
+                    break;
+                case TokenKind::GT_EQ:
+                    opName = "__ge";
                     break;
                 default:
                     break;

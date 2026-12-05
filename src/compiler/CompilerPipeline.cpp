@@ -321,7 +321,7 @@ int CompilerPipeline::compileOrRunFile(const CompileOptions& opts, ModuleCache* 
                 return 0;
             }
 
-            tmpObj = (fs::temp_directory_path() / (fs::path(opts.inputPath).stem().string() + "_iyal_tmp.o")).string();
+            tmpObj = Toolchain::makeUniqueTempPath(fs::path(opts.inputPath).stem().string() + "_iyal_tmp", ".o").string();
             std::string err;
             if (!cgPtr->emitObjectFile(tmpObj, err)) {
                 std::cerr << "Error emitting object file: " << err << "\n";

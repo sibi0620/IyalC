@@ -9,6 +9,9 @@ namespace iyal {
 
 class Toolchain {
 public:
+    static std::filesystem::path makeUniqueTempPath(const std::string& prefix,
+                                                    const std::string& ext);
+
     static std::filesystem::path findRuntimeBridge(const std::string& inputPath,
                                                    const std::filesystem::path& exeDir);
 

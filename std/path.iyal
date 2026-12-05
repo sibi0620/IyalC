@@ -74,3 +74,22 @@ seyal pathIsAbs(p : sorgal) : boolium {
     @(p.alavu >= 2 && p[1] == ':') enil { thiruppu aam; }
     thiruppu illai;
 }
+
+// Filename stem without its final extension ("pathStem")
+seyal pathStem(p : sorgal) : sorgal {
+    edu fname : sorgal = pathFilename(p);
+    edu ext : sorgal = pathExt(p);
+    @(ext.alavu == 0 || ext.alavu >= fname.alavu) enil { thiruppu fname; }
+    thiruppu fname[0..(fname.alavu - ext.alavu)];
+}
+
+seyal pathHasExt(p : sorgal, targetExt : sorgal) : boolium {
+    edu ext : sorgal = pathExt(p);
+    @(ext.alavu != targetExt.alavu) enil { thiruppu illai; }
+    edu maari i : u_alavu = 0;
+    @(i < ext.alavu) varai {
+        @(ext[i] != targetExt[i]) enil { thiruppu illai; }
+        i += 1;
+    }
+    thiruppu aam;
+}

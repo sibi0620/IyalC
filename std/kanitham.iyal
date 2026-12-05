@@ -143,6 +143,11 @@ vagai Xorshift64 vaguppu {
             edu r : u_en64 = suya.adutha();
             thiruppu (r % (max_val aaga u_en64)) aaga en;
         }
+
+        seyal nextRange(lo : en, hi : en) : en {
+            @(hi <= lo) enil { thiruppu lo; }
+            thiruppu lo + suya.varambu(hi - lo + 1);
+        }
 }
 
 // Hardware bit manipulation helpers
@@ -251,6 +256,12 @@ seyal vec2Sub(a : Vec2, b : Vec2) : Vec2 { thiruppu Vec2 { x: a.x - b.x, y: a.y 
 seyal vec2Scale(v : Vec2, s : thasam) : Vec2 { thiruppu Vec2 { x: v.x * s, y: v.y * s }; }
 seyal vec2Dot(a : Vec2, b : Vec2) : thasam { thiruppu a.x * b.x + a.y * b.y; }
 seyal vec2Len(v : Vec2) : thasam { thiruppu sqrtThasam(vec2Dot(v, v)); }
+seyal vec2Norm(v : Vec2) : Vec2 {
+    edu l : thasam = vec2Len(v);
+    @(l <= 0.0) enil { thiruppu Vec2 { x: 0.0, y: 0.0 }; }
+    thiruppu vec2Scale(v, 1.0 / l);
+}
+seyal vec2Dist(a : Vec2, b : Vec2) : thasam { thiruppu vec2Len(vec2Sub(b, a)); }
 
 seyal vec3Add(a : Vec3, b : Vec3) : Vec3 { thiruppu Vec3 { x: a.x + b.x, y: a.y + b.y, z: a.z + b.z }; }
 seyal vec3Sub(a : Vec3, b : Vec3) : Vec3 { thiruppu Vec3 { x: a.x - b.x, y: a.y - b.y, z: a.z - b.z }; }
@@ -270,6 +281,14 @@ seyal vec3Norm(v : Vec3) : Vec3 {
     edu l : thasam = vec3Len(v);
     @(l <= 0.0) enil { thiruppu Vec3 { x: 0.0, y: 0.0, z: 0.0 }; }
     thiruppu vec3Scale(v, 1.0 / l);
+}
+seyal vec3Dist(a : Vec3, b : Vec3) : thasam { thiruppu vec3Len(vec3Sub(b, a)); }
+seyal vec3Lerp(a : Vec3, b : Vec3, t : thasam) : Vec3 {
+    thiruppu Vec3 {
+        x: lerpThasam(a.x, b.x, t),
+        y: lerpThasam(a.y, b.y, t),
+        z: lerpThasam(a.z, b.z, t)
+    };
 }
 
 seyal mat4Identity() : Mat4 {

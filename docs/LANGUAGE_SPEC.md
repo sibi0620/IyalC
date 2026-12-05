@@ -118,7 +118,7 @@ From lowest to highest precedence:
 ### Operator Overloading
 
 Inside `vaguppu` or `virivu` blocks, structs/classes can overload binary operators using:
-- `__add` (`+`), `__sub` (`-`), `__mul` (`*`), `__div` (`/`), `__eq` (`==`), `__ne` (`!=`).
+- `__add` (`+`), `__sub` (`-`), `__mul` (`*`), `__div` (`/`), `__mod` (`%`), `__eq` (`==`), `__ne` (`!=`), `__lt` (`<`), `__le` (`<=`), `__gt` (`>`), `__ge` (`>=`).
 
 ---
 
@@ -188,13 +188,13 @@ sutri { @(done) enil { niruthu; } }
 
 ### Pattern Matching (`poruthu`) with Guards
 
-`poruthu` matches integers, enums, and generic tagged unions (`Thervu<T>`, `Mudivu<T, E>`) with optional `@(guard)` conditions. Generic tagged union arms must specify the concrete type arguments:
+`poruthu` matches integers, enums, and generic tagged unions (`Thervu<T>`, `Mudivu<T, E>`) with optional `@(guard)` conditions. Variant arms support explicit types, untyped generic prefixes (`Mudivu.Ok`), or unqualified shorthand inferred from the scrutinee (`Ok(val)`, `Illai`, `Red`):
 
 ```iyal
 poruthu res {
-    nilai Mudivu<en, en>.Ok(val) @(val > 100) { achiduVari("large: %", val); }
-    nilai Mudivu<en, en>.Ok(val)              { achiduVari("ok: %", val); }
-    nilai Mudivu<en, en>.Err(code)            { achiduVari("err: %", code); }
+    nilai Ok(val) @(val > 100)     { achiduVari("large: %", val); }
+    nilai Mudivu.Ok(val)           { achiduVari("ok: %", val); }
+    nilai Err(code)                { achiduVari("err: %", code); }
 }
 ```
 

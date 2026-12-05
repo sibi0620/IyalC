@@ -345,3 +345,55 @@ seyal sorgalMaattru(s : sorgal, oldSub : sorgal, newSub : sorgal) : sorgal {
     }
     thiruppu sb.sorgalAakku();
 }
+
+// Character classification helpers
+seyal sorgalIsDigit(c : ezhuthu) : boolium {
+    thiruppu c >= '0' && c <= '9';
+}
+
+seyal sorgalIsAlpha(c : ezhuthu) : boolium {
+    thiruppu (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z') || c == '_';
+}
+
+// Join a Pattiyal<sorgal> using separator `sep` ("sorgalJoin")
+seyal sorgalJoin(parts : *Pattiyal<sorgal>, sep : sorgal) : sorgal {
+    edu cnt : en = parts.alavuKandu();
+    @(cnt <= 0) enil { thiruppu ""; }
+    edu maari sb := SorgalValar();
+    edu maari i : en = 0;
+    @(i < cnt) varai {
+        @(i > 0) enil { sb.serkkavum(sep); }
+        sb.serkkavum(parts.edukkavum(i));
+        i += 1;
+    }
+    thiruppu sb.sorgalAakku();
+}
+
+// Repeat `s` `count` times ("sorgalRepeat")
+seyal sorgalRepeat(s : sorgal, count : en) : sorgal {
+    @(count <= 0 || s.alavu == 0) enil { thiruppu ""; }
+    edu maari sb := SorgalValar();
+    edu maari i : en = 0;
+    @(i < count) varai {
+        sb.serkkavum(s);
+        i += 1;
+    }
+    thiruppu sb.sorgalAakku();
+}
+
+// Split string by '\n' and strip trailing '\r' ("sorgalLines")
+seyal sorgalLines(s : sorgal) : Pattiyal<sorgal> {
+    edu maari out := Pattiyal<sorgal>(8);
+    edu raw := sorgalSplit(s, '\n');
+    edu maari i : en = 0;
+    @(i < raw.alavuKandu()) varai {
+        edu line : sorgal = raw.edukkavum(i);
+        @(line.alavu > 0 && line[line.alavu - 1] == '\r') enil {
+            out.serkkavum(line[0..(line.alavu - 1)]);
+        } illayanil {
+            out.serkkavum(line);
+        }
+        i += 1;
+    }
+    thiruppu out;
+}

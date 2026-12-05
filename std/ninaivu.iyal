@@ -65,6 +65,33 @@ virivu BytesView {
         }
         thiruppu BytesView { ptr: &suya.ptr[s], alavu_len: e - s };
     }
+
+    seyal equals(other : BytesView) : boolium {
+        @(suya.alavu_len != other.alavu_len) enil { thiruppu illai; }
+        @(suya.alavu_len == 0) enil { thiruppu aam; }
+        thiruppu ninaivuOppeedu(suya.ptr, other.ptr, suya.alavu_len) == 0;
+    }
+
+    seyal startsWith(prefix : BytesView) : boolium {
+        @(prefix.alavu_len > suya.alavu_len) enil { thiruppu illai; }
+        @(prefix.alavu_len == 0) enil { thiruppu aam; }
+        thiruppu ninaivuOppeedu(suya.ptr, prefix.ptr, prefix.alavu_len) == 0;
+    }
+}
+
+seyal sorgalToBytes(s : sorgal) : BytesView {
+    @(s.alavu == 0) enil {
+        thiruppu BytesView { ptr: verumai, alavu_len: 0 aaga u_alavu };
+    }
+    thiruppu BytesView { ptr: c_sorgal!(s), alavu_len: s.alavu };
+}
+
+seyal bytesViewToSorgal(bv : BytesView) : sorgal {
+    @(bv.isEmpty()) enil { thiruppu ""; }
+    edu out : *ezhuthu = malloc(bv.alavu_len + 1);
+    ninaivuNagarthu(out, bv.ptr, bv.alavu_len);
+    out[bv.alavu_len] = '\0';
+    thiruppu sorgal!(out);
 }
 
 // Custom allocator contract ("NinaivuOthukki")
