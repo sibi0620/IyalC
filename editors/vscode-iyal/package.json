@@ -4,6 +4,7 @@
   "publisher": "iyal-lang",
   "description": "Syntax highlighting, snippets, formatter/LSP settings, and Iyal Dark color theme for Iyal (.iyal) and Iyal FFI (.iyaleffi)",
   "version": "0.12.2",
+  "icon": "images/icon.png",
   "main": "./extension.js",
   "activationEvents": [
     "onLanguage:iyal",
@@ -25,6 +26,7 @@
     "package.json",
     "extension.js",
     "README.md",
+    "images/**",
     "language-configuration.json",
     "snippets/**",
     "syntaxes/**",
@@ -36,12 +38,20 @@
         "id": "iyal",
         "aliases": ["Iyal", "iyal"],
         "extensions": [".iyal"],
+        "icon": {
+          "light": "./images/iyal-file.svg",
+          "dark": "./images/iyal-file.svg"
+        },
         "configuration": "./language-configuration.json"
       },
       {
         "id": "iyaleffi",
         "aliases": ["Iyal FFI", "iyaleffi"],
         "extensions": [".iyaleffi"],
+        "icon": {
+          "light": "./images/iyaleffi-file.svg",
+          "dark": "./images/iyaleffi-file.svg"
+        },
         "configuration": "./language-configuration.json"
       }
     ],
