@@ -1279,6 +1279,82 @@ seyal thodakkam() : en {
     return true;
 }
 
+static bool test_minor_v121_polish()
+{
+    std::string iyalFmt = findBuiltTool("iyal-fmt");
+    std::string iyalc = findBuiltTool("iyalc");
+    IYAL_ASSERT(!iyalFmt.empty() && !iyalc.empty());
+
+    // 1. iyal-fmt preserves ..= inclusive ranges and ?? coalescing cleanly
+    fs::path tmpDir = fs::temp_directory_path() / "iyal_v121_fmt";
+    std::error_code ec;
+    fs::remove_all(tmpDir, ec);
+    fs::create_directories(tmpDir, ec);
+    fs::path fmtFile = tmpDir / "fmt_range.iyal";
+    writeTextFile(fmtFile,
+                  "seku mudivu { Thervu }\n"
+                  "seyal thodakkam():en{\n"
+                  "edu maari s:en=0;\n"
+                  "ovvondraga i ul 1..=5{s+=i;}\n"
+                  "edu t:=Thervu<en>.Illai;\n"
+                  "edu v:=t??10;\n"
+                  "thiruppu s+v;\n"
+                  "}\n");
+    IYAL_ASSERT_EQ(runShellCmd("\"" + iyalFmt + "\" -w \"" + fmtFile.string() + "\""), 0);
+    IYAL_ASSERT_EQ(runShellCmd("\"" + iyalFmt + "\" --check \"" + fmtFile.string() + "\""), 0);
+    IYAL_ASSERT_EQ(runShellCmd("\"" + iyalc + "\" --run \"" + fmtFile.string() + "\""), 25);
+    fs::remove_all(tmpDir, ec);
+
+    // 2. Stdlib polish: sorgalLastIndexOf/Substr/Pad*, pathNormalize, Attavanai.getOrPut, CliArgs
+    int rc = compileSrcAndJitRun(R"IYAL(
+seku sorgal { sorgalLastIndexOf, sorgalSubstr, sorgalPadLeft, sorgalPadRight }
+seku path { pathNormalize }
+seku attavanai { Attavanai, hashSorgal, eqSorgal }
+seku cli { CliArgs }
+
+seyal thodakkam() : en {
+    edu maari score : en = 0;
+
+    // sorgal polish
+    edu idx := sorgalLastIndexOf("a/b/c.txt", '/');
+    edu sub := sorgalSubstr("Vanakkam", 4, 4);
+    edu pl := sorgalPadLeft("7", 3, '0');
+    edu pr := sorgalPadRight("hi", 5, '!');
+    @(idx == 3 && sub == "kkam" && pl == "007" && pr == "hi!!!") enil {
+        score += 30; // 30
+    }
+
+    // pathNormalize
+    edu p1 := pathNormalize("/usr/local/../bin//./iyalc");
+    edu p2 := pathNormalize("a/b/../c/./d");
+    edu p3 := pathNormalize("C:\\foo\\bar\\..\\baz");
+    @(p1 == "/usr/bin/iyalc" && p2 == "a/c/d" && p3 == "C:/foo/baz") enil {
+        score += 30; // 60
+    }
+
+    // Attavanai.getOrPut
+    edu tbl := Attavanai<sorgal, en>(8, hashSorgal, eqSorgal);
+    edu g1 := tbl.getOrPut("count", 42);
+    edu g2 := tbl.getOrPut("count", 99);
+    @(g1 == 42 && g2 == 42 && tbl.alavuKandu() == 1) enil {
+        score += 20; // 80
+    }
+
+    // CliArgs subcommand + getOptInt
+    edu rawArgs : [sorgal; 4] = ["prog", "serve", "--port", "8080"];
+    edu ca := CliArgs(rawArgs[0..4]);
+    @(ca.subcommand() == "serve" && ca.getOptInt("--port", 80) == 8080 &&
+      ca.getOptInt("--threads", 4) == 4) enil {
+        score += 20; // 100
+    }
+
+    thiruppu score;
+}
+)IYAL");
+    IYAL_ASSERT_EQ(rc, 100);
+    return true;
+}
+
 int main()
 {
     std::vector<std::pair<std::string, bool (*)()>> tests = {
@@ -1291,6 +1367,7 @@ int main()
         {"v11_compiler_language_and_libs", test_compiler_language_and_libs_v11},
         {"v11_wave2_ergonomics_and_json_fs_http", test_wave2_ergonomics_and_json_fs_http},
         {"v12_major_features", test_major_v12_features},
+        {"v121_minor_update_polish", test_minor_v121_polish},
     };
 
     int passed = 0;

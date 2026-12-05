@@ -73,6 +73,22 @@ std::string formatCodeSegment(const std::string& raw) {
             continue;
         }
 
+        if (c == '.' && i + 2 < raw.size() && raw[i + 1] == '.' && raw[i + 2] == '=') {
+            popTrailingSpace();
+            out += "..=";
+            pendingSpace = false;
+            i += 2;
+            continue;
+        }
+
+        if (c == '?' && i + 1 < raw.size() && raw[i + 1] == '?') {
+            ensureSpaceBeforeIfCode();
+            out += "?? ";
+            pendingSpace = false;
+            ++i;
+            continue;
+        }
+
         if (i + 1 < raw.size() && isAssignLikePair(c, raw[i + 1])) {
             ensureSpaceBeforeIfCode();
             out.push_back(c);

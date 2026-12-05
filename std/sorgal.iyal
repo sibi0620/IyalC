@@ -397,3 +397,48 @@ seyal sorgalLines(s : sorgal) : Pattiyal<sorgal> {
     }
     thiruppu out;
 }
+
+// Last index of `ch` in `s`, or -1 if absent ("sorgalLastIndexOf")
+seyal sorgalLastIndexOf(s : sorgal, ch : ezhuthu) : en {
+    edu maari i : u_alavu = s.alavu;
+    @(i > 0) varai {
+        i -= 1;
+        @(s[i] == ch) enil { thiruppu i aaga en; }
+    }
+    thiruppu -1;
+}
+
+// Substring by start offset and character length ("sorgalSubstr")
+seyal sorgalSubstr(s : sorgal, start : u_alavu, count : u_alavu) : sorgal {
+    @(start >= s.alavu || count == 0) enil { thiruppu ""; }
+    edu rem : u_alavu = s.alavu - start;
+    edu take : u_alavu = (count < rem) ? count : rem;
+    thiruppu s[start..(start + take)];
+}
+
+// Pad string on the left / right up to `width` ("sorgalPadLeft" / "sorgalPadRight")
+seyal sorgalPadLeft(s : sorgal, width : en, padCh : ezhuthu = ' ') : sorgal {
+    @(width <= (s.alavu aaga en)) enil { thiruppu s; }
+    edu need : en = width - (s.alavu aaga en);
+    edu maari sb := SorgalValar();
+    edu maari i : en = 0;
+    @(i < need) varai {
+        sb.serkkavumEzhuthu(padCh);
+        i += 1;
+    }
+    sb.serkkavum(s);
+    thiruppu sb.sorgalAakku();
+}
+
+seyal sorgalPadRight(s : sorgal, width : en, padCh : ezhuthu = ' ') : sorgal {
+    @(width <= (s.alavu aaga en)) enil { thiruppu s; }
+    edu need : en = width - (s.alavu aaga en);
+    edu maari sb := SorgalValar();
+    sb.serkkavum(s);
+    edu maari i : en = 0;
+    @(i < need) varai {
+        sb.serkkavumEzhuthu(padCh);
+        i += 1;
+    }
+    thiruppu sb.sorgalAakku();
+}

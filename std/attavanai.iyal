@@ -169,6 +169,15 @@ vagai Attavanai<K, V> vaguppu {
             thiruppu illai;
         }
 
+        // Return existing value for `key`, or insert `defaultVal` and return it ("getOrPut")
+        seyal getOrPut(key : K, defaultVal : V) : V {
+            @(suya.ulladha(key)) enil {
+                thiruppu suya.edukkavum(key, defaultVal);
+            }
+            suya.podu(key, defaultVal);
+            thiruppu defaultVal;
+        }
+
         // Remove key ("neekku")
         seyal neekku(key : K) : boolium {
             edu h : u_alavu = suya.hash_fn(key);

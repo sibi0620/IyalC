@@ -1,7 +1,8 @@
 // Iyal Standard Library: Path Utilities (std/path.iyal)
 // Pure-Iyal path manipulation built on modern `sorgal`.
 
-seku sorgal { SorgalValar, sorgalSamam }
+seku sorgal { SorgalValar, sorgalSamam, sorgalMaattru, sorgalSplit, sorgalJoin }
+seku pattiyal { Pattiyal }
 
 seyal pathIsSep(c : ezhuthu) : boolium {
     thiruppu c == '/' || c == '\\';
@@ -92,4 +93,44 @@ seyal pathHasExt(p : sorgal, targetExt : sorgal) : boolium {
         i += 1;
     }
     thiruppu aam;
+}
+
+// Collapse '.' / '..' segments and redundant separators ("pathNormalize")
+seyal pathNormalize(p : sorgal) : sorgal {
+    @(p.alavu == 0) enil { thiruppu "."; }
+    edu clean : sorgal = sorgalMaattru(p, "\\", "/");
+    edu hasDrive : boolium = clean.alavu >= 2 && clean[1] == ':';
+    edu drivePrefix : sorgal = hasDrive ? clean[0..2] : "";
+    edu body : sorgal = hasDrive ? clean[2..] : clean;
+    edu isRoot : boolium = body.alavu > 0 && body[0] == '/';
+
+    edu rawSegs := sorgalSplit(body, '/');
+    edu maari stack := Pattiyal<sorgal>(8);
+    edu maari i : en = 0;
+    @(i < rawSegs.alavuKandu()) varai {
+        edu seg : sorgal = rawSegs.edukkavum(i);
+        @(seg.alavu == 0 || sorgalSamam(seg, ".")) enil {
+            // Skip empty or current-dir markers
+        } ^(sorgalSamam(seg, "..")) allathu enil {
+            edu n : en = stack.alavuKandu();
+            @(n > 0 && !sorgalSamam(stack.edukkavum(n - 1), "..")) enil {
+                stack.neekkuKadaisi();
+            } ^(!isRoot && !hasDrive) allathu enil {
+                stack.serkkavum("..");
+            }
+        } illayanil {
+            stack.serkkavum(seg);
+        }
+        i += 1;
+    }
+
+    edu joined : sorgal = sorgalJoin(&stack, "/");
+    @(hasDrive) enil {
+        @(isRoot) enil { thiruppu drivePrefix + "/" + joined; }
+        @(joined.alavu == 0) enil { thiruppu drivePrefix + "."; }
+        thiruppu drivePrefix + joined;
+    }
+    @(isRoot) enil { thiruppu "/" + joined; }
+    @(joined.alavu == 0) enil { thiruppu "."; }
+    thiruppu joined;
 }

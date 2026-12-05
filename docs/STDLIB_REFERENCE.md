@@ -59,8 +59,8 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
 ### `std/cli.iyal`
 - `CliArgs(args : [sorgal])` — parses `thodakkam(args : [sorgal])`:
   - `hasFlag(flag : sorgal) : boolium`
-  - `getOpt(key : sorgal, fallback : sorgal = "") : sorgal` (supports `--key=val` and `--key val`)
-  - `posCount() : en` / `posAt(idx : en) : sorgal`
+  - `getOpt(key : sorgal, fallback : sorgal = "") : sorgal` / `getOptInt(key : sorgal, fallback : en = 0) : en`
+  - `posCount() : en` / `posAt(idx : en) : sorgal` / `subcommand() : sorgal`
 
 ---
 
@@ -71,7 +71,9 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
 - `sorgalSamam(a : sorgal, b : sorgal) : boolium`
 - `sorgalSamamIgnoreCase(a : sorgal, b : sorgal) : boolium`
 - `sorgalKandu(s : sorgal, ch : ezhuthu) : en` — first index of char or `-1`
+- `sorgalLastIndexOf(s : sorgal, ch : ezhuthu) : en` — last index of char or `-1`
 - `sorgalKanduSub(haystack : sorgal, needle : sorgal, start : u_alavu = 0) : en` — substring search from offset or `-1`
+- `sorgalSubstr(s : sorgal, start : u_alavu, count : u_alavu) : sorgal` — clamped substring slice
 - `sorgalUlladha(haystack : sorgal, needle : sorgal) : boolium`
 - `sorgalThodakkamUlladha(s : sorgal, prefix : sorgal) : boolium`
 - `sorgalEndsWith(s : sorgal, suffix : sorgal) : boolium`
@@ -86,6 +88,7 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
 - `sorgalJoin(parts : *Pattiyal<sorgal>, sep : sorgal) : sorgal` — join slices with delimiter
 - `sorgalRepeat(s : sorgal, count : en) : sorgal` — repeat string `count` times
 - `sorgalMaattru(s : sorgal, oldSub : sorgal, newSub : sorgal) : sorgal` — replace all occurrences
+- `sorgalPadLeft(s : sorgal, width : en, padCh : ezhuthu = ' ') : sorgal` / `sorgalPadRight(...)` — fixed-width padding
 - `sorgalIsDigit(c : ezhuthu) : boolium` / `sorgalIsAlpha(c : ezhuthu) : boolium` — ASCII char predicates
 - **RAII String Builder (`SorgalValar`):**
   - `SorgalValar()`
@@ -124,7 +127,7 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
 ### `std/attavanai.iyal`
 - **`Attavanai<K, V>(capacity, hfn, efn)`:** Open-addressing linear-probe hash map with tombstones, **automatic 2x rehash at >= 70% load**, RAII `azhi()`:
   - Built-in key helpers: `hashEn(en)`, `eqEn(en, en)`, `hashSorgal(sorgal)`, `eqSorgal(sorgal, sorgal)`
-  - Methods: `podu(key, val)`, `edukkavum(key, fallback) : V`, `ulladha(key) : boolium`, `neekku(key) : boolium`, `rehash(newCap)`, `clear()`, `alavuKandu() : en`, `azhikkavum()`.
+  - Methods: `podu(key, val)`, `edukkavum(key, fallback) : V`, `getOrPut(key, defaultVal) : V`, `ulladha(key) : boolium`, `neekku(key) : boolium`, `rehash(newCap)`, `clear()`, `alavuKandu() : en`, `azhikkavum()`.
 
 ---
 
@@ -144,7 +147,7 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
 
 ## 5. Paths, Filesystem, OS & Syscalls
 
-- **`std/path.iyal`:** `pathIsSep`, `pathJoin`, `pathFilename`, `pathParent`, `pathExt`, `pathStem`, `pathHasExt`, `pathIsAbs`.
+- **`std/path.iyal`:** `pathIsSep`, `pathJoin`, `pathFilename`, `pathParent`, `pathExt`, `pathStem`, `pathHasExt`, `pathIsAbs`, `pathNormalize`.
 - **`std/fs.iyal`:** `fsUlladha`, `fsAdaippuUlladha`, `fsAdaippuUruvaakku`, `fsAzhi`, `fsPadiSorgal(path) : Mudivu<sorgal, en>`, `fsPadiVarigal(path) : Mudivu<Pattiyal<sorgal>, en>`, `fsEzhuthuSorgal`, `fsSerSorgal`, `fsCopyFile(src, dst)`, `fsFileSize(path)`, `fsListDir`, `fsAzhikkavumSorgal`.
 - **`std/os.iyal`:** `soozhalMadhippu`, `soozhalUlladha`, `soozhalAmaippu`, `nadappuIdam`, `kattalaiIyakku`, `kattalaiVeliyidu` (`KattalaiResult { output, exit_code }`), `neramSec`, `iyakkuClock`, `veliyeru`.
 - **`std/syscalls.iyal`:** `FD_STDIN`/`FD_STDOUT`/`FD_STDERR`, `O_*_IYAL`, `amaippuThira`, `amaippuPadi`, `amaippuEzhuthu`, `amaippuEzhuthuSorgal`, `stdoutEzhuthu`, `stderrEzhuthu`, `amaippuMoodu`, `amaippuNagar`, `seyalId`, `ninaivuMap`, `ninaivuUnmap`.

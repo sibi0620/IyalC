@@ -2,7 +2,7 @@
   "name": "iyal-language",
   "displayName": "Iyal Language Support & Theme",
   "description": "Syntax highlighting, snippets, formatter/LSP settings, and Iyal Dark color theme for Iyal (.iyal) and Iyal FFI (.iyaleffi)",
-  "version": "0.12.0",
+  "version": "0.12.1",
   "engines": {
     "vscode": "^1.75.0"
   },

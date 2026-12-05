@@ -1,4 +1,4 @@
-# IyalC — The Iyal Programming Language Compiler (v0.12.0)
+# IyalC — The Iyal Programming Language Compiler (v0.12.1)
 
 Iyal (**இயல்**) is a statically typed, compiled systems and application language with a **Tanglish** (Tamil-transliterated + English) vocabulary, built in C++17 and targeting **LLVM 17+** (`llvm::IRBuilder` + ORC JIT).
 

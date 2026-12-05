@@ -90,7 +90,7 @@ iyalc hello.iyal -O2 -o hello
 |---|---|
 | `-o <file>` | Output binary, object, archive, shared library, or IR path |
 | `-O0`, `-O1`, `-O2`, `-O3` | Optimization level (default `-O0`) |
-| `-v`, `--version` | Show compiler version (`iyalc 0.12.0`) |
+| `-v`, `--version` | Show compiler version (`iyalc 0.12.1`) |
 | `-g` | Emit DWARF debug information |
 | `--run` | Execute directly in memory via LLVM ORC JIT (no disk linker needed) |
 | `--test` | Compile and run `sothanai` blocks inside `<input.iyal>` |

@@ -374,6 +374,18 @@ const std::unordered_map<std::string, std::string>& keywordDocs() {
         {"thiruppu", "Return statement"},
         {"mudivil", "Scope-exit deferred statement"},
         {"azhi", "Automatic RAII destructor method inside a `vaguppu`"},
+        {"virivu", "Extension method / operator block for an existing struct or class"},
+        {"achidu", "Built-in inline formatter (`achidu(\"x=%\", x)`)"},
+        {"achiduVari", "Built-in line formatter with trailing newline (`achiduVari($\"x={x}\")`)"},
+        {"kattamaippu", "Product / struct type declaration"},
+        {"poruthu", "Pattern / value match with multi-pattern, range, and `@(guard)` arms"},
+        {"ovvondraga", "Collection / range iteration (`ovvondraga x ul 0..10 { ... }`)"},
+        {"veliyil", "External C/ABI declaration or grouped block"},
+        {"sothanai", "Built-in unit test block executed via `iyalc test`"},
+        {"urudhi!", "Built-in unit test assertion macro"},
+        {"v4f32", "4-lane 32-bit float SIMD vector (`v4f32!(1.0, 2.0, 3.0, 4.0)`)"},
+        {"v4f64", "4-lane 64-bit float SIMD vector"},
+        {"v4i32", "4-lane 32-bit signed integer SIMD vector"},
         {"sorgal", "Modern length-tracked UTF-8 string `{ data, alavu }`"}
     };
     return docs;
