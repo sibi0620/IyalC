@@ -1985,8 +1985,7 @@ namespace iyal
                 varTy = initTy;
         }
 
-        bool litOk = (dynamic_cast<const IntLitExpr *>(decl->initializer.get()) && varTy->isInteger()) ||
-                     (dynamic_cast<const FloatLitExpr *>(decl->initializer.get()) && varTy->isFloat());
+        bool litOk = decl->typeAnnotation && tryNarrowLiteralExpr(varTy, decl->initializer.get());
         if (varTy->kind == TypeKind::ARRAY)
         {
             if (auto *al = dynamic_cast<const ArrayLitExpr *>(decl->initializer.get()))
@@ -2025,11 +2024,6 @@ namespace iyal
             error(decl->loc,
                   "Cannot initialize '" + decl->name + "' of type '" + varTy->toString() +
                       "' with value of type '" + initTy->toString() + "'");
-        }
-
-        if (litOk && decl->typeAnnotation)
-        {
-            exprTypes_[decl->initializer.get()] = varTy;
         }
 
         varTypes_[decl] = varTy;
@@ -2161,6 +2155,22 @@ namespace iyal
         {
             exprTypes_[stmt->value.get()] = targetTy;
         }
+    }
+
+    bool SemanticAnalyzer::tryNarrowLiteralExpr(const TypePtr &targetTy, const Expr *expr)
+    {
+        if (!targetTy || !expr)
+            return false;
+        auto *un = dynamic_cast<const UnaryExpr *>(expr);
+        const Expr *inner = (un && un->op == TokenKind::MINUS) ? un->operand.get() : expr;
+        bool match = (targetTy->isInteger() && dynamic_cast<const IntLitExpr *>(inner)) ||
+                     (targetTy->isFloat() && dynamic_cast<const FloatLitExpr *>(inner));
+        if (!match)
+            return false;
+        exprTypes_[expr] = targetTy;
+        if (inner != expr)
+            exprTypes_[inner] = targetTy;
+        return true;
     }
 
     bool SemanticAnalyzer::isLValueMutable(const Expr *expr, std::string &reasonOut) const
@@ -3421,11 +3431,15 @@ namespace iyal
                     {
                         error(fi.loc, "Unknown field '" + fi.name + "' in '" + sl->typeName + "'");
                     }
-                    else if (!isAssignable(stTy->fields[it->second].type, vTy))
+                    else
                     {
-                        error(fi.loc, "Field '" + fi.name + "' expected '" +
-                                          stTy->fields[it->second].type->toString() + "', got '" +
-                                          vTy->toString() + "'");
+                        const TypePtr &fieldTy = stTy->fields[it->second].type;
+                        if (!tryNarrowLiteralExpr(fieldTy, fi.value.get()) && !isAssignable(fieldTy, vTy))
+                        {
+                            error(fi.loc, "Field '" + fi.name + "' expected '" +
+                                              fieldTy->toString() + "', got '" +
+                                              vTy->toString() + "'");
+                        }
                     }
                 }
                 result = stTy;

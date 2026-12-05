@@ -1,5 +1,6 @@
 #include "compiler/CompileOptions.hpp"
 #include "compiler/CompilerPipeline.hpp"
+#include "compiler/EffiBindgen.hpp"
 #include "compiler/ProjectManifest.hpp"
 
 #include <cstdlib>
@@ -20,10 +21,16 @@ void printUsage() {
               << "  test [file|dir]   Discover and run 'sothanai' unit tests\n"
               << "  clean             Remove .iyal-cache and build artifacts in current project\n"
               << "  fmt [args...]     Run iyal-fmt code formatter\n"
+              << "  bindgen <hdr.h>   Generate .iyaleffi bindings (and optional C shim) from a C header\n"
               << "Options:\n"
               << "  -o <file>         Output file path\n"
+              << "  -I <dir>          Add C include search directory (for bindgen / --c shims)\n"
+              << "  -D <macro>        Define C preprocessor macro (for bindgen)\n"
+              << "  --c <file.c>      Compile and link a C source or header-only shim\n"
               << "  -l <lib>          Link external C/system library (also '-lfoo')\n"
               << "  -L <dir>          Add library search directory (also '-Ldir')\n"
+              << "  --icon <file.ico> Custom Windows .ico logo for output exe (default: Iyal logo)\n"
+              << "  --no-icon         Disable automatic Windows executable icon embedding\n"
               << "  --target <triple> Cross-compilation target triple (e.g. x86_64-linux-gnu)\n"
               << "  --emit-llvm       Emit LLVM IR (.ll)\n"
               << "  --emit-mir        Emit lowered Iyal MIR CFG (.mir)\n"
@@ -63,6 +70,80 @@ int runFormatterForward(int argc, char** argv, const fs::path& exeDir) {
     return (std::system(cmd.c_str()) == 0) ? 0 : 1;
 }
 
+int runBindgenCommand(int argc, char** argv) {
+    iyal::EffiBindgenOptions bOpts;
+    for (int i = 2; i < argc; ++i) {
+        std::string arg = argv[i];
+        if (arg == "-h" || arg == "--help") {
+            std::cout << "Usage: iyalc bindgen <header.h> [options]\n"
+                      << "Options:\n"
+                      << "  -o <file.iyaleffi>   Output .iyaleffi path (default: <header_stem>.iyaleffi)\n"
+                      << "  -I <dir>             Add C include directory (also -Idir)\n"
+                      << "  -D <macro[=val]>     Add C preprocessor define (also -Dmacro)\n"
+                      << "  --impl <MACRO>       Header-only implementation macro (e.g. STB_IMAGE_IMPLEMENTATION)\n"
+                      << "  --emit-shim <file.c> Emit C wrapper shim for static inline / --impl header-only libs\n"
+                      << "  --lib <name>         Library name hint (e.g. sqlite3, raylib)\n"
+                      << "  --target <triple>    Target triple passed to Clang\n"
+                      << "  --all                Include declarations from transitively included headers\n"
+                      << "  --camel              Generate camelCase aliases for snake_case C functions\n";
+            return 0;
+        } else if (arg == "-o" && i + 1 < argc) {
+            bOpts.outputPath = argv[++i];
+        } else if (arg == "-I" && i + 1 < argc) {
+            bOpts.includeDirs.push_back(argv[++i]);
+        } else if (arg.rfind("-I", 0) == 0 && arg.size() > 2) {
+            bOpts.includeDirs.push_back(arg.substr(2));
+        } else if (arg == "-D" && i + 1 < argc) {
+            bOpts.defines.push_back(argv[++i]);
+        } else if (arg.rfind("-D", 0) == 0 && arg.size() > 2) {
+            bOpts.defines.push_back(arg.substr(2));
+        } else if (arg == "--impl" && i + 1 < argc) {
+            bOpts.implMacro = argv[++i];
+        } else if (arg == "--emit-shim" && i + 1 < argc) {
+            bOpts.emitShimPath = argv[++i];
+        } else if (arg == "--lib" && i + 1 < argc) {
+            bOpts.libName = argv[++i];
+        } else if (arg == "--target" && i + 1 < argc) {
+            bOpts.targetTriple = argv[++i];
+        } else if (arg.rfind("--target=", 0) == 0) {
+            bOpts.targetTriple = arg.substr(9);
+        } else if (arg == "--all") {
+            bOpts.includeAllHeaders = true;
+        } else if (arg == "--camel") {
+            bOpts.camelAliases = true;
+        } else if (arg[0] != '-' && bOpts.headerPath.empty()) {
+            bOpts.headerPath = arg;
+        } else {
+            std::cerr << "Unknown bindgen option: " << arg << "\n";
+            return 1;
+        }
+    }
+
+    iyal::EffiBindgenSummary summary;
+    std::string err;
+    if (!iyal::EffiBindgen::generate(bOpts, summary, err)) {
+        std::cerr << "Error: " << err << "\n";
+        return 1;
+    }
+
+    std::cout << "Generated " << summary.outputPath
+              << " (structs=" << summary.structCount
+              << ", typedefs=" << summary.typedefCount
+              << ", constants=" << (summary.enumConstCount + summary.defineConstCount)
+              << ", externs=" << summary.externFnCount;
+    if (summary.inlineFnCount > 0) {
+        std::cout << ", shim_wrapped=" << summary.inlineFnCount;
+    }
+    std::cout << ")\n";
+    if (!summary.shimPath.empty()) {
+        std::cout << "Generated C shim: " << summary.shimPath << "\n";
+    } else if (summary.skippedInlineCount > 0) {
+        std::cout << "Note: " << summary.skippedInlineCount
+                  << " static/inline header-only function(s) skipped; re-run with --emit-shim <shim.c> to wrap them.\n";
+    }
+    return 0;
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -94,6 +175,8 @@ int main(int argc, char** argv) {
         return iyal::cmdCleanProject();
     } else if (firstArg == "fmt") {
         return runFormatterForward(argc, argv, exeDir);
+    } else if (firstArg == "bindgen") {
+        return runBindgenCommand(argc, argv);
     }
 
     iyal::CompileOptions opts;
@@ -176,6 +259,16 @@ int main(int argc, char** argv) {
             opts.libDirs.push_back(argv[++i]);
         } else if (arg.rfind("-L", 0) == 0 && arg.size() > 2) {
             opts.libDirs.push_back(arg.substr(2));
+        } else if (arg == "-I" && i + 1 < argc) {
+            opts.includeDirs.push_back(argv[++i]);
+        } else if (arg.rfind("-I", 0) == 0 && arg.size() > 2) {
+            opts.includeDirs.push_back(arg.substr(2));
+        } else if (arg == "--c" && i + 1 < argc) {
+            opts.cSources.push_back(argv[++i]);
+        } else if (arg == "--icon" && i + 1 < argc) {
+            opts.iconPath = argv[++i];
+        } else if (arg == "--no-icon") {
+            opts.noIcon = true;
         } else if (arg == "-o" && i + 1 < argc) {
             opts.outputPath = argv[++i];
         } else if (arg[0] != '-') {

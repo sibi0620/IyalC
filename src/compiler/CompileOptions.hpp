@@ -21,6 +21,7 @@ struct CompileOptions {
     std::string inputPath;
     std::string outputPath;
     std::string emitHeaderPath;
+    std::string iconPath;
     std::string cacheDir = ".iyal-cache";
     std::string targetTriple;
     bool emitLLVM = false;
@@ -36,9 +37,12 @@ struct CompileOptions {
     bool showTimings = false;
     bool sanitizeAddress = false;
     bool sanitizeUndefined = false;
+    bool noIcon = false;
     std::vector<std::string> runArgs;
     std::vector<std::string> extraSearchDirs;
     std::unordered_map<std::string, std::string> packageRoots;
+    std::vector<std::string> includeDirs;
+    std::vector<std::string> cSources;
     std::vector<std::string> libDirs;
     std::vector<std::string> libs;
     OptLevel optLevel = OptLevel::O0;

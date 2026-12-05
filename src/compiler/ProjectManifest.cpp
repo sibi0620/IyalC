@@ -217,13 +217,13 @@ namespace iyal
         auto lockEntries = loadLockFile(lockPath);
         bool lockModified = false;
 
-        auto appendLibDirs = [&](const std::string &val)
+        auto appendRelPaths = [&](const std::string &val, std::vector<std::string> &dst)
         {
             for (auto &ld : parseTomlStringArray(val))
             {
                 std::error_code ec;
                 fs::path r = fs::weakly_canonical(rootDir / ld, ec);
-                out.libDirs.push_back((ec ? (rootDir / ld) : r).string());
+                dst.push_back((ec ? (rootDir / ld) : r).string());
             }
         };
 
@@ -261,6 +261,12 @@ namespace iyal
                     out.output = uval;
                 else if (key == "target" && !uval.empty())
                     out.target = uval;
+                else if (key == "icon" && !uval.empty())
+                {
+                    std::error_code ec;
+                    fs::path r = fs::weakly_canonical(rootDir / uval, ec);
+                    out.icon = (ec ? (rootDir / uval) : r).string();
+                }
                 else if (key == "libs")
                 {
                     for (auto &l : parseTomlStringArray(val))
@@ -268,7 +274,15 @@ namespace iyal
                 }
                 else if (key == "lib_dirs")
                 {
-                    appendLibDirs(val);
+                    appendRelPaths(val, out.libDirs);
+                }
+                else if (key == "include_dirs")
+                {
+                    appendRelPaths(val, out.includeDirs);
+                }
+                else if (key == "c_sources")
+                {
+                    appendRelPaths(val, out.cSources);
                 }
             }
             else if (section == "link")
@@ -280,7 +294,15 @@ namespace iyal
                 }
                 else if (key == "lib_dirs")
                 {
-                    appendLibDirs(val);
+                    appendRelPaths(val, out.libDirs);
+                }
+                else if (key == "include_dirs")
+                {
+                    appendRelPaths(val, out.includeDirs);
+                }
+                else if (key == "c_sources")
+                {
+                    appendRelPaths(val, out.cSources);
                 }
             }
             else if (section == "dependencies")
@@ -389,11 +411,17 @@ namespace iyal
         {
             opts.packageRoots.emplace(kv.first, kv.second);
         }
+        opts.includeDirs.insert(opts.includeDirs.end(), manifest.includeDirs.begin(), manifest.includeDirs.end());
+        opts.cSources.insert(opts.cSources.end(), manifest.cSources.begin(), manifest.cSources.end());
         opts.libDirs.insert(opts.libDirs.end(), manifest.libDirs.begin(), manifest.libDirs.end());
         opts.libs.insert(opts.libs.end(), manifest.libs.begin(), manifest.libs.end());
         if (opts.targetTriple.empty() && !manifest.target.empty())
         {
             opts.targetTriple = manifest.target;
+        }
+        if (opts.iconPath.empty() && !manifest.icon.empty())
+        {
+            opts.iconPath = manifest.icon;
         }
     }
 

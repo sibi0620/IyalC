@@ -15,8 +15,11 @@ struct IyalManifest {
     std::string opt = "O0";
     std::string output;
     std::string target;
+    std::string icon;
     std::vector<std::string> searchDirs;
     std::unordered_map<std::string, std::string> packageRoots;
+    std::vector<std::string> includeDirs;
+    std::vector<std::string> cSources;
     std::vector<std::string> libDirs;
     std::vector<std::string> libs;
 };

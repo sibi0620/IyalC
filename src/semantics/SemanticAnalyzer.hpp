@@ -163,6 +163,7 @@ private:
     void checkMatch(const MatchStmt* stmt);
 
     TypePtr checkExpr(const Expr* expr);
+    bool tryNarrowLiteralExpr(const TypePtr& targetTy, const Expr* expr);
     bool isLValueMutable(const Expr* expr, std::string& reasonOut) const;
     bool isAssignable(const TypePtr& target, const TypePtr& value) const;
     void checkBuiltinPrintCall(const CallExpr* call, const std::string& fnName);

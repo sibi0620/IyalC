@@ -1459,6 +1459,92 @@ static bool test_lsp_hover_and_import_completion()
     return true;
 }
 
+static bool test_bindgen_header_only_and_icon()
+{
+    std::error_code ec;
+    fs::path tmpDir = fs::temp_directory_path() / "iyal_v123_bindgen";
+    fs::remove_all(tmpDir, ec);
+    fs::create_directories(tmpDir, ec);
+    std::string iyalcBin = findBuiltTool("iyalc");
+    IYAL_ASSERT(!iyalcBin.empty());
+
+    fs::path hdrPath = tmpDir / "mini_hdr.h";
+    writeTextFile(hdrPath,
+        "#ifndef MINI_HDR_H\n"
+        "#define MINI_HDR_H\n"
+        "#define MAGIC_FACTOR 10\n"
+        "typedef struct Pair {\n"
+        "    int x;\n"
+        "    int y;\n"
+        "} Pair;\n"
+        "typedef enum ErrCode {\n"
+        "    ERR_NONE = 0,\n"
+        "    ERR_FAIL = -1\n"
+        "} ErrCode;\n"
+        "int hdr_impl_mul(int a, int b);\n"
+        "static inline int pair_sum(const Pair* p, int en) {\n"
+        "    return (p->x + p->y) * MAGIC_FACTOR + en;\n"
+        "}\n"
+        "#ifdef MINI_HDR_IMPLEMENTATION\n"
+        "int hdr_impl_mul(int a, int b) {\n"
+        "    return a * b;\n"
+        "}\n"
+        "#endif\n"
+        "#endif\n");
+
+    fs::path effiPath = tmpDir / "mini_hdr.iyaleffi";
+    fs::path shimPath = tmpDir / "mini_hdr_shim.c";
+
+    int genRc = 0;
+    std::string genOut = runCaptureStdout(
+        "\"" + iyalcBin + "\" bindgen \"" + hdrPath.string() + "\" --impl MINI_HDR_IMPLEMENTATION -o \"" +
+            effiPath.string() + "\" --emit-shim \"" + shimPath.string() + "\" --camel",
+        &genRc);
+    IYAL_ASSERT_EQ(genRc, 0);
+    IYAL_ASSERT(fs::exists(effiPath, ec));
+    IYAL_ASSERT(fs::exists(shimPath, ec));
+    IYAL_ASSERT(genOut.find("shim_wrapped=1") != std::string::npos);
+
+    fs::path mainPath = tmpDir / "main.iyal";
+    writeTextFile(mainPath,
+        "seku mini_hdr { Pair, MAGIC_FACTOR, ERR_FAIL, hdrImplMul, pairSum }\n"
+        "seku io { achiduVari }\n\n"
+        "seyal thodakkam() : en {\n"
+        "    edu p := Pair { x: 3, y: 4 };\n"
+        "    edu s : en32 = pairSum(&p, 5);\n"
+        "    edu m : en32 = hdrImplMul(6, 7);\n"
+        "    achiduVari(\"s=% m=% f=% e=%\", s, m, MAGIC_FACTOR, ERR_FAIL);\n"
+        "    thiruppu 0;\n"
+        "}\n");
+
+    fs::path exePath = tmpDir /
+#ifdef _WIN32
+        "bindgen_app.exe";
+#else
+        "bindgen_app";
+#endif
+
+    std::string compileCmd = "\"" + iyalcBin + "\" \"" + mainPath.string() + "\" --c \"" +
+                             shimPath.string() + "\" -o \"" + exePath.string() + "\"";
+#ifdef _WIN32
+    fs::path icoPath = fs::current_path() / "assets" / "iyal.ico";
+    if (fs::exists(icoPath, ec)) {
+        compileCmd += " --icon \"" + icoPath.string() + "\"";
+    }
+#endif
+    int compRc = 0;
+    runCaptureStdout(compileCmd, &compRc);
+    IYAL_ASSERT_EQ(compRc, 0);
+    IYAL_ASSERT(fs::exists(exePath, ec));
+
+    int runRc = 0;
+    std::string runOut = runCaptureStdout("\"" + exePath.string() + "\"", &runRc);
+    fs::remove_all(tmpDir, ec);
+    IYAL_ASSERT_EQ(runRc, 0);
+    IYAL_ASSERT(runOut.find("s=75 m=42 f=10 e=-1") != std::string::npos);
+    return true;
+}
+
 int main()
 {
     std::vector<std::pair<std::string, bool (*)()>> tests = {
@@ -1473,6 +1559,7 @@ int main()
         {"v12_major_features", test_major_v12_features},
         {"v121_minor_update_polish", test_minor_v121_polish},
         {"v122_lsp_hover_and_import_completion", test_lsp_hover_and_import_completion},
+        {"v123_bindgen_header_only_and_icon", test_bindgen_header_only_and_icon},
     };
 
     int passed = 0;

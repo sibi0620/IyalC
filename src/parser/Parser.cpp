@@ -152,13 +152,19 @@ std::unique_ptr<Program> Parser::parseEffiProgram() {
     while (!isAtEnd()) {
         try {
             SourceLocation loc = peek().loc;
+            size_t savedPos = pos_;
             bool isPublic = true;
             if (match(TokenKind::KW_POTHU)) {
                 isPublic = true;
             } else if (match(TokenKind::KW_THANI)) {
                 isPublic = false;
             }
-            if (check(TokenKind::KW_VELIYIL)) {
+            if (check(TokenKind::AT) || check(TokenKind::KW_VAGAI) ||
+                check(TokenKind::KW_MARADHA) || check(TokenKind::KW_SER) ||
+                check(TokenKind::KW_SEKU)) {
+                pos_ = savedPos;
+                parseTopLevelInto(prog->declarations);
+            } else if (check(TokenKind::KW_VELIYIL)) {
                 parseExternDeclInto(prog->declarations, isPublic);
             } else {
                 prog->declarations.push_back(parseExternSignature("C", loc, isPublic, /*requireSeyal=*/false));
