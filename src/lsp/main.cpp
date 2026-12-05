@@ -1,5 +1,6 @@
 #include "semantics/Frontend.hpp"
 
+#include <algorithm>
 #include <cctype>
 #include <cstdlib>
 #include <filesystem>
@@ -8,6 +9,7 @@
 #include <sstream>
 #include <string>
 #include <unordered_map>
+#include <unordered_set>
 #include <vector>
 
 #ifdef _WIN32
@@ -172,8 +174,33 @@ bool readLspMessage(std::string& outBody) {
     return static_cast<size_t>(std::cin.gcount()) == contentLength;
 }
 
+int hexNibble(char c) {
+    if (c >= '0' && c <= '9') return c - '0';
+    if (c >= 'a' && c <= 'f') return c - 'a' + 10;
+    if (c >= 'A' && c <= 'F') return c - 'A' + 10;
+    return -1;
+}
+
+std::string urlDecode(const std::string& in) {
+    std::string out;
+    out.reserve(in.size());
+    for (size_t i = 0; i < in.size(); ++i) {
+        if (in[i] == '%' && i + 2 < in.size()) {
+            int h = hexNibble(in[i + 1]);
+            int l = hexNibble(in[i + 2]);
+            if (h >= 0 && l >= 0) {
+                out.push_back(static_cast<char>((h << 4) | l));
+                i += 2;
+                continue;
+            }
+        }
+        out.push_back(in[i]);
+    }
+    return out;
+}
+
 std::string uriToPath(const std::string& uri) {
-    std::string p = uri;
+    std::string p = urlDecode(uri);
     if (p.rfind("file:///", 0) == 0) {
 #ifdef _WIN32
         p = p.substr(8);
@@ -225,12 +252,89 @@ struct DocState {
     std::shared_ptr<iyal::SemanticAnalyzer> sema;
 };
 
+struct ModuleEntry {
+    std::string name;
+    std::string filePath;
+    bool isEffi = false;
+};
+
+struct ModuleExportItem {
+    std::string name;
+    int completionKind; // 3=Func, 7=Class, 22=Struct, 13=Enum, 8=Interface, 21=Const
+    std::string detail;
+};
+
+std::string typeNodeToDisplay(const iyal::TypeNode* tn) {
+    if (!tn) return "inmai";
+    if (auto* p = dynamic_cast<const iyal::PrimitiveTypeNode*>(tn)) {
+        return iyal::tokenKindToString(p->kind);
+    }
+    if (auto* n = dynamic_cast<const iyal::NamedTypeNode*>(tn)) {
+        std::string s = n->qualifier.empty() ? n->name : (n->qualifier + "." + n->name);
+        if (!n->typeArgs.empty()) {
+            s += "<";
+            for (size_t i = 0; i < n->typeArgs.size(); ++i) {
+                if (i > 0) s += ", ";
+                s += typeNodeToDisplay(n->typeArgs[i].get());
+            }
+            s += ">";
+        }
+        return s;
+    }
+    if (auto* ptr = dynamic_cast<const iyal::PointerTypeNode*>(tn)) {
+        return "*" + typeNodeToDisplay(ptr->pointee.get());
+    }
+    if (auto* arr = dynamic_cast<const iyal::ArrayTypeNode*>(tn)) {
+        return "[" + typeNodeToDisplay(arr->elementType.get()) + "; " + std::to_string(arr->size) + "]";
+    }
+    if (auto* slc = dynamic_cast<const iyal::SliceTypeNode*>(tn)) {
+        return "[" + typeNodeToDisplay(slc->elementType.get()) + "]";
+    }
+    if (auto* fn = dynamic_cast<const iyal::FuncTypeNode*>(tn)) {
+        std::string s = "seyal(";
+        for (size_t i = 0; i < fn->paramTypes.size(); ++i) {
+            if (i > 0) s += ", ";
+            s += typeNodeToDisplay(fn->paramTypes[i].get());
+        }
+        s += ") : " + typeNodeToDisplay(fn->returnType.get());
+        return s;
+    }
+    return "?";
+}
+
+std::string formatFuncSignature(const std::string& name, const iyal::FuncDecl* fn) {
+    std::ostringstream oss;
+    oss << "seyal " << name << "(";
+    for (size_t i = 0; i < fn->params.size(); ++i) {
+        if (i > 0) oss << ", ";
+        oss << fn->params[i].name << " : " << typeNodeToDisplay(fn->params[i].type.get());
+    }
+    oss << ") : " << typeNodeToDisplay(fn->returnType.get());
+    return oss.str();
+}
+
+std::string formatExternSignature(const std::string& name, const iyal::ExternDecl* ext) {
+    std::ostringstream oss;
+    oss << "veliyil seyal " << name << "(";
+    for (size_t i = 0; i < ext->params.size(); ++i) {
+        if (i > 0) oss << ", ";
+        oss << ext->params[i].name << " : " << typeNodeToDisplay(ext->params[i].type.get());
+    }
+    if (ext->isVariadic) {
+        if (!ext->params.empty()) oss << ", ";
+        oss << "...";
+    }
+    oss << ") : " << typeNodeToDisplay(ext->returnType.get());
+    return oss.str();
+}
+
 void discoverWorkspaceManifest(const std::string& filePath,
                                std::vector<std::string>& searchDirs,
                                std::unordered_map<std::string, std::string>& pkgRoots) {
     if (filePath.empty() || filePath == "<input>") return;
     std::error_code ec;
     fs::path dir = fs::weakly_canonical(fs::path(filePath), ec).parent_path();
+    if (!dir.empty()) searchDirs.push_back(dir.string());
     for (int depth = 0; depth < 8 && !dir.empty(); ++depth) {
         fs::path toml = dir / "iyal.toml";
         if (fs::exists(toml, ec)) {
@@ -319,23 +423,230 @@ struct DiagItem {
     int severity = 1;
 };
 
+std::vector<std::string> collectSearchDirs(const std::string& filePath,
+                                             const fs::path& exeDir,
+                                             std::unordered_map<std::string, std::string>& pkgRoots) {
+    std::vector<std::string> extraDirs;
+    discoverWorkspaceManifest(filePath, extraDirs, pkgRoots);
+    auto dirs = iyal::buildDefaultSearchDirs(exeDir, extraDirs);
+    auto addDirIfExists = [&](const fs::path& p) {
+        std::error_code ec;
+        if (!p.empty() && fs::exists(p, ec) && fs::is_directory(p, ec)) {
+            dirs.push_back(p.string());
+        }
+    };
+    if (const char* stdEnv = std::getenv("IYAL_STD_PATH")) addDirIfExists(fs::path(stdEnv));
+    if (const char* srcEnv = std::getenv("IYAL_SOURCE_DIR")) {
+        addDirIfExists(fs::path(srcEnv));
+        addDirIfExists(fs::path(srcEnv) / "std");
+    }
+#ifdef IYAL_BUILTIN_SOURCE_DIR
+    addDirIfExists(fs::path(IYAL_BUILTIN_SOURCE_DIR));
+    addDirIfExists(fs::path(IYAL_BUILTIN_SOURCE_DIR) / "std");
+#endif
+    if (!exeDir.empty()) {
+        addDirIfExists(exeDir / "std");
+        addDirIfExists(exeDir.parent_path() / "std");
+    }
+    return dirs;
+}
+
+std::vector<ModuleEntry> listAvailableModules(const std::vector<std::string>& searchDirs) {
+    std::vector<ModuleEntry> out;
+    std::unordered_set<std::string> seen;
+    auto scanDir = [&](const fs::path& dir) {
+        std::error_code ec;
+        if (!fs::exists(dir, ec) || !fs::is_directory(dir, ec)) return;
+        for (const auto& entry : fs::directory_iterator(dir, ec)) {
+            if (!entry.is_regular_file(ec)) continue;
+            auto ext = entry.path().extension().string();
+            if (ext != ".iyal" && ext != ".iyaleffi") continue;
+            std::string stem = entry.path().stem().string();
+            if (seen.insert(stem).second) {
+                out.push_back({stem, entry.path().string(), ext == ".iyaleffi"});
+            }
+        }
+    };
+    for (const auto& d : searchDirs) {
+        scanDir(fs::path(d));
+        scanDir(fs::path(d) / "std");
+    }
+    std::sort(out.begin(), out.end(), [](const ModuleEntry& a, const ModuleEntry& b) {
+        return a.name < b.name;
+    });
+    return out;
+}
+
+std::vector<ModuleExportItem> listModuleExports(const std::string& modName,
+                                                const std::vector<std::string>& searchDirs,
+                                                iyal::ModuleCache& modCache,
+                                                std::string* outFilePath = nullptr) {
+    std::vector<ModuleExportItem> exports;
+    auto mods = listAvailableModules(searchDirs);
+    std::string targetFile;
+    bool isEffi = false;
+    for (const auto& m : mods) {
+        if (m.name == modName) {
+            targetFile = m.filePath;
+            isEffi = m.isEffi;
+            break;
+        }
+    }
+    if (targetFile.empty()) return exports;
+    if (outFilePath) *outFilePath = targetFile;
+
+    std::shared_ptr<const iyal::Program> prog;
+    if (auto it = modCache.parsedModules.find(targetFile); it != modCache.parsedModules.end()) {
+        prog = it->second;
+    } else {
+        std::ifstream ifs(targetFile, std::ios::binary);
+        if (!ifs) return exports;
+        std::ostringstream oss;
+        oss << ifs.rdbuf();
+        std::string srcText = oss.str();
+        modCache.sourceFiles[targetFile] = srcText;
+        iyal::Lexer lex(srcText, targetFile);
+        auto tokens = lex.tokenizeAll();
+        iyal::Parser parser(std::move(tokens));
+        auto parsed = isEffi ? parser.parseEffiProgram() : parser.parseProgram();
+        if (!parser.hasErrors()) {
+            prog = std::shared_ptr<const iyal::Program>(std::move(parsed));
+            modCache.parsedModules[targetFile] = prog;
+        } else {
+            for (const auto& s : parsed->declarations) {
+                if (auto* fn = dynamic_cast<const iyal::FuncDecl*>(s.get())) {
+                    if (fn->isPublic && fn->name != "thodakkam") {
+                        exports.push_back({fn->name, 3, formatFuncSignature(fn->name, fn)});
+                    }
+                }
+            }
+            return exports;
+        }
+    }
+
+    if (!prog) return exports;
+    for (const auto& s : prog->declarations) {
+        if (auto* fn = dynamic_cast<const iyal::FuncDecl*>(s.get())) {
+            if (fn->isPublic && fn->name != "thodakkam") {
+                exports.push_back({fn->name, 3, formatFuncSignature(fn->name, fn)});
+            }
+        } else if (auto* ext = dynamic_cast<const iyal::ExternDecl*>(s.get())) {
+            if (ext->isPublic) {
+                exports.push_back({ext->name, 3, formatExternSignature(ext->name, ext)});
+            }
+        } else if (auto* st = dynamic_cast<const iyal::StructDecl*>(s.get())) {
+            if (st->isPublic) exports.push_back({st->name, 22, "vagai " + st->name + " kattamaippu"});
+        } else if (auto* cls = dynamic_cast<const iyal::ClassDecl*>(s.get())) {
+            if (cls->isPublic) exports.push_back({cls->name, 7, "vagai " + cls->name + " vaguppu"});
+        } else if (auto* en = dynamic_cast<const iyal::EnumDecl*>(s.get())) {
+            if (en->isPublic) exports.push_back({en->name, 13, "vagai " + en->name + " pattiyal"});
+        } else if (auto* iface = dynamic_cast<const iyal::InterfaceDecl*>(s.get())) {
+            if (iface->isPublic) exports.push_back({iface->name, 8, "vagai " + iface->name + " oppu"});
+        } else if (auto* vd = dynamic_cast<const iyal::VarDeclStmt*>(s.get())) {
+            if (vd->isPublic) {
+                std::string tStr = vd->typeAnnotation ? typeNodeToDisplay(vd->typeAnnotation.get()) : "maradha";
+                exports.push_back({vd->name, 21, vd->name + " : " + tStr});
+            }
+        }
+    }
+    return exports;
+}
+
+std::string linePrefixAt(const std::string& text, int line0, int char0, std::string* outFullLine = nullptr) {
+    int curLine = 0;
+    size_t idx = 0;
+    while (idx < text.size() && curLine < line0) {
+        if (text[idx] == '\n') ++curLine;
+        ++idx;
+    }
+    size_t lineEnd = idx;
+    while (lineEnd < text.size() && text[lineEnd] != '\n' && text[lineEnd] != '\r') ++lineEnd;
+    if (outFullLine) *outFullLine = text.substr(idx, lineEnd - idx);
+    size_t cursor = idx + static_cast<size_t>(std::max(0, char0));
+    if (cursor > lineEnd) cursor = lineEnd;
+    return text.substr(idx, cursor - idx);
+}
+
+bool parseImportLineContext(const std::string& lineText, std::string& outModName, bool& outInBraces, bool& outTypingMod) {
+    size_t i = 0;
+    while (i < lineText.size() && std::isspace(static_cast<unsigned char>(lineText[i]))) ++i;
+    bool hasSeku = false;
+    if (lineText.compare(i, 4, "seku") == 0 &&
+        (i + 4 >= lineText.size() || std::isspace(static_cast<unsigned char>(lineText[i + 4])) || lineText[i + 4] == '$')) {
+        hasSeku = true;
+        i += 4;
+        while (i < lineText.size() && std::isspace(static_cast<unsigned char>(lineText[i]))) ++i;
+    }
+    if (i < lineText.size() && lineText[i] == '$') {
+        hasSeku = true;
+        ++i;
+    }
+    if (!hasSeku) return false;
+
+    size_t modStart = i;
+    while (i < lineText.size() && (std::isalnum(static_cast<unsigned char>(lineText[i])) || lineText[i] == '_')) ++i;
+    outModName = lineText.substr(modStart, i - modStart);
+
+    size_t bracePos = lineText.find('{', i);
+    size_t closePos = lineText.find('}', i);
+    if (bracePos != std::string::npos && closePos == std::string::npos) {
+        outInBraces = !outModName.empty();
+        outTypingMod = false;
+        return true;
+    }
+    if (bracePos == std::string::npos && closePos == std::string::npos) {
+        outInBraces = false;
+        outTypingMod = true;
+        return true;
+    }
+    outInBraces = false;
+    outTypingMod = false;
+    return false;
+}
+
+std::string extractImportModFromFullLine(const std::string& fullLine) {
+    size_t i = 0;
+    while (i < fullLine.size() && std::isspace(static_cast<unsigned char>(fullLine[i]))) ++i;
+    if (fullLine.compare(i, 4, "seku") == 0 && (i + 4 < fullLine.size()) &&
+        (std::isspace(static_cast<unsigned char>(fullLine[i + 4])) || fullLine[i + 4] == '$')) {
+        i += 4;
+        while (i < fullLine.size() && std::isspace(static_cast<unsigned char>(fullLine[i]))) ++i;
+    } else if (i < fullLine.size() && fullLine[i] == '$') {
+        ++i;
+    } else {
+        return "";
+    }
+    if (i < fullLine.size() && fullLine[i] == '$') ++i;
+    size_t modStart = i;
+    while (i < fullLine.size() && (std::isalnum(static_cast<unsigned char>(fullLine[i])) || fullLine[i] == '_')) ++i;
+    return fullLine.substr(modStart, i - modStart);
+}
+
 void analyzeAndPublish(const std::string& uri, const std::string& text,
                        std::unordered_map<std::string, DocState>& docs,
-                       iyal::ModuleCache& modCache) {
+                       iyal::ModuleCache& modCache,
+                       const fs::path& exeDir) {
     std::string filePath = uriToPath(uri);
+    DocState prevState;
+    if (auto existing = docs.find(uri); existing != docs.end()) {
+        prevState = existing->second;
+    }
+
     DocState state;
     state.text = text;
     state.path = filePath;
 
-    std::vector<std::string> extraDirs;
     std::unordered_map<std::string, std::string> pkgRoots;
-    discoverWorkspaceManifest(filePath, extraDirs, pkgRoots);
+    auto searchDirs = collectSearchDirs(filePath, exeDir, pkgRoots);
 
     auto fe = iyal::runFrontendPipeline(
-        text, filePath, iyal::buildDefaultSearchDirs({}, extraDirs), &modCache, true, pkgRoots);
-    if (!fe.hasErrors && fe.sema) {
+        text, filePath, searchDirs, &modCache, true, pkgRoots);
+    if (fe.sema && !fe.sema->allDeclaredSymbols().empty()) {
         state.symbols = fe.sema->allDeclaredSymbols();
         state.sema = std::shared_ptr<iyal::SemanticAnalyzer>(std::move(fe.sema));
+    } else {
+        state.symbols = std::move(prevState.symbols);
+        state.sema = std::move(prevState.sema);
     }
 
     std::vector<DiagItem> diags;
@@ -386,7 +697,53 @@ const std::unordered_map<std::string, std::string>& keywordDocs() {
         {"v4f32", "4-lane 32-bit float SIMD vector (`v4f32!(1.0, 2.0, 3.0, 4.0)`)"},
         {"v4f64", "4-lane 64-bit float SIMD vector"},
         {"v4i32", "4-lane 32-bit signed integer SIMD vector"},
-        {"sorgal", "Modern length-tracked UTF-8 string `{ data, alavu }`"}
+        {"sorgal", "Modern length-tracked UTF-8 string `{ data, alavu }`"},
+        {"en", "Signed 64-bit integer (`i64`)"},
+        {"en8", "Signed 8-bit integer (`i8`)"},
+        {"en16", "Signed 16-bit integer (`i16`)"},
+        {"en32", "Signed 32-bit integer (`i32`)"},
+        {"en64", "Signed 64-bit integer (`i64`)"},
+        {"u_en", "Unsigned 64-bit integer (`u64`)"},
+        {"u_en8", "Unsigned 8-bit integer (`u8`)"},
+        {"u_en16", "Unsigned 16-bit integer (`u16`)"},
+        {"u_en32", "Unsigned 32-bit integer (`u32`)"},
+        {"u_en64", "Unsigned 64-bit integer (`u64`)"},
+        {"thasam", "64-bit IEEE-754 floating-point (`double`)"},
+        {"thasam32", "32-bit IEEE-754 floating-point (`float`)"},
+        {"thasam64", "64-bit IEEE-754 floating-point (`double`)"},
+        {"ezhuthu", "8-bit UTF-8 byte / ASCII character (`i8`)"},
+        {"boolium", "Boolean (`aam` / `illai`)"},
+        {"alavu", "Pointer-sized signed integer (`isize`)"},
+        {"u_alavu", "Pointer-sized unsigned integer (`usize` / `size_t`)"},
+        {"inmai", "Unit / void return type"},
+        {"aam", "Boolean `true` literal"},
+        {"illai", "Boolean `false` literal"},
+        {"verumai", "Null pointer literal (`*T`)"},
+        {"maradha", "Compile-time constant binding or comptime function (`maradha seyal`)"},
+        {"maari", "Mutable variable modifier (`edu maari x := 0;`)"},
+        {"enil", "Conditional branch (`@(cond) enil { ... }`)"},
+        {"allathu", "Chained else-if (`^(cond) allathu enil { ... }`)"},
+        {"illayanil", "Else fallback branch"},
+        {"varai", "While / do-while loop (`@(cond) varai { ... }`)"},
+        {"sei", "Do-while loop body (`sei { ... } @(cond) varai`)"},
+        {"ovvoru", "C-style for loop (`ovvoru (init; cond; step) { ... }`)"},
+        {"sutri", "Infinite loop (`sutri { ... }`)"},
+        {"thodaru", "Continue to next loop iteration"},
+        {"niruthu", "Break out of innermost loop"},
+        {"nilai", "Pattern arm inside `poruthu`"},
+        {"matravai", "Default fallback arm inside `poruthu`"},
+        {"seku", "Selective module import (`seku mod { sym1, sym2 }`)"},
+        {"ser", "Direct file import (`ser \"file.iyal\";`)"},
+        {"suya", "Current instance pointer (`*Self`) inside `vaguppu` / `virivu`"},
+        {"aaga", "Explicit type cast (`expr aaga TargetType`)"},
+        {"alavu_of", "Compile-time byte size (`alavu_of(Type) -> u_alavu`)"},
+        {"pothu", "Public member visibility inside `vaguppu`"},
+        {"thani", "Private member visibility inside `vaguppu`"},
+        {"uruvakku", "Class constructor inside `vaguppu`"},
+        {"ul", "Collection separator inside `ovvondraga x ul seq`"},
+        {"c_sorgal!", "Convert Iyal `sorgal` to C `*ezhuthu` pointer"},
+        {"sorgal!", "Wrap null-terminated `*ezhuthu` C string into Iyal `sorgal`"},
+        {"asm!", "Inline assembly block (`asm!(\"nop\")`)"}
     };
     return docs;
 }
@@ -401,6 +758,9 @@ int main(int argc, char** argv) {
             return 0;
         }
     }
+
+    std::error_code exeEc;
+    fs::path exeDir = (argc > 0 && argv[0]) ? fs::weakly_canonical(fs::path(argv[0]), exeEc).parent_path() : fs::path{};
 
 #ifdef _WIN32
     _setmode(_fileno(stdin), _O_BINARY);
@@ -427,13 +787,13 @@ int main(int argc, char** argv) {
             std::string resp = "{\"jsonrpc\":\"2.0\",\"id\":" + idJson +
                                ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,"
                                "\"hoverProvider\":true,\"definitionProvider\":true,"
-                               "\"completionProvider\":{\"triggerCharacters\":[\".\",\":\"]}},"
+                               "\"completionProvider\":{\"triggerCharacters\":[\".\",\":\",\" \",\"{\",\",\",\"$\"]}},"
                                "\"serverInfo\":{\"name\":\"iyal-lsp\",\"version\":\"" IYAL_VERSION "\"}}}";
             sendLspMessage(resp);
         } else if (method == "textDocument/didOpen") {
             if (const JsonVal* params = msg.get("params")) {
                 if (const JsonVal* td = params->get("textDocument")) {
-                    analyzeAndPublish(td->getStr("uri"), td->getStr("text"), docs, modCache);
+                    analyzeAndPublish(td->getStr("uri"), td->getStr("text"), docs, modCache, exeDir);
                 }
             }
         } else if (method == "textDocument/didChange") {
@@ -441,7 +801,7 @@ int main(int argc, char** argv) {
                 const JsonVal* td = params->get("textDocument");
                 const JsonVal* changes = params->get("contentChanges");
                 if (td && changes && changes->kind == JsonVal::J_ARR && !changes->arr.empty()) {
-                    analyzeAndPublish(td->getStr("uri"), changes->arr.back().getStr("text"), docs, modCache);
+                    analyzeAndPublish(td->getStr("uri"), changes->arr.back().getStr("text"), docs, modCache, exeDir);
                 }
             }
         } else if (method == "textDocument/hover" && !idJson.empty()) {
@@ -452,13 +812,52 @@ int main(int argc, char** argv) {
                 if (td && pos) {
                     auto it = docs.find(td->getStr("uri"));
                     if (it != docs.end()) {
-                        std::string word = wordAtPosition(
-                            it->second.text, pos->getInt("line"), pos->getInt("character"));
+                        int line0 = pos->getInt("line");
+                        int char0 = pos->getInt("character");
+                        std::string word = wordAtPosition(it->second.text, line0, char0);
+                        std::string fullLine;
+                        linePrefixAt(it->second.text, line0, char0, &fullLine);
+                        std::string importMod = extractImportModFromFullLine(fullLine);
+
                         if (auto symIt = it->second.symbols.find(word); symIt != it->second.symbols.end()) {
-                            content = "```iyal\n" + symIt->second.name + " : " +
-                                      (symIt->second.type ? symIt->second.type->toString() : "?") + "\n```";
-                        } else if (auto kwIt = keywordDocs().find(word); kwIt != keywordDocs().end()) {
-                            content = kwIt->second;
+                            std::string sig = symIt->second.name + " : " +
+                                              (symIt->second.type ? symIt->second.type->toString() : "?");
+                            content = "```iyal\n" + sig + "\n```";
+                            if (!symIt->second.loc.filename.empty() && symIt->second.loc.filename != "<input>") {
+                                std::error_code ec;
+                                bool sameFile = fs::equivalent(fs::path(symIt->second.loc.filename),
+                                                               fs::path(it->second.path), ec);
+                                if (ec) {
+                                    sameFile = (symIt->second.loc.filename == it->second.path);
+                                }
+                                if (!sameFile) {
+                                    content += "\n\nDefined in `" +
+                                               fs::path(symIt->second.loc.filename).filename().string() +
+                                               ":" + std::to_string(symIt->second.loc.line) + "`";
+                                }
+                            }
+                        } else if (!importMod.empty() && !word.empty()) {
+                            std::unordered_map<std::string, std::string> pkgRoots;
+                            auto dirs = collectSearchDirs(it->second.path, exeDir, pkgRoots);
+                            std::string modFilePath;
+                            auto exports = listModuleExports(importMod, dirs, modCache, &modFilePath);
+                            if (word == importMod && !modFilePath.empty()) {
+                                content = "```iyal\nseku " + importMod + "\n```\n\nModule `" +
+                                          fs::path(modFilePath).filename().string() + "` (" +
+                                          std::to_string(exports.size()) + " exports)";
+                            } else {
+                                for (const auto& ex : exports) {
+                                    if (ex.name == word) {
+                                        content = "```iyal\n" + ex.detail + "\n```\n\nFrom module `" + importMod + "`";
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                        if (content.empty()) {
+                            if (auto kwIt = keywordDocs().find(word); kwIt != keywordDocs().end()) {
+                                content = kwIt->second;
+                            }
                         }
                     }
                 }
@@ -508,7 +907,38 @@ int main(int argc, char** argv) {
                 const JsonVal* pos = params->get("position");
                 if (td) {
                     auto it = docs.find(td->getStr("uri"));
+                    auto emitItem = [&](const std::string& label, int kind, const std::string& detail) {
+                        if (!first) oss << ",";
+                        first = false;
+                        oss << "{\"label\":\"" << jsonEscape(label) << "\",\"kind\":" << kind;
+                        if (!detail.empty()) oss << ",\"detail\":\"" << jsonEscape(detail) << "\"";
+                        oss << "}";
+                    };
                     if (it != docs.end() && pos) {
+                        int line0 = pos->getInt("line");
+                        int char0 = pos->getInt("character");
+                        std::string linePref = linePrefixAt(it->second.text, line0, char0);
+                        std::string importMod;
+                        bool inBraces = false;
+                        bool typingMod = false;
+                        if (parseImportLineContext(linePref, importMod, inBraces, typingMod)) {
+                            std::unordered_map<std::string, std::string> pkgRoots;
+                            auto dirs = collectSearchDirs(it->second.path, exeDir, pkgRoots);
+                            if (inBraces) {
+                                handledDot = true;
+                                auto exports = listModuleExports(importMod, dirs, modCache);
+                                for (const auto& ex : exports) {
+                                    emitItem(ex.name, ex.completionKind, ex.detail);
+                                }
+                            } else if (typingMod) {
+                                handledDot = true;
+                                for (const auto& m : listAvailableModules(dirs)) {
+                                    emitItem(m.name, 9, m.isEffi ? "iyaleffi FFI module" : "Iyal module");
+                                }
+                            }
+                        }
+                    }
+                    if (!handledDot && it != docs.end() && pos) {
                         std::string prefix = dotPrefixBeforeCursor(
                             it->second.text, pos->getInt("line"), pos->getInt("character"));
                         if (!prefix.empty()) {
@@ -525,13 +955,6 @@ int main(int argc, char** argv) {
                             }
                             if (baseTy) {
                                 handledDot = true;
-                                auto emitItem = [&](const std::string& label, int kind, const std::string& detail) {
-                                    if (!first) oss << ",";
-                                    first = false;
-                                    oss << "{\"label\":\"" << jsonEscape(label) << "\",\"kind\":" << kind;
-                                    if (!detail.empty()) oss << ",\"detail\":\"" << jsonEscape(detail) << "\"";
-                                    oss << "}";
-                                };
                                 if (baseTy->kind == iyal::TypeKind::MODULE && it->second.sema) {
                                     for (const auto& kv : it->second.sema->getModuleMembers(baseTy.get())) {
                                         int kind = kv.second.isType ? 7
@@ -554,21 +977,15 @@ int main(int argc, char** argv) {
                     }
                     if (!handledDot) {
                         for (const auto& kw : keywordDocs()) {
-                            if (!first) oss << ",";
-                            first = false;
-                            oss << "{\"label\":\"" << jsonEscape(kw.first) << "\",\"kind\":14}";
+                            emitItem(kw.first, 14, kw.second);
                         }
                         if (it != docs.end()) {
                             for (const auto& sym : it->second.symbols) {
-                                if (!first) oss << ",";
-                                first = false;
-                                int kind = sym.second.isType ? 7 : 6;
+                                if (sym.first == "thodakkam") continue;
+                                int kind = sym.second.isType ? 7
+                                         : (sym.second.type && sym.second.type->kind == iyal::TypeKind::FUNCTION ? 3 : 6);
                                 std::string detail = sym.second.type ? sym.second.type->toString() : "";
-                                oss << "{\"label\":\"" << jsonEscape(sym.first) << "\",\"kind\":" << kind;
-                                if (!detail.empty()) {
-                                    oss << ",\"detail\":\"" << jsonEscape(detail) << "\"";
-                                }
-                                oss << "}";
+                                emitItem(sym.first, kind, detail);
                             }
                         }
                     }

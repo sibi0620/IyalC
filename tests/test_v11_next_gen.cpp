@@ -1355,6 +1355,110 @@ seyal thodakkam() : en {
     return true;
 }
 
+static bool test_lsp_hover_and_import_completion()
+{
+    std::string lspBin = findBuiltTool("iyal-lsp");
+    IYAL_ASSERT(!lspBin.empty());
+
+    fs::path tmpDir = fs::temp_directory_path() / "iyal_v122_lsp";
+    std::error_code ec;
+    fs::remove_all(tmpDir, ec);
+    fs::create_directories(tmpDir, ec);
+
+    std::string validSrc =
+        "seku io { achiduVari }\n"
+        "seku kanitham { clampEn }\n"
+        "seyal thodakkam() : en {\n"
+        "    edu x : en = clampEn(10, 20, 30);\n"
+        "    achiduVari(\"%\", x);\n"
+        "    thiruppu 0;\n"
+        "}\n";
+
+    fs::path lspDoc = tmpDir / "main.iyal";
+    writeTextFile(lspDoc, validSrc);
+    std::string uri = "file:///" + lspDoc.generic_string();
+#ifdef _WIN32
+    // Simulate VS Code Windows URI with percent-encoded colon (`c%3A/...`)
+    if (uri.size() > 10 && uri[9] == ':') {
+        uri = uri.substr(0, 9) + "%3A" + uri.substr(10);
+    }
+#else
+    uri = "file://" + lspDoc.generic_string();
+#endif
+
+    auto esc = [](const std::string &s) {
+        std::string o;
+        for (char c : s) {
+            if (c == '"') o += "\\\"";
+            else if (c == '\\') o += "\\\\";
+            else if (c == '\n') o += "\\n";
+            else o.push_back(c);
+        }
+        return o;
+    };
+    auto lspMsg = [](const std::string &body) {
+        return "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+    };
+
+    // Edited buffer with incomplete import & incomplete assignment
+    std::string editingSrc =
+        "seku io { achiduVari }\n"
+        "seku kanitham { clampEn, }\n"
+        "seku \n"
+        "seyal thodakkam() : en {\n"
+        "    edu x : en = clampEn(10, 20, 30);\n"
+        "    edu y := \n"
+        "    thiruppu 0;\n"
+        "}\n";
+
+    std::string stdinData;
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(uri) + "\",\"languageId\":\"iyal\",\"version\":1,\"text\":\"" + esc(validSrc) + "\"}}}");
+    // Hover on `clampEn` (line 3, col 19), `en` (line 3, col 12), `kanitham` (line 1, col 6)
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(uri) + "\"},\"position\":{\"line\":3,\"character\":19}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(uri) + "\"},\"position\":{\"line\":3,\"character\":12}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(uri) + "\"},\"position\":{\"line\":1,\"character\":6}}}");
+    // Apply incomplete didChange, then test import symbol completion, module name completion, and preserved hover
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(uri) + "\",\"version\":2},\"contentChanges\":[{\"text\":\"" + esc(editingSrc) + "\"}]}}");
+    // Completion inside `seku kanitham { clampEn, ` (line 1, col 25)
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(uri) + "\"},\"position\":{\"line\":1,\"character\":25}}}");
+    // Completion after `seku ` (line 2, col 5)
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(uri) + "\"},\"position\":{\"line\":2,\"character\":5}}}");
+    // Hover on `x` after broken edit (line 4, col 8)
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(uri) + "\"},\"position\":{\"line\":4,\"character\":8}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"shutdown\"}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+
+    fs::path inFile = tmpDir / "lsp_v122.bin";
+    writeTextFile(inFile, stdinData);
+    int lspRc = 0;
+    std::string lspOut = runCaptureStdout("\"" + lspBin + "\" < \"" + inFile.string() + "\"", &lspRc);
+    fs::remove_all(tmpDir, ec);
+
+    IYAL_ASSERT_EQ(lspRc, 0);
+    IYAL_ASSERT(lspOut.find("\"id\":2,\"result\":{\"contents\"") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("clampEn") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("Signed 64-bit integer") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("kanitham.iyal") != std::string::npos);
+    // Import symbol completions from std/kanitham.iyal
+    IYAL_ASSERT(lspOut.find("\"label\":\"sqrtThasam\"") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("\"label\":\"Vec2\"") != std::string::npos);
+    // Module completions after `seku `
+    IYAL_ASSERT(lspOut.find("\"label\":\"kuriyeedu\"") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("\"label\":\"sorgal\"") != std::string::npos);
+    // Hover still preserved after mid-edit syntax error
+    IYAL_ASSERT(lspOut.find("\"id\":7,\"result\":{\"contents\":{\"kind\":\"markdown\",\"value\":\"```iyal\\nx : en\\n```\"}}") != std::string::npos);
+    return true;
+}
+
 int main()
 {
     std::vector<std::pair<std::string, bool (*)()>> tests = {
@@ -1368,6 +1472,7 @@ int main()
         {"v11_wave2_ergonomics_and_json_fs_http", test_wave2_ergonomics_and_json_fs_http},
         {"v12_major_features", test_major_v12_features},
         {"v121_minor_update_polish", test_minor_v121_polish},
+        {"v122_lsp_hover_and_import_completion", test_lsp_hover_and_import_completion},
     };
 
     int passed = 0;
