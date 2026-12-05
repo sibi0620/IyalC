@@ -1,0 +1,16 @@
+# Iyal Language Support & Theme
+
+Official Visual Studio Code extension for the **Iyal (இயல்)** programming language (`v0.12.1`).
+
+## Features
+
+- **Syntax Highlighting** for `.iyal` source files and `.iyaleffi` external C ABI files (keywords, types, SIMD vectors `v4f32`/`v4f64`/`v4i32`, `$"..."` interpolation, `@(...)`/`^(...)` condition markers, attributes `@packed`/`@align`/`@inline`, `veliyil "C"` & `desiredName = cFunc` aliasing).
+- **Iyal Dark** color theme tuned for Tanglish keywords, macros (`urudhi!`, `c_sorgal!`, `sorgal!`, `simd_*!`), and FFI declarations.
+- **Code Snippets** for `seyal`, `thodakkam`, `vaguppu`, `kattamaippu`, `pattiyal`, `oppu`, `virivu`, `poruthu`, `ovvondraga`, and `sothanai`.
+- **Toolchain Configuration:** Settings for `iyal.compiler.path` (`iyalc`), `iyal.fmt.path` (`iyal-fmt`), and `iyal.lsp.path` (`iyal-lsp`).
+
+## Install from VSIX
+
+```bash
+code --install-extension iyal-language-0.12.1.vsix
+```
