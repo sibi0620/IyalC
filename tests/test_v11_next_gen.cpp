@@ -1186,6 +1186,99 @@ seyal thodakkam() : en {
     return true;
 }
 
+static bool test_major_v12_features()
+{
+    int rc = compileSrcAndJitRun(R"IYAL(
+seku pattiyal { Pattiyal, thiraippu }
+seku sorgal { sorgalSer }
+seku kuriyeedu { hexEncode, hexDecode, base64Encode, base64Decode, crc32Sorgal, sha256Hex }
+seku log { LogConfig, LOG_WARN }
+
+seyal id<T>(x : T) : T { thiruppu x; }
+
+vagai SignedVec kattamaippu {
+    x : en;
+    y : en;
+}
+
+virivu SignedVec {
+    seyal __neg() : SignedVec { thiruppu SignedVec { x: -suya.x, y: -suya.y }; }
+    seyal __not() : boolium { thiruppu suya.x == 0 && suya.y == 0; }
+}
+
+seyal thodakkam() : en {
+    edu maari score : en = 0;
+
+    // 1. Byte-content sorgal == / != (on runtime-concatenated heap strings) + poruthu on sorgal & multi/range arms
+    edu s1 := sorgalSer("Iy", "al");
+    edu s2 := sorgalSer("I", "yal");
+    edu s3 := "Rust";
+    edu maari mScore : en = 0;
+    edu method := "HEAD";
+    poruthu method {
+        nilai "GET", "HEAD" { mScore += 10; }
+        matravai { mScore = -100; }
+    }
+    edu code : en = 204;
+    poruthu code {
+        nilai 100..200 { mScore -= 100; }
+        nilai 200..=299 { mScore += 10; }
+        matravai { mScore -= 100; }
+    }
+    @(s1 == s2 && s1 != s3 && mScore == 20) enil {
+        score += 20; // 20
+    }
+
+    // 2. Generic function type-argument inference (no <...> needed!)
+    edu infInt := id(42);
+    edu infStr := id("ok");
+    edu maari arr := Pattiyal<en>(4);
+    arr.serkkavum(10);
+    arr.serkkavum(20);
+    arr.serkkavum(30);
+    thiraippu(arr.ulloorPtr(), arr.alavuKandu());
+    // Also Pattiyal subscript overloads __get / __set!
+    arr[1] = 99;
+    @(infInt == 42 && infStr == "ok" && arr[0] == 30 && arr[1] == 99 && arr[2] == 10) enil {
+        score += 20; // 40
+    }
+
+    // 3. Unary overloads __neg / __not + SIMD unary -
+    edu v0 := SignedVec { x: 0, y: 0 };
+    edu v1 := SignedVec { x: 3, y: -7 };
+    edu nv := -v1;
+    edu sv : v4f32 = v4f32!(1.0, 2.0, 3.0, 4.0);
+    edu nsv := -sv;
+    @(!v0 && !(!v1) && nv.x == -3 && nv.y == 7 && ((simd_hadd!(nsv) aaga en) == -10)) enil {
+        score += 20; // 60
+    }
+
+    // 4. std/kuriyeedu: Hex, Base64 (RFC 4648), CRC32, and SHA-256 (NIST FIPS 180-4)
+    edu hx := hexEncode("Iyal");
+    edu hxBack := hexDecode(hx) ?? "";
+    edu b1 := base64Encode("Man");
+    edu b2 := base64Encode("Ma");
+    edu b2Back := base64Decode(b2) ?? "";
+    edu crc := crc32Sorgal("123456789");
+    edu hEmpty := sha256Hex("");
+    edu hAbc := sha256Hex("abc");
+    edu maari logger := LogConfig(LOG_WARN);
+    logger.debug("hidden");
+    @(hx == "4979616c" && hxBack == "Iyal" &&
+      b1 == "TWFu" && b2 == "TWE=" && b2Back == "Ma" &&
+      crc == (0xcbf43926 aaga u_en32) &&
+      hEmpty == "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855" &&
+      hAbc == "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad") enil {
+        score += 40; // 100
+    }
+
+    thiruppu score;
+}
+)IYAL");
+    IYAL_ASSERT_EQ(rc, 100);
+    return true;
+}
+
 int main()
 {
     std::vector<std::pair<std::string, bool (*)()>> tests = {
@@ -1197,6 +1290,7 @@ int main()
         {"v11_stdlib_improvements", test_stdlib_improvements},
         {"v11_compiler_language_and_libs", test_compiler_language_and_libs_v11},
         {"v11_wave2_ergonomics_and_json_fs_http", test_wave2_ergonomics_and_json_fs_http},
+        {"v12_major_features", test_major_v12_features},
     };
 
     int passed = 0;

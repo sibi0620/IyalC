@@ -1096,13 +1096,26 @@ std::unique_ptr<MatchStmt> Parser::parseMatchStmt() {
             bool prevSuppress = suppressStructLit_;
             suppressStructLit_ = true;
             auto pattern = parseExpr();
+            std::vector<std::unique_ptr<Expr>> extraPatterns;
+            std::unique_ptr<Expr> rangeEnd;
+            bool rangeInclusive = false;
+            if (match(TokenKind::DOT_DOT)) {
+                if (match(TokenKind::EQ)) rangeInclusive = true;
+                rangeEnd = parseExpr();
+            } else {
+                while (match(TokenKind::COMMA)) {
+                    extraPatterns.push_back(parseExpr());
+                }
+            }
             suppressStructLit_ = prevSuppress;
             std::unique_ptr<Expr> guard;
             if (check(TokenKind::AT) || check(TokenKind::CARET)) {
                 guard = parseCondMarker();
             }
             auto body = parseBlock();
-            stmt->arms.push_back(MatchArm{armLoc, std::move(pattern), "", std::move(body), std::move(guard)});
+            stmt->arms.push_back(MatchArm{armLoc, std::move(pattern), std::move(extraPatterns),
+                                          std::move(rangeEnd), rangeInclusive, "",
+                                          std::move(body), std::move(guard)});
         } else if (match(TokenKind::KW_MATRAVAI)) {
             stmt->defaultArm = parseBlock();
         } else {

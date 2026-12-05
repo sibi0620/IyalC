@@ -970,6 +970,97 @@ namespace iyal
         return ft;
     }
 
+    namespace {
+    std::unique_ptr<TypeNode> typePtrToSyntheticNode(const TypePtr &t, const SourceLocation &loc)
+    {
+        if (!t)
+            return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_EN);
+        switch (t->kind)
+        {
+        case TypeKind::EN: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_EN);
+        case TypeKind::EN8: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_EN8);
+        case TypeKind::EN16: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_EN16);
+        case TypeKind::EN32: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_EN32);
+        case TypeKind::EN64: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_EN64);
+        case TypeKind::UEN: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_UEN);
+        case TypeKind::UEN8: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_UEN8);
+        case TypeKind::UEN16: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_UEN16);
+        case TypeKind::UEN32: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_UEN32);
+        case TypeKind::UEN64: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_UEN64);
+        case TypeKind::THASAM: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_THASAM);
+        case TypeKind::THASAM32: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_THASAM32);
+        case TypeKind::THASAM64: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_THASAM64);
+        case TypeKind::EZHUTHU: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_EZHUTHU);
+        case TypeKind::SORGAL: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_SORGAL);
+        case TypeKind::ALAVU: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_ALAVU);
+        case TypeKind::UALAVU: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_UALAVU);
+        case TypeKind::BOOLIUM: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_BOOLIUM);
+        case TypeKind::INMAI: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_INMAI);
+        case TypeKind::V4F32: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_V4F32);
+        case TypeKind::V4F64: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_V4F64);
+        case TypeKind::V4I32: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_V4I32);
+        case TypeKind::POINTER:
+            return std::make_unique<PointerTypeNode>(loc, typePtrToSyntheticNode(t->elementType, loc));
+        case TypeKind::SLICE:
+            return std::make_unique<SliceTypeNode>(loc, typePtrToSyntheticNode(t->elementType, loc));
+        case TypeKind::ARRAY:
+            return std::make_unique<ArrayTypeNode>(loc, typePtrToSyntheticNode(t->elementType, loc), t->arraySize);
+        default:
+            return std::make_unique<NamedTypeNode>(loc, t->name);
+        }
+    }
+
+    void unifyGenericParamPattern(const TypeNode *pat,
+                                  const TypePtr &argTy,
+                                  const std::unordered_set<std::string> &tparams,
+                                  std::unordered_map<std::string, TypePtr> &inferred)
+    {
+        if (!pat || !argTy || argTy->kind == TypeKind::ERROR_TYPE)
+            return;
+        if (auto *named = dynamic_cast<const NamedTypeNode *>(pat))
+        {
+            if (named->typeArgs.empty() && tparams.count(named->name))
+            {
+                if (!inferred.count(named->name))
+                    inferred[named->name] = argTy;
+            }
+            return;
+        }
+        if (auto *ptr = dynamic_cast<const PointerTypeNode *>(pat))
+        {
+            if (argTy->kind == TypeKind::POINTER)
+                unifyGenericParamPattern(ptr->pointee.get(), argTy->elementType, tparams, inferred);
+            return;
+        }
+        if (auto *slc = dynamic_cast<const SliceTypeNode *>(pat))
+        {
+            if (argTy->kind == TypeKind::SLICE)
+                unifyGenericParamPattern(slc->elementType.get(), argTy->elementType, tparams, inferred);
+            return;
+        }
+        if (auto *arr = dynamic_cast<const ArrayTypeNode *>(pat))
+        {
+            if (argTy->kind == TypeKind::ARRAY)
+                unifyGenericParamPattern(arr->elementType.get(), argTy->elementType, tparams, inferred);
+            return;
+        }
+    }
+    } // namespace
+
+    TypePtr SemanticAnalyzer::instantiateGenericFuncFromTypes(const std::string &name,
+                                                              const std::vector<TypePtr> &resolvedArgs,
+                                                              const SourceLocation &loc,
+                                                              std::string *outMangled)
+    {
+        std::vector<std::unique_ptr<TypeNode>> synthNodes;
+        synthNodes.reserve(resolvedArgs.size());
+        for (const auto &rt : resolvedArgs)
+        {
+            synthNodes.push_back(typePtrToSyntheticNode(rt, loc));
+        }
+        return instantiateGenericFunc(name, synthNodes, loc, outMangled);
+    }
+
     TypePtr SemanticAnalyzer::resolveTypeNode(const TypeNode *node)
     {
         if (!node)
@@ -2002,6 +2093,33 @@ namespace iyal
         }
         bool isSorgalAppend = (stmt->op == TokenKind::PLUS_EQ && targetTy->kind == TypeKind::SORGAL &&
                                valTy->kind == TypeKind::SORGAL);
+        if (stmt->op == TokenKind::EQ)
+        {
+            if (auto *idxTarget = dynamic_cast<const IndexExpr *>(stmt->target.get()))
+            {
+                TypePtr arrTy = getExprType(idxTarget->array.get());
+                TypePtr baseTy = (arrTy && arrTy->kind == TypeKind::POINTER) ? arrTy->elementType : arrTy;
+                if (baseTy && (baseTy->kind == TypeKind::CLASS || baseTy->kind == TypeKind::STRUCT) &&
+                    baseTy->methods.count("__set"))
+                {
+                    const TypePtr &setFnTy = baseTy->methods.at("__set").funcType;
+                    TypePtr idxArgTy = getExprType(idxTarget->index.get());
+                    if (setFnTy && setFnTy->paramTypes.size() == 2)
+                    {
+                        if (!isAssignable(setFnTy->paramTypes[0], idxArgTy))
+                        {
+                            error(idxTarget->index->loc, "Index type '" + idxArgTy->toString() + "' incompatible with '__set'");
+                        }
+                        if (!isAssignable(setFnTy->paramTypes[1], valTy))
+                        {
+                            error(stmt->loc, "Value type '" + valTy->toString() + "' incompatible with '__set'");
+                        }
+                        resolvedAssignOps_[stmt] = baseTy->name + "____set";
+                        return;
+                    }
+                }
+            }
+        }
         if (stmt->op != TokenKind::EQ && (targetTy->kind == TypeKind::STRUCT || targetTy->kind == TypeKind::CLASS))
         {
             const char *opName = nullptr;
@@ -2372,12 +2490,55 @@ namespace iyal
                     }
                 }
             }
-            TypePtr patTy = checkExpr(arm.pattern.get());
-            if (!isAssignable(scrTy, patTy))
+            auto validateOnePattern = [&](const Expr *patExpr) {
+                if (scrTy->kind == TypeKind::ENUM)
+                {
+                    if (auto *callPat = dynamic_cast<const CallExpr *>(patExpr))
+                    {
+                        if (auto *memPat = dynamic_cast<const MemberExpr *>(callPat->callee.get()))
+                            coveredVariants[memPat->member] = true;
+                        else if (auto *idPat = dynamic_cast<const IdentExpr *>(callPat->callee.get()))
+                            coveredVariants[idPat->name] = true;
+                    }
+                    else if (auto *memPat = dynamic_cast<const MemberExpr *>(patExpr))
+                    {
+                        coveredVariants[memPat->member] = true;
+                    }
+                    else if (auto *idPat = dynamic_cast<const IdentExpr *>(patExpr))
+                    {
+                        if (scrTy->enumVariants.count(idPat->name) && !lookupSymbol(idPat->name))
+                        {
+                            coveredVariants[idPat->name] = true;
+                            return;
+                        }
+                    }
+                }
+                TypePtr pt = checkExpr(patExpr);
+                if (!isAssignable(scrTy, pt))
+                {
+                    error(arm.loc,
+                          "Match pattern type '" + pt->toString() + "' does not match '" +
+                              scrTy->toString() + "'");
+                }
+            };
+            validateOnePattern(arm.pattern.get());
+            for (const auto &ep : arm.extraPatterns)
             {
-                error(arm.loc,
-                      "Match pattern type '" + patTy->toString() + "' does not match '" +
-                          scrTy->toString() + "'");
+                validateOnePattern(ep.get());
+            }
+            if (arm.rangeEnd)
+            {
+                if (!scrTy->isInteger() && scrTy->kind != TypeKind::EZHUTHU && scrTy->kind != TypeKind::ERROR_TYPE)
+                {
+                    error(arm.loc, "Range pattern in 'poruthu' requires integer or 'ezhuthu' scrutinee, got '" +
+                                       scrTy->toString() + "'");
+                }
+                TypePtr endPatTy = checkExpr(arm.rangeEnd.get());
+                if (!isAssignable(scrTy, endPatTy))
+                {
+                    error(arm.rangeEnd->loc,
+                          "Range end type '" + endPatTy->toString() + "' does not match '" + scrTy->toString() + "'");
+                }
             }
             if (arm.guard)
             {
@@ -2610,6 +2771,22 @@ namespace iyal
         else if (auto *un = dynamic_cast<const UnaryExpr *>(expr))
         {
             TypePtr opTy = checkExpr(un->operand.get());
+            if ((opTy->kind == TypeKind::STRUCT || opTy->kind == TypeKind::CLASS) &&
+                (un->op == TokenKind::MINUS || un->op == TokenKind::BANG))
+            {
+                const char *opName = (un->op == TokenKind::MINUS) ? "__neg" : "__not";
+                if (opTy->methods.count(opName))
+                {
+                    const TypePtr &mFnTy = opTy->methods.at(opName).funcType;
+                    if (mFnTy && mFnTy->paramTypes.empty())
+                    {
+                        resolvedSymbolNames_[expr] = opTy->name + "__" + opName;
+                        result = mFnTy->returnType;
+                        exprTypes_[expr] = result;
+                        return result;
+                    }
+                }
+            }
             if (un->op == TokenKind::BANG)
             {
                 if (opTy->kind != TypeKind::BOOLIUM && opTy->kind != TypeKind::ERROR_TYPE)
@@ -2628,7 +2805,7 @@ namespace iyal
             }
             else if (un->op == TokenKind::MINUS)
             {
-                if (!opTy->isNumeric() && opTy->kind != TypeKind::ERROR_TYPE)
+                if (!opTy->isNumeric() && !opTy->isSimdVec() && opTy->kind != TypeKind::ERROR_TYPE)
                 {
                     error(un->loc, "Unary '-' requires numeric type, got '" + opTy->toString() + "'");
                 }
@@ -3024,6 +3201,42 @@ namespace iyal
                         return result;
                     }
                 }
+                else if (genericFuncs_.count(realName))
+                {
+                    const FuncDecl *tmpl = genericFuncs_.at(realName);
+                    std::unordered_set<std::string> tpSet(tmpl->typeParams.begin(), tmpl->typeParams.end());
+                    std::unordered_map<std::string, TypePtr> inferred;
+                    for (size_t i = 0; i < call->args.size() && i < tmpl->params.size(); ++i)
+                    {
+                        TypePtr aTy = checkExpr(call->args[i].get());
+                        unifyGenericParamPattern(tmpl->params[i].type.get(), aTy, tpSet, inferred);
+                    }
+                    bool allInferred = !tmpl->typeParams.empty();
+                    std::vector<TypePtr> resolvedArgs;
+                    for (const auto &tp : tmpl->typeParams)
+                    {
+                        auto it = inferred.find(tp);
+                        if (it == inferred.end())
+                        {
+                            allInferred = false;
+                            break;
+                        }
+                        resolvedArgs.push_back(it->second);
+                    }
+                    if (!allInferred)
+                    {
+                        error(id->loc, "Could not infer type arguments for generic 'seyal " + realName +
+                                           "'; specify explicit '<...>' type arguments");
+                        return types::error();
+                    }
+                    std::string mangled;
+                    TypePtr fnTy = instantiateGenericFuncFromTypes(realName, resolvedArgs, id->loc, &mangled);
+                    resolvedGenericNames_[expr] = mangled;
+                    resolveCallArguments(call, fnTy);
+                    result = fnTy->returnType;
+                    exprTypes_[expr] = result;
+                    return result;
+                }
                 const Symbol *sym = lookupSymbol(id->name);
                 if (sym)
                 {
@@ -3107,9 +3320,37 @@ namespace iyal
             {
                 result = types::ezhuthu();
             }
-            else if (arrTy->kind != TypeKind::ERROR_TYPE)
+            else
             {
-                error(idx->loc, "Cannot index into non-array type '" + arrTy->toString() + "'");
+                TypePtr baseTy = (arrTy->kind == TypeKind::POINTER && arrTy->elementType) ? arrTy->elementType : arrTy;
+                if (baseTy && (baseTy->kind == TypeKind::CLASS || baseTy->kind == TypeKind::STRUCT))
+                {
+                    if (baseTy->methods.count("__get"))
+                    {
+                        const TypePtr &mFnTy = baseTy->methods.at("__get").funcType;
+                        if (mFnTy && mFnTy->paramTypes.size() == 1 && isAssignable(mFnTy->paramTypes[0], idxTy))
+                        {
+                            resolvedSymbolNames_[expr] = baseTy->name + "____get";
+                            result = mFnTy->returnType;
+                            exprTypes_[expr] = result;
+                            return result;
+                        }
+                    }
+                    if (baseTy->methods.count("__set"))
+                    {
+                        const TypePtr &sFnTy = baseTy->methods.at("__set").funcType;
+                        if (sFnTy && sFnTy->paramTypes.size() == 2)
+                        {
+                            result = sFnTy->paramTypes[1];
+                            exprTypes_[expr] = result;
+                            return result;
+                        }
+                    }
+                }
+                if (arrTy->kind != TypeKind::ERROR_TYPE)
+                {
+                    error(idx->loc, "Cannot index into non-array type '" + arrTy->toString() + "'");
+                }
             }
         }
         else if (auto *se = dynamic_cast<const SliceExpr *>(expr))

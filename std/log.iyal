@@ -1,0 +1,48 @@
+// Iyal Standard Library: Structured Levelled Logging (std/log.iyal)
+
+maradha LOG_DEBUG : en = 0;
+maradha LOG_INFO  : en = 1;
+maradha LOG_WARN  : en = 2;
+maradha LOG_ERROR : en = 3;
+
+vagai LogConfig vaguppu {
+    pothu:
+        minLevel : en;
+
+        uruvakku(level : en = 1) {
+            suya.minLevel = level;
+        }
+
+        seyal setLevel(level : en) : inmai {
+            suya.minLevel = level;
+        }
+
+        seyal debug(msg : sorgal) : inmai {
+            @(suya.minLevel <= LOG_DEBUG) enil {
+                achiduVari($"[DEBUG] {msg}");
+            }
+        }
+
+        seyal info(msg : sorgal) : inmai {
+            @(suya.minLevel <= LOG_INFO) enil {
+                achiduVari($"[INFO] {msg}");
+            }
+        }
+
+        seyal warn(msg : sorgal) : inmai {
+            @(suya.minLevel <= LOG_WARN) enil {
+                achiduVari($"[WARN] {msg}");
+            }
+        }
+
+        seyal error(msg : sorgal) : inmai {
+            @(suya.minLevel <= LOG_ERROR) enil {
+                achiduVari($"[ERROR] {msg}");
+            }
+        }
+}
+
+seyal logDebug(msg : sorgal) : inmai { achiduVari($"[DEBUG] {msg}"); }
+seyal logInfo(msg : sorgal) : inmai  { achiduVari($"[INFO] {msg}"); }
+seyal logWarn(msg : sorgal) : inmai  { achiduVari($"[WARN] {msg}"); }
+seyal logError(msg : sorgal) : inmai { achiduVari($"[ERROR] {msg}"); }

@@ -296,6 +296,44 @@ namespace iyal
         return getOrDeclareRuntimeFn("strlen", i64Ty_, {ptrTy_});
     }
 
+    llvm::Function *CodeGen::getMemcmpFn()
+    {
+        return getOrDeclareRuntimeFn("memcmp", i32Ty_, {ptrTy_, ptrTy_, i64Ty_});
+    }
+
+    llvm::Value *CodeGen::emitSorgalEquals(llvm::Value *lhs, llvm::Value *rhs)
+    {
+        llvm::Function *fn = builder_->GetInsertBlock()->getParent();
+        llvm::Value *lPtr = builder_->CreateExtractValue(lhs, 0, "seq.lptr");
+        llvm::Value *lLen = builder_->CreateExtractValue(lhs, 1, "seq.llen");
+        llvm::Value *rPtr = builder_->CreateExtractValue(rhs, 0, "seq.rptr");
+        llvm::Value *rLen = builder_->CreateExtractValue(rhs, 1, "seq.rlen");
+        llvm::Value *lenEq = builder_->CreateICmpEQ(lLen, rLen, "seq.leneq");
+
+        llvm::BasicBlock *entryBB = builder_->GetInsertBlock();
+        llvm::BasicBlock *nonEmptyBB = llvm::BasicBlock::Create(*ctx_, "seq.nonempty", fn);
+        llvm::BasicBlock *cmpBB = llvm::BasicBlock::Create(*ctx_, "seq.cmp", fn);
+        llvm::BasicBlock *doneBB = llvm::BasicBlock::Create(*ctx_, "seq.done", fn);
+
+        builder_->CreateCondBr(lenEq, nonEmptyBB, doneBB);
+
+        builder_->SetInsertPoint(nonEmptyBB);
+        llvm::Value *isZero = builder_->CreateICmpEQ(lLen, llvm::ConstantInt::get(i64Ty_, 0), "seq.zero");
+        builder_->CreateCondBr(isZero, doneBB, cmpBB);
+
+        builder_->SetInsertPoint(cmpBB);
+        llvm::Value *mcmp = builder_->CreateCall(getMemcmpFn(), {lPtr, rPtr, lLen}, "seq.mc");
+        llvm::Value *bytesEq = builder_->CreateICmpEQ(mcmp, llvm::ConstantInt::get(i32Ty_, 0), "seq.beq");
+        builder_->CreateBr(doneBB);
+
+        builder_->SetInsertPoint(doneBB);
+        llvm::PHINode *phi = builder_->CreatePHI(i1Ty_, 3, "seq.eq");
+        phi->addIncoming(llvm::ConstantInt::getFalse(*ctx_), entryBB);
+        phi->addIncoming(llvm::ConstantInt::getTrue(*ctx_), nonEmptyBB);
+        phi->addIncoming(bytesEq, cmpBB);
+        return phi;
+    }
+
     llvm::Value *CodeGen::emitSorgalConcat(llvm::Value *lhs, llvm::Value *rhs)
     {
         llvm::Value *lPtr = builder_->CreateExtractValue(lhs, 0, "l.ptr");
@@ -1793,6 +1831,50 @@ namespace iyal
 
     void CodeGen::genAssign(const AssignStmt *stmt)
     {
+        TypePtr targetTy = sema_.getExprType(stmt->target.get());
+        std::string assignOpFn = sema_.getResolvedAssignOp(stmt);
+        if (!assignOpFn.empty())
+        {
+            if (auto *idxTarget = dynamic_cast<const IndexExpr *>(stmt->target.get()))
+            {
+                if (llvm::Function *setFn = module_->getFunction(assignOpFn))
+                {
+                    TypePtr arrTy = sema_.getExprType(idxTarget->array.get());
+                    llvm::Value *objPtr = (arrTy && arrTy->kind == TypeKind::POINTER)
+                                              ? genExpr(idxTarget->array.get())
+                                              : genLValuePtr(idxTarget->array.get());
+                    if (!objPtr)
+                    {
+                        llvm::Function *fn = builder_->GetInsertBlock()->getParent();
+                        llvm::Value *objVal = genExpr(idxTarget->array.get());
+                        llvm::AllocaInst *tmp = createEntryAlloca(fn, objVal->getType(), "set.self");
+                        builder_->CreateStore(objVal, tmp);
+                        objPtr = tmp;
+                    }
+                    llvm::Value *idxVal = genExpr(idxTarget->index.get());
+                    llvm::Type *idxParamTy = setFn->getFunctionType()->getParamType(1);
+                    if (idxVal->getType() != idxParamTy)
+                        idxVal = coerceValue(idxVal, sema_.getExprType(idxTarget->index.get()), idxParamTy, idxTarget->index.get());
+                    llvm::Value *rhsVal = genExpr(stmt->value.get());
+                    llvm::Type *valParamTy = setFn->getFunctionType()->getParamType(2);
+                    if (rhsVal->getType() != valParamTy)
+                        rhsVal = coerceValue(rhsVal, sema_.getExprType(stmt->value.get()), valParamTy, stmt->value.get());
+                    builder_->CreateCall(setFn, {objPtr, idxVal, rhsVal});
+                }
+                return;
+            }
+            if (llvm::Function *opFn = module_->getFunction(assignOpFn))
+            {
+                llvm::Value *val = genExpr(stmt->value.get());
+                llvm::Value *ptr = genLValuePtr(stmt->target.get());
+                if (val && ptr)
+                {
+                    llvm::Value *res = builder_->CreateCall(opFn, {ptr, val});
+                    builder_->CreateStore(res, ptr);
+                }
+            }
+            return;
+        }
         llvm::Value *val = genExpr(stmt->value.get());
         llvm::Value *ptr = genLValuePtr(stmt->target.get());
         if (!val || !ptr)
@@ -1806,17 +1888,6 @@ namespace iyal
             return;
         }
 
-        TypePtr targetTy = sema_.getExprType(stmt->target.get());
-        std::string assignOpFn = sema_.getResolvedAssignOp(stmt);
-        if (!assignOpFn.empty())
-        {
-            if (llvm::Function *opFn = module_->getFunction(assignOpFn))
-            {
-                llvm::Value *res = builder_->CreateCall(opFn, {ptr, val});
-                builder_->CreateStore(res, ptr);
-            }
-            return;
-        }
         llvm::Type *llvmTy = toLLVMType(targetTy);
         llvm::Value *cur = builder_->CreateLoad(llvmTy, ptr);
         bool isFloat = targetTy->isFloat() || targetTy->kind == TypeKind::V4F32 || targetTy->kind == TypeKind::V4F64;
@@ -2316,27 +2387,55 @@ namespace iyal
 
         for (const auto &arm : stmt->arms)
         {
-            llvm::Value *pat = nullptr;
-            if (scrTy && scrTy->kind == TypeKind::ENUM)
-            {
-                if (auto *id = dynamic_cast<const IdentExpr *>(arm.pattern.get()))
+            auto evalPatternVal = [&](const Expr *patExpr) -> llvm::Value * {
+                if (scrTy && scrTy->kind == TypeKind::ENUM)
                 {
-                    if (scrTy->enumVariants.count(id->name) && !lookupVar(id->name))
+                    if (auto *id = dynamic_cast<const IdentExpr *>(patExpr))
                     {
-                        pat = llvm::ConstantInt::get(i64Ty_, scrTy->enumVariants.at(id->name));
+                        if (scrTy->enumVariants.count(id->name) && !lookupVar(id->name))
+                        {
+                            return llvm::ConstantInt::get(i64Ty_, scrTy->enumVariants.at(id->name));
+                        }
+                    }
+                    else if (auto *mem = dynamic_cast<const MemberExpr *>(patExpr))
+                    {
+                        if (scrTy->enumVariants.count(mem->member))
+                        {
+                            return llvm::ConstantInt::get(i64Ty_, scrTy->enumVariants.at(mem->member));
+                        }
                     }
                 }
-                else if (auto *mem = dynamic_cast<const MemberExpr *>(arm.pattern.get()))
+                return genExpr(patExpr);
+            };
+            auto compareOnePattern = [&](llvm::Value *patVal) -> llvm::Value * {
+                if (scrTy && scrTy->kind == TypeKind::SORGAL)
                 {
-                    if (scrTy->enumVariants.count(mem->member))
-                    {
-                        pat = llvm::ConstantInt::get(i64Ty_, scrTy->enumVariants.at(mem->member));
-                    }
+                    return emitSorgalEquals(scr, patVal);
+                }
+                return builder_->CreateICmpEQ(scr, patVal);
+            };
+
+            llvm::Value *eq = nullptr;
+            if (arm.rangeEnd)
+            {
+                llvm::Value *loVal = evalPatternVal(arm.pattern.get());
+                llvm::Value *hiVal = evalPatternVal(arm.rangeEnd.get());
+                bool isUnsigned = scrTy && scrTy->isUnsigned();
+                llvm::Value *geLo = isUnsigned ? builder_->CreateICmpUGE(scr, loVal) : builder_->CreateICmpSGE(scr, loVal);
+                llvm::Value *leHi = arm.rangeInclusive
+                                        ? (isUnsigned ? builder_->CreateICmpULE(scr, hiVal) : builder_->CreateICmpSLE(scr, hiVal))
+                                        : (isUnsigned ? builder_->CreateICmpULT(scr, hiVal) : builder_->CreateICmpSLT(scr, hiVal));
+                eq = builder_->CreateAnd(geLo, leHi);
+            }
+            else
+            {
+                eq = compareOnePattern(evalPatternVal(arm.pattern.get()));
+                for (const auto &ep : arm.extraPatterns)
+                {
+                    llvm::Value *extraEq = compareOnePattern(evalPatternVal(ep.get()));
+                    eq = builder_->CreateOr(eq, extraEq);
                 }
             }
-            if (!pat)
-                pat = genExpr(arm.pattern.get());
-            llvm::Value *eq = builder_->CreateICmpEQ(scr, pat);
             llvm::BasicBlock *armBB = llvm::BasicBlock::Create(*ctx_, "nilai.arm", fn);
             llvm::BasicBlock *nextBB = llvm::BasicBlock::Create(*ctx_, "nilai.next", fn);
             builder_->CreateCondBr(eq, armBB, nextBB);
@@ -2437,6 +2536,30 @@ namespace iyal
         }
         if (auto *idx = dynamic_cast<const IndexExpr *>(expr))
         {
+            std::string getFnName = sema_.getResolvedSymbolName(expr);
+            if (!getFnName.empty())
+            {
+                if (llvm::Function *getFn = module_->getFunction(getFnName))
+                {
+                    TypePtr arrTy = sema_.getExprType(idx->array.get());
+                    llvm::Value *objPtr = (arrTy && arrTy->kind == TypeKind::POINTER)
+                                              ? genExpr(idx->array.get())
+                                              : genLValuePtr(idx->array.get());
+                    if (!objPtr)
+                    {
+                        llvm::Function *fn = builder_->GetInsertBlock()->getParent();
+                        llvm::Value *objVal = genExpr(idx->array.get());
+                        llvm::AllocaInst *tmp = createEntryAlloca(fn, objVal->getType(), "get.self");
+                        builder_->CreateStore(objVal, tmp);
+                        objPtr = tmp;
+                    }
+                    llvm::Value *idxVal = genExpr(idx->index.get());
+                    llvm::Type *idxParamTy = getFn->getFunctionType()->getParamType(1);
+                    if (idxVal->getType() != idxParamTy)
+                        idxVal = coerceValue(idxVal, sema_.getExprType(idx->index.get()), idxParamTy, idx->index.get());
+                    return builder_->CreateCall(getFn, {objPtr, idxVal});
+                }
+            }
             TypePtr arrTy = sema_.getExprType(idx->array.get());
             llvm::Value *indexVal = genExpr(idx->index.get());
             if (arrTy->kind == TypeKind::SORGAL)
@@ -2571,6 +2694,23 @@ namespace iyal
         }
         if (auto *un = dynamic_cast<const UnaryExpr *>(expr))
         {
+            std::string unOpFn = sema_.getResolvedSymbolName(expr);
+            if (!unOpFn.empty())
+            {
+                if (llvm::Function *opFn = module_->getFunction(unOpFn))
+                {
+                    llvm::Value *selfPtr = genLValuePtr(un->operand.get());
+                    if (!selfPtr)
+                    {
+                        llvm::Function *fn = builder_->GetInsertBlock()->getParent();
+                        llvm::Value *lv = genExpr(un->operand.get());
+                        llvm::AllocaInst *tmp = createEntryAlloca(fn, lv->getType(), "unop.self");
+                        builder_->CreateStore(lv, tmp);
+                        selfPtr = tmp;
+                    }
+                    return builder_->CreateCall(opFn, {selfPtr});
+                }
+            }
             if (un->op == TokenKind::AMP)
             {
                 return genLValuePtr(un->operand.get());
@@ -2589,7 +2729,8 @@ namespace iyal
                 return builder_->CreateNot(v);
             if (un->op == TokenKind::MINUS)
             {
-                return ty->isFloat() ? builder_->CreateFNeg(v) : builder_->CreateNeg(v);
+                bool isFlt = ty->isFloat() || ty->kind == TypeKind::V4F32 || ty->kind == TypeKind::V4F64;
+                return isFlt ? builder_->CreateFNeg(v) : builder_->CreateNeg(v);
             }
         }
         if (auto *bin = dynamic_cast<const BinaryExpr *>(expr))
@@ -2619,6 +2760,7 @@ namespace iyal
             {
                 llvm::Function *fn = builder_->GetInsertBlock()->getParent();
                 TypePtr lTy = sema_.getExprType(bin->lhs.get());
+            TypePtr rTy = sema_.getExprType(bin->rhs.get());
                 llvm::Value *l = genExpr(bin->lhs.get());
                 llvm::Type *resLLVM = toLLVMType(ty);
                 llvm::BasicBlock *okBB = llvm::BasicBlock::Create(*ctx_, "coal.ok", fn);
@@ -2695,6 +2837,7 @@ namespace iyal
             llvm::Value *l = genExpr(bin->lhs.get());
             llvm::Value *r = genExpr(bin->rhs.get());
             TypePtr lTy = sema_.getExprType(bin->lhs.get());
+            TypePtr rTy = sema_.getExprType(bin->rhs.get());
             if (lTy->isSimdVec())
             {
                 bool isFloatVec = (lTy->kind == TypeKind::V4F32 || lTy->kind == TypeKind::V4F64);
@@ -2755,8 +2898,12 @@ namespace iyal
             case TokenKind::SHR:
                 return isUnsigned ? builder_->CreateLShr(l, r) : builder_->CreateAShr(l, r);
             case TokenKind::EQ_EQ:
+                if (lTy->kind == TypeKind::SORGAL && rTy->kind == TypeKind::SORGAL)
+                    return emitSorgalEquals(l, r);
                 return isFloat ? builder_->CreateFCmpOEQ(l, r) : builder_->CreateICmpEQ(l, r);
             case TokenKind::BANG_EQ:
+                if (lTy->kind == TypeKind::SORGAL && rTy->kind == TypeKind::SORGAL)
+                    return builder_->CreateNot(emitSorgalEquals(l, r));
                 return isFloat ? builder_->CreateFCmpONE(l, r) : builder_->CreateICmpNE(l, r);
             case TokenKind::LT:
                 if (isFloat)
@@ -2866,6 +3013,30 @@ namespace iyal
         }
         if (auto *idx = dynamic_cast<const IndexExpr *>(expr))
         {
+            std::string getFnName = sema_.getResolvedSymbolName(expr);
+            if (!getFnName.empty())
+            {
+                if (llvm::Function *getFn = module_->getFunction(getFnName))
+                {
+                    TypePtr arrTy = sema_.getExprType(idx->array.get());
+                    llvm::Value *objPtr = (arrTy && arrTy->kind == TypeKind::POINTER)
+                                              ? genExpr(idx->array.get())
+                                              : genLValuePtr(idx->array.get());
+                    if (!objPtr)
+                    {
+                        llvm::Function *fn = builder_->GetInsertBlock()->getParent();
+                        llvm::Value *objVal = genExpr(idx->array.get());
+                        llvm::AllocaInst *tmp = createEntryAlloca(fn, objVal->getType(), "get.self");
+                        builder_->CreateStore(objVal, tmp);
+                        objPtr = tmp;
+                    }
+                    llvm::Value *idxVal = genExpr(idx->index.get());
+                    llvm::Type *idxParamTy = getFn->getFunctionType()->getParamType(1);
+                    if (idxVal->getType() != idxParamTy)
+                        idxVal = coerceValue(idxVal, sema_.getExprType(idx->index.get()), idxParamTy, idx->index.get());
+                    return builder_->CreateCall(getFn, {objPtr, idxVal});
+                }
+            }
             TypePtr arrTy = sema_.getExprType(idx->array.get());
             if (arrTy && arrTy->isSimdVec())
             {

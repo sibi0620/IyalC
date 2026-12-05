@@ -1,6 +1,6 @@
 # Iyal Standard Library Reference (`std/`)
 
-The Iyal standard library provides 22 pure-Iyal modules plus [`std/effi.iyaleffi`](../std/effi.iyaleffi), covering console & file I/O, UTF-8 string utilities, arenas/pools, generic containers, sorting/searching, math/SIMD helpers, atomics, high-resolution timers, paths, OS/syscalls, non-blocking sockets, an epoll/poll `Reactor`, HTTP/JSON, and threads/channels.
+The Iyal standard library provides 24 pure-Iyal modules plus [`std/effi.iyaleffi`](../std/effi.iyaleffi), covering console & file I/O, UTF-8 string utilities, arenas/pools, generic containers, sorting/searching, encoding/hashing (Hex, Base64, CRC32, SHA-256), logging, math/SIMD helpers, atomics, high-resolution timers, paths, OS/syscalls, non-blocking sockets, an epoll/poll `Reactor`, HTTP/JSON, and threads/channels.
 
 All public functions and methods follow **camelCase** naming.
 
@@ -32,6 +32,8 @@ All public functions and methods follow **camelCase** naming.
 | [`std/http.iyal`](../std/http.iyal) | `seku http { ... }` | `httpParseRequest`, `httpParseResponse`, `httpGetHeader`, `httpGetIpv4` |
 | [`std/json.iyal`](../std/json.iyal) | `seku json { ... }` | `jsonPadi`, `JsonMadhippu`, `jsonAzhikkavum` |
 | [`std/nool.iyal`](../std/nool.iyal) | `seku nool { ... }` | `Nool`, `Thadai` mutex, `Vaaykal<T>` channel, `EnThadai` semaphore |
+| [`std/kuriyeedu.iyal`](../std/kuriyeedu.iyal) | `seku kuriyeedu { ... }` | `hexEncode`/`hexDecode`, `base64Encode`/`base64Decode`, `crc32Sorgal`, `sha256Hex` |
+| [`std/log.iyal`](../std/log.iyal) | `seku log { ... }` | `LogConfig`, `LOG_DEBUG`..`LOG_ERROR`, `logDebug`/`logInfo`/`logWarn`/`logError` |
 | [`std/effi.iyaleffi`](../std/effi.iyaleffi) | `seku effi { ... }` | Raw libc, POSIX/Win32, pthread, time, and socket externs |
 
 ---
@@ -181,3 +183,17 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
   - Non-blocking: `tryAnuppu(val) : boolium`, `tryPeru(outVal : *T) : boolium`
   - Management: `alavuKandu()`, `moodu()`, `azhi()`.
 - **`EnThadai(initial = 0)`:** Counting semaphore (`pudi()`, `tryPudi() : boolium`, `vidu(permits = 1)`, RAII `azhi()`).
+
+---
+
+## 8. Encoding, Hashing & Logging
+
+### `std/kuriyeedu.iyal`
+- **Hexadecimal:** `hexEncode(data : sorgal) : sorgal`, `hexEncodeBytes(ptr : *u_en8, len : u_alavu) : sorgal`, `hexDecode(hex : sorgal) : Mudivu<sorgal, en>`.
+- **Base64 (RFC 4648):** `base64Encode(data : sorgal) : sorgal`, `base64Decode(b64 : sorgal) : Mudivu<sorgal, en>`.
+- **Checksums & Cryptographic Hash:** `crc32Bytes(ptr, len) : u_en32`, `crc32Sorgal(s) : u_en32`, `sha256Bytes(ptr : *u_en8, len : u_alavu, outDigest : *u_en8)`, `sha256Hex(s : sorgal) : sorgal` (FIPS 180-4 SHA-256).
+
+### `std/log.iyal`
+- **Level constants:** `LOG_DEBUG`, `LOG_INFO`, `LOG_WARN`, `LOG_ERROR`.
+- **`LogConfig(level = 1)`:** `setLevel(level)`, `debug(msg)`, `info(msg)`, `warn(msg)`, `error(msg)`.
+- **Free helpers:** `logDebug(msg)`, `logInfo(msg)`, `logWarn(msg)`, `logError(msg)`.

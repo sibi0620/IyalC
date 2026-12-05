@@ -117,6 +117,10 @@ private:
                                    const std::vector<std::unique_ptr<TypeNode>>& typeArgs,
                                    const SourceLocation& loc,
                                    std::string* outMangled = nullptr);
+    TypePtr instantiateGenericFuncFromTypes(const std::string& name,
+                                            const std::vector<TypePtr>& resolvedArgs,
+                                            const SourceLocation& loc,
+                                            std::string* outMangled = nullptr);
 
     void pushScope();
     void popScope();

@@ -1,4 +1,4 @@
-# Iyal Programming Language Specification (v0.11.0)
+# Iyal Programming Language Specification (v0.12.0)
 
 Iyal (**இயல்** — *"nature / chapter / treatise"*) is a statically typed, compiled systems and application language with a **Tanglish** (Tamil-transliterated + English) vocabulary, targeting **LLVM 17+** native machine code and ORC JIT.
 
@@ -118,7 +118,8 @@ From lowest to highest precedence:
 ### Operator Overloading
 
 Inside `vaguppu` or `virivu` blocks, structs/classes can overload binary operators using:
-- `__add` (`+`), `__sub` (`-`), `__mul` (`*`), `__div` (`/`), `__mod` (`%`), `__eq` (`==`), `__ne` (`!=`), `__lt` (`<`), `__le` (`<=`), `__gt` (`>`), `__ge` (`>=`). Also automatically powers compound assignments (`+=`, `-=`, `*=`, `/=`, `%=`) as well as SIMD vector compound ops.
+- `__add` (`+`), `__sub` (`-`), `__mul` (`*`), `__div` (`/`), `__mod` (`%`), `__eq` (`==`), `__ne` (`!=`), `__lt` (`<`), `__le` (`<=`), `__gt` (`>`), `__ge` (`>=`), `__get` (`obj[i]`), `__set` (`obj[i] = v`), unary `__neg` (`-x`), and unary `__not` (`!x`). Also automatically powers compound assignments (`+=`, `-=`, `*=`, `/=`, `%=`) and SIMD vector unary/compound ops.
+- `sorgal == sorgal` and `sorgal != sorgal` perform full byte-content comparison (safe on slices and heap strings).
 
 ---
 
@@ -190,7 +191,7 @@ sutri { @(done) enil { niruthu; } }
 
 ### Pattern Matching (`poruthu`) with Guards
 
-`poruthu` matches integers, enums, and generic tagged unions (`Thervu<T>`, `Mudivu<T, E>`) with optional `@(guard)` conditions. Variant arms support explicit types, untyped generic prefixes (`Mudivu.Ok`), or unqualified shorthand inferred from the scrutinee (`Ok(val)`, `Illai`, `Red`):
+`poruthu` matches integers, characters, `sorgal` strings, enums, and generic tagged unions (`Thervu<T>`, `Mudivu<T, E>`) with optional `@(guard)` conditions. Variant arms support explicit types, untyped generic prefixes (`Mudivu.Ok`), unqualified shorthand (`Ok(val)`, `Illai`, `Red`), comma-separated multi-patterns (`nilai 1, 2, 3`), and ranges (`nilai 200..=299`):
 
 ```iyal
 poruthu res {

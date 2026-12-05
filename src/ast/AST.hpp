@@ -335,6 +335,9 @@ struct ForeachStmt : Stmt {
 struct MatchArm {
     SourceLocation loc;
     std::unique_ptr<Expr> pattern;
+    std::vector<std::unique_ptr<Expr>> extraPatterns; // optional commas: nilai 1, 2, 3 { ... }
+    std::unique_ptr<Expr> rangeEnd;                   // optional range: nilai 1..5 or 1..=5 { ... }
+    bool rangeInclusive = false;
     std::string bindingName; // optional for tagged union: nilai Enum.Variant(val) { ... }
     std::unique_ptr<BlockStmt> body;
     std::unique_ptr<Expr> guard; // optional @(cond) guard

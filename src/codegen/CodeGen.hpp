@@ -135,7 +135,9 @@ private:
     llvm::Function* getSnprintfFn();
     llvm::Function* getPrintfFn();
     llvm::Function* getStrlenFn();
+    llvm::Function* getMemcmpFn();
     llvm::Value* emitSorgalConcat(llvm::Value* lhs, llvm::Value* rhs);
+    llvm::Value* emitSorgalEquals(llvm::Value* lhs, llvm::Value* rhs);
     std::pair<llvm::Value*, llvm::Value*> buildSorgalPartsRaw(
         const std::vector<std::pair<llvm::Value*, llvm::Value*>>& parts);
     std::pair<llvm::Value*, llvm::Value*> formatValueToSorgalParts(llvm::Value* val, const TypePtr& ty, int depth = 0);

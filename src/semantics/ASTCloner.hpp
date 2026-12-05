@@ -215,8 +215,18 @@ public:
             n->loc = ms->loc;
             n->scrutinee = cloneExpr(ms->scrutinee.get());
             for (const auto& arm : ms->arms) {
-                n->arms.push_back({arm.loc, cloneExpr(arm.pattern.get()), arm.bindingName,
-                                   cloneBlock(arm.body.get()), cloneExpr(arm.guard.get())});
+                MatchArm clonedArm;
+                clonedArm.loc = arm.loc;
+                clonedArm.pattern = cloneExpr(arm.pattern.get());
+                for (const auto& ep : arm.extraPatterns) {
+                    clonedArm.extraPatterns.push_back(cloneExpr(ep.get()));
+                }
+                clonedArm.rangeEnd = cloneExpr(arm.rangeEnd.get());
+                clonedArm.rangeInclusive = arm.rangeInclusive;
+                clonedArm.bindingName = arm.bindingName;
+                clonedArm.body = cloneBlock(arm.body.get());
+                clonedArm.guard = cloneExpr(arm.guard.get());
+                n->arms.push_back(std::move(clonedArm));
             }
             n->defaultArm = cloneBlock(ms->defaultArm.get());
             return n;

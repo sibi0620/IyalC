@@ -97,6 +97,14 @@ vagai Pattiyal<T> vaguppu {
             thiruppu suya.data;
         }
 
+        seyal __get(idx : en) : T {
+            thiruppu suya.edukkavum(idx);
+        }
+
+        seyal __set(idx : en, val : T) : inmai {
+            suya.maattru(idx, val);
+        }
+
         seyal azhikkavum() : inmai {
             @(suya.data != verumai) enil {
                 free(suya.data aaga *ezhuthu);
@@ -136,7 +144,18 @@ vagai EnPattiyal vaguppu {
         }
 
         seyal edukkavum(idx : en) : en {
+            @(idx < 0 || idx >= suya.count) enil { thiruppu suya.data[0]; }
             thiruppu suya.data[idx];
+        }
+
+        seyal __get(idx : en) : en {
+            thiruppu suya.edukkavum(idx);
+        }
+
+        seyal __set(idx : en, val : en) : inmai {
+            @(idx >= 0 && idx < suya.count) enil {
+                suya.data[idx] = val;
+            }
         }
 
         seyal alavuKandu() : en {
