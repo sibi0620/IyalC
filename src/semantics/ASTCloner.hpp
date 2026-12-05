@@ -205,6 +205,8 @@ public:
             n->loc = fes->loc;
             n->varName = fes->varName;
             n->collection = cloneExpr(fes->collection.get());
+            n->rangeEnd = cloneExpr(fes->rangeEnd.get());
+            n->rangeInclusive = fes->rangeInclusive;
             n->body = cloneBlock(fes->body.get());
             return n;
         }

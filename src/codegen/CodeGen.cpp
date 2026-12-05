@@ -1807,9 +1807,19 @@ namespace iyal
         }
 
         TypePtr targetTy = sema_.getExprType(stmt->target.get());
+        std::string assignOpFn = sema_.getResolvedAssignOp(stmt);
+        if (!assignOpFn.empty())
+        {
+            if (llvm::Function *opFn = module_->getFunction(assignOpFn))
+            {
+                llvm::Value *res = builder_->CreateCall(opFn, {ptr, val});
+                builder_->CreateStore(res, ptr);
+            }
+            return;
+        }
         llvm::Type *llvmTy = toLLVMType(targetTy);
         llvm::Value *cur = builder_->CreateLoad(llvmTy, ptr);
-        bool isFloat = targetTy->isFloat();
+        bool isFloat = targetTy->isFloat() || targetTy->kind == TypeKind::V4F32 || targetTy->kind == TypeKind::V4F64;
         bool isUnsigned = targetTy->isUnsigned();
         llvm::Value *res = nullptr;
 
@@ -1990,13 +2000,132 @@ namespace iyal
     void CodeGen::genForeach(const ForeachStmt *stmt)
     {
         TypePtr collTy = sema_.getExprType(stmt->collection.get());
+        llvm::Function *fn = builder_->GetInsertBlock()->getParent();
+
+        if (stmt->rangeEnd && collTy && collTy->isInteger())
+        {
+            llvm::Value *startVal = genExpr(stmt->collection.get());
+            llvm::Value *endVal = genExpr(stmt->rangeEnd.get());
+            TypePtr endTy = sema_.getExprType(stmt->rangeEnd.get());
+            llvm::Type *idxLLVM = toLLVMType(collTy);
+            endVal = coerceValue(endVal, endTy, idxLLVM, stmt->rangeEnd.get(), collTy);
+            bool isUnsigned = collTy->isUnsigned();
+
+            pushScope();
+            llvm::AllocaInst *varAlloca = createEntryAlloca(fn, idxLLVM, stmt->varName);
+            builder_->CreateStore(startVal, varAlloca);
+            (*namedValues_.rbegin())[stmt->varName] = VarSlot{varAlloca, idxLLVM, collTy};
+
+            llvm::BasicBlock *condBB = llvm::BasicBlock::Create(*ctx_, "ovvondraga.cond", fn);
+            llvm::BasicBlock *bodyBB = llvm::BasicBlock::Create(*ctx_, "ovvondraga.body", fn);
+            llvm::BasicBlock *stepBB = llvm::BasicBlock::Create(*ctx_, "ovvondraga.step", fn);
+            llvm::BasicBlock *afterBB = llvm::BasicBlock::Create(*ctx_, "ovvondraga.after", fn);
+
+            builder_->CreateBr(condBB);
+            builder_->SetInsertPoint(condBB);
+            llvm::Value *curVal = builder_->CreateLoad(idxLLVM, varAlloca);
+            llvm::Value *cmp = stmt->rangeInclusive
+                                   ? (isUnsigned ? builder_->CreateICmpULE(curVal, endVal) : builder_->CreateICmpSLE(curVal, endVal))
+                                   : (isUnsigned ? builder_->CreateICmpULT(curVal, endVal) : builder_->CreateICmpSLT(curVal, endVal));
+            builder_->CreateCondBr(cmp, bodyBB, afterBB);
+
+            builder_->SetInsertPoint(bodyBB);
+            loopStack_.push_back({stepBB, afterBB});
+            genBlock(stmt->body.get(), false);
+            loopStack_.pop_back();
+            if (!builder_->GetInsertBlock()->hasTerminator())
+                builder_->CreateBr(stepBB);
+
+            builder_->SetInsertPoint(stepBB);
+            llvm::Value *nextVal = builder_->CreateAdd(
+                builder_->CreateLoad(idxLLVM, varAlloca),
+                llvm::ConstantInt::get(idxLLVM, 1));
+            builder_->CreateStore(nextVal, varAlloca);
+            builder_->CreateBr(condBB);
+
+            builder_->SetInsertPoint(afterBB);
+            popScope();
+            return;
+        }
+
+        TypePtr clsTy = (collTy && collTy->kind == TypeKind::POINTER && collTy->elementType) ? collTy->elementType : collTy;
+        if (clsTy && clsTy->kind == TypeKind::CLASS &&
+            clsTy->methods.count("alavuKandu") && clsTy->methods.count("edukkavum"))
+        {
+            llvm::Function *lenFn = module_->getFunction(clsTy->name + "__alavuKandu");
+            llvm::Function *getFn = module_->getFunction(clsTy->name + "__edukkavum");
+            if (lenFn && getFn)
+            {
+                llvm::Value *objPtr = nullptr;
+                if (collTy->kind == TypeKind::POINTER)
+                {
+                    objPtr = genExpr(stmt->collection.get());
+                }
+                else
+                {
+                    objPtr = genLValuePtr(stmt->collection.get());
+                    if (!objPtr)
+                    {
+                        llvm::Value *objVal = genExpr(stmt->collection.get());
+                        llvm::AllocaInst *tmp = createEntryAlloca(fn, objVal->getType(), "foreach.obj");
+                        builder_->CreateStore(objVal, tmp);
+                        objPtr = tmp;
+                    }
+                }
+                const TypePtr &lenIyalTy = clsTy->methods.at("alavuKandu").funcType->returnType;
+                const TypePtr &idxParamTy = clsTy->methods.at("edukkavum").funcType->paramTypes[0];
+                const TypePtr &elemTy = clsTy->methods.at("edukkavum").funcType->returnType;
+                llvm::Type *lenLLVM = lenFn->getReturnType();
+                llvm::Value *seqLen = builder_->CreateCall(lenFn, {objPtr});
+                bool isUnsigned = lenIyalTy && lenIyalTy->isUnsigned();
+
+                pushScope();
+                llvm::AllocaInst *idxAlloca = createEntryAlloca(fn, lenLLVM, "foreach.idx");
+                builder_->CreateStore(llvm::ConstantInt::get(lenLLVM, 0), idxAlloca);
+                llvm::Type *elemLLVM = toLLVMType(elemTy);
+                llvm::AllocaInst *varAlloca = createEntryAlloca(fn, elemLLVM, stmt->varName);
+                (*namedValues_.rbegin())[stmt->varName] = VarSlot{varAlloca, elemLLVM, elemTy};
+
+                llvm::BasicBlock *condBB = llvm::BasicBlock::Create(*ctx_, "ovvondraga.cond", fn);
+                llvm::BasicBlock *bodyBB = llvm::BasicBlock::Create(*ctx_, "ovvondraga.body", fn);
+                llvm::BasicBlock *stepBB = llvm::BasicBlock::Create(*ctx_, "ovvondraga.step", fn);
+                llvm::BasicBlock *afterBB = llvm::BasicBlock::Create(*ctx_, "ovvondraga.after", fn);
+
+                builder_->CreateBr(condBB);
+                builder_->SetInsertPoint(condBB);
+                llvm::Value *curIdx = builder_->CreateLoad(lenLLVM, idxAlloca);
+                llvm::Value *cmp = isUnsigned ? builder_->CreateICmpULT(curIdx, seqLen) : builder_->CreateICmpSLT(curIdx, seqLen);
+                builder_->CreateCondBr(cmp, bodyBB, afterBB);
+
+                builder_->SetInsertPoint(bodyBB);
+                llvm::Value *callIdx = coerceValue(curIdx, lenIyalTy, getFn->getFunctionType()->getParamType(1), nullptr, idxParamTy);
+                llvm::Value *elemVal = builder_->CreateCall(getFn, {objPtr, callIdx});
+                builder_->CreateStore(elemVal, varAlloca);
+                loopStack_.push_back({stepBB, afterBB});
+                genBlock(stmt->body.get(), false);
+                loopStack_.pop_back();
+                if (!builder_->GetInsertBlock()->hasTerminator())
+                    builder_->CreateBr(stepBB);
+
+                builder_->SetInsertPoint(stepBB);
+                llvm::Value *nextIdx = builder_->CreateAdd(
+                    builder_->CreateLoad(lenLLVM, idxAlloca),
+                    llvm::ConstantInt::get(lenLLVM, 1));
+                builder_->CreateStore(nextIdx, idxAlloca);
+                builder_->CreateBr(condBB);
+
+                builder_->SetInsertPoint(afterBB);
+                popScope();
+                return;
+            }
+        }
+
         if (!collTy || (collTy->kind != TypeKind::ARRAY && collTy->kind != TypeKind::SORGAL &&
                         collTy->kind != TypeKind::SLICE))
         {
             return;
         }
 
-        llvm::Function *fn = builder_->GetInsertBlock()->getParent();
         if (collTy->kind == TypeKind::SORGAL || collTy->kind == TypeKind::SLICE)
         {
             llvm::Value *fatVal = genExpr(stmt->collection.get());

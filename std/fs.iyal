@@ -90,3 +90,28 @@ seyal fsListDir(path : sorgal) : Mudivu<sorgal, en> {
     }
     thiruppu Mudivu<sorgal, en>.Ok(sorgal!(buf));
 }
+
+seyal fsFileSize(path : sorgal) : Mudivu<u_alavu, en> {
+    edu maari out_len : en = 0;
+    edu buf : *ezhuthu = iyal_fs_read_file(path, &out_len);
+    @(buf == verumai) enil {
+        thiruppu Mudivu<u_alavu, en>.Err(-1);
+    }
+    free(buf);
+    thiruppu Mudivu<u_alavu, en>.Ok(out_len aaga u_alavu);
+}
+
+seyal fsCopyFile(src : sorgal, dst : sorgal) : Mudivu<boolium, en> {
+    edu res := fsPadiSorgal(src);
+    poruthu res {
+        nilai Ok(data) {
+            edu wRes := fsEzhuthuSorgal(dst, data);
+            fsAzhikkavumSorgal(data);
+            thiruppu wRes;
+        }
+        nilai Err(e) {
+            thiruppu Mudivu<boolium, en>.Err(e);
+        }
+    }
+    thiruppu Mudivu<boolium, en>.Err(-1);
+}

@@ -1060,13 +1060,24 @@ std::unique_ptr<ForeachStmt> Parser::parseForeachStmt() {
     expect(TokenKind::KW_OVVONDRAGA, "Expected 'ovvondraga'");
     const Token& varTok = expect(TokenKind::IDENT, "Expected loop variable name after 'ovvondraga'");
     expect(TokenKind::KW_UL, "Expected 'ul' after loop variable in 'ovvondraga'");
+    bool prevSuppress = suppressStructLit_;
+    suppressStructLit_ = true;
     auto coll = parseExpr();
+    std::unique_ptr<Expr> rangeEnd;
+    bool rangeInclusive = false;
+    if (match(TokenKind::DOT_DOT)) {
+        if (match(TokenKind::EQ)) rangeInclusive = true;
+        rangeEnd = parseExpr();
+    }
+    suppressStructLit_ = prevSuppress;
     auto body = parseBlock();
 
     auto stmt = std::make_unique<ForeachStmt>();
     stmt->loc = loc;
     stmt->varName = varTok.lexeme;
     stmt->collection = std::move(coll);
+    stmt->rangeEnd = std::move(rangeEnd);
+    stmt->rangeInclusive = rangeInclusive;
     stmt->body = std::move(body);
     return stmt;
 }

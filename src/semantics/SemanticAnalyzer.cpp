@@ -89,6 +89,12 @@ namespace iyal
         return it != resolvedCtorIndices_.end() ? it->second : 0;
     }
 
+    std::string SemanticAnalyzer::getResolvedAssignOp(const AssignStmt *stmt) const
+    {
+        auto it = resolvedAssignOps_.find(stmt);
+        return it != resolvedAssignOps_.end() ? it->second : "";
+    }
+
     void SemanticAnalyzer::checkTypeConstraints(
         const std::vector<std::string> &typeParams,
         const std::unordered_map<std::string, std::vector<std::string>> &bounds,
@@ -1996,8 +2002,32 @@ namespace iyal
         }
         bool isSorgalAppend = (stmt->op == TokenKind::PLUS_EQ && targetTy->kind == TypeKind::SORGAL &&
                                valTy->kind == TypeKind::SORGAL);
-        if (stmt->op != TokenKind::EQ && !targetTy->isNumeric() && !isSorgalAppend &&
-            targetTy->kind != TypeKind::ERROR_TYPE)
+        if (stmt->op != TokenKind::EQ && (targetTy->kind == TypeKind::STRUCT || targetTy->kind == TypeKind::CLASS))
+        {
+            const char *opName = nullptr;
+            switch (stmt->op)
+            {
+            case TokenKind::PLUS_EQ: opName = "__add"; break;
+            case TokenKind::MINUS_EQ: opName = "__sub"; break;
+            case TokenKind::STAR_EQ: opName = "__mul"; break;
+            case TokenKind::SLASH_EQ: opName = "__div"; break;
+            case TokenKind::PERCENT_EQ: opName = "__mod"; break;
+            default: break;
+            }
+            if (opName && targetTy->methods.count(opName))
+            {
+                const TypePtr &mFnTy = targetTy->methods.at(opName).funcType;
+                if (mFnTy && mFnTy->paramTypes.size() == 1 &&
+                    isAssignable(mFnTy->paramTypes[0], valTy) &&
+                    isAssignable(targetTy, mFnTy->returnType))
+                {
+                    resolvedAssignOps_[stmt] = targetTy->name + "__" + opName;
+                    return;
+                }
+            }
+        }
+        if (stmt->op != TokenKind::EQ && !targetTy->isNumeric() && !targetTy->isSimdVec() &&
+            !isSorgalAppend && targetTy->kind != TypeKind::ERROR_TYPE)
         {
             error(stmt->loc, "Compound assignment requires numeric target type, got '" + targetTy->toString() + "'");
         }
@@ -2140,7 +2170,24 @@ namespace iyal
     {
         TypePtr collTy = checkExpr(stmt->collection.get());
         TypePtr elemTy = types::error();
-        if (collTy->kind == TypeKind::ARRAY || collTy->kind == TypeKind::SLICE)
+        if (stmt->rangeEnd)
+        {
+            TypePtr endTy = checkExpr(stmt->rangeEnd.get());
+            if (!collTy->isInteger() && collTy->kind != TypeKind::ERROR_TYPE)
+            {
+                error(stmt->collection->loc, "Range start in 'ovvondraga' must be an integer, got '" + collTy->toString() + "'");
+            }
+            if (!endTy->isInteger() && endTy->kind != TypeKind::ERROR_TYPE)
+            {
+                error(stmt->rangeEnd->loc, "Range end in 'ovvondraga' must be an integer, got '" + endTy->toString() + "'");
+            }
+            if (collTy->isInteger() && dynamic_cast<const IntLitExpr *>(stmt->rangeEnd.get()))
+            {
+                exprTypes_[stmt->rangeEnd.get()] = collTy;
+            }
+            elemTy = collTy->isInteger() ? collTy : types::en();
+        }
+        else if (collTy->kind == TypeKind::ARRAY || collTy->kind == TypeKind::SLICE)
         {
             elemTy = collTy->elementType;
         }
@@ -2148,9 +2195,29 @@ namespace iyal
         {
             elemTy = types::ezhuthu();
         }
-        else if (collTy->kind != TypeKind::ERROR_TYPE)
+        else
         {
-            error(stmt->loc, "'ovvondraga' requires an array, slice, or 'sorgal', got '" + collTy->toString() + "'");
+            TypePtr clsTy = (collTy->kind == TypeKind::POINTER && collTy->elementType) ? collTy->elementType : collTy;
+            bool isIterableClass = false;
+            if (clsTy && clsTy->kind == TypeKind::CLASS &&
+                clsTy->methods.count("alavuKandu") && clsTy->methods.count("edukkavum"))
+            {
+                const TypePtr &lenFn = clsTy->methods.at("alavuKandu").funcType;
+                const TypePtr &getFn = clsTy->methods.at("edukkavum").funcType;
+                if (lenFn && lenFn->paramTypes.empty() && lenFn->returnType && lenFn->returnType->isInteger() &&
+                    getFn && getFn->paramTypes.size() == 1 && getFn->paramTypes[0] && getFn->paramTypes[0]->isInteger() &&
+                    getFn->returnType)
+                {
+                    elemTy = getFn->returnType;
+                    isIterableClass = true;
+                }
+            }
+            if (!isIterableClass && collTy->kind != TypeKind::ERROR_TYPE)
+            {
+                error(stmt->loc,
+                      "'ovvondraga' requires an integer range ('a..b'), array, slice, 'sorgal', or 'alavuKandu'/'edukkavum' class, got '" +
+                          collTy->toString() + "'");
+            }
         }
         pushScope();
         declareSymbol({stmt->varName, elemTy, false, false, false, stmt->loc});

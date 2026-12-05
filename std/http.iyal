@@ -165,3 +165,43 @@ seyal httpGetIpv4(ip : sorgal, port : u_en16, host : sorgal, path : sorgal) : Ht
     }
     thiruppu HttpBathil { status: 0, reason: "", body: "", valid: illai };
 }
+
+seyal httpStatusText(status : en) : sorgal {
+    poruthu status {
+        nilai 200 { thiruppu "OK"; }
+        nilai 201 { thiruppu "Created"; }
+        nilai 204 { thiruppu "No Content"; }
+        nilai 301 { thiruppu "Moved Permanently"; }
+        nilai 302 { thiruppu "Found"; }
+        nilai 400 { thiruppu "Bad Request"; }
+        nilai 401 { thiruppu "Unauthorized"; }
+        nilai 403 { thiruppu "Forbidden"; }
+        nilai 404 { thiruppu "Not Found"; }
+        nilai 500 { thiruppu "Internal Server Error"; }
+        matravai  { thiruppu "Unknown"; }
+    }
+    thiruppu "Unknown";
+}
+
+// Extract query parameter value from URL/path (e.g. "/search?q=iyal&page=2")
+seyal httpGetQueryParam(targetPath : sorgal, key : sorgal) : sorgal {
+    edu qIdx : en = httpFindSub(targetPath, "?", 0);
+    @(qIdx < 0) enil { thiruppu ""; }
+    edu query : sorgal = targetPath[((qIdx + 1) aaga u_alavu)..];
+    edu maari pos : u_alavu = 0;
+    @(pos < query.alavu) varai {
+        edu amp : en = httpFindSub(query, "&", pos);
+        edu end : u_alavu = (amp >= 0) ? (amp aaga u_alavu) : query.alavu;
+        edu pair : sorgal = query[pos..end];
+        edu eqIdx : en = httpFindSub(pair, "=", 0);
+        @(eqIdx > 0) enil {
+            edu k : sorgal = pair[0..(eqIdx aaga u_alavu)];
+            @(sorgalSamam(k, key)) enil {
+                thiruppu pair[((eqIdx + 1) aaga u_alavu)..];
+            }
+        }
+        @(amp < 0) enil { niruthu; }
+        pos = (amp + 1) aaga u_alavu;
+    }
+    thiruppu "";
+}

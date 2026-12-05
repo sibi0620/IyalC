@@ -1083,6 +1083,109 @@ seyal thodakkam() : en {
     return true;
 }
 
+static bool test_wave2_ergonomics_and_json_fs_http()
+{
+    fs::path tmpDir = fs::temp_directory_path() / "iyal_wave2_fs";
+    std::error_code ec;
+    fs::remove_all(tmpDir, ec);
+    fs::create_directories(tmpDir, ec);
+    std::string srcFile = (tmpDir / "src.txt").generic_string();
+    std::string dstFile = (tmpDir / "dst.txt").generic_string();
+
+    std::string code = std::string(R"IYAL(
+seku pattiyal { Pattiyal }
+seku sorgal { sorgalSamam }
+seku json { jsonPorul, jsonPattiyal, jsonEn, jsonBool, jsonSorgal, jsonVerumai, jsonEzhuthu, jsonPadi, jsonAzhikkavum }
+seku http { httpStatusText, httpGetQueryParam }
+seku fs { fsEzhuthuSorgal, fsCopyFile, fsFileSize, fsPadiSorgal, fsAzhikkavumSorgal }
+
+vagai Acc kattamaippu {
+    v : en;
+}
+
+virivu Acc {
+    seyal __add(rhs : Acc) : Acc { thiruppu Acc { v: suya.v + rhs.v }; }
+    seyal __mul(k : en) : Acc { thiruppu Acc { v: suya.v * k }; }
+    seyal __mod(m : en) : Acc { thiruppu Acc { v: suya.v % m }; }
+}
+
+seyal thodakkam() : en {
+    edu maari score : en = 0;
+
+    // 1. ovvondraga over 0..5, 0..=4, and Pattiyal<en>
+    edu maari rSum : en = 0;
+    ovvondraga i ul 0..5 {
+        rSum += i; // 0+1+2+3+4 = 10
+    }
+    ovvondraga j ul 1..=4 {
+        rSum += j; // +10 = 20
+    }
+    edu maari list := Pattiyal<en>(4);
+    list.serkkavum(5);
+    list.serkkavum(15);
+    list.serkkavum(25);
+    ovvondraga item ul list {
+        rSum += item; // +45 = 65
+    }
+    @(rSum == 65) enil { score += 25; } // 25
+
+    // 2. Compound assignment on overloaded struct operators & SIMD vectors
+    edu maari a := Acc { v: 10 };
+    a += Acc { v: 5 }; // 15
+    a *= 3;            // 45
+    a %= 16;           // 13
+    edu maari sv : v4f32 = v4f32!(1.0, 2.0, 3.0, 4.0);
+    sv += v4f32!(2.0); // (3, 4, 5, 6)
+    sv *= v4f32!(2.0); // (6, 8, 10, 12)
+    @(a.v == 13 && ((simd_hadd!(sv) aaga en) == 36)) enil {
+        score += 25; // 50
+    }
+
+    // 3. JSON DOM builders + compact serializer round-trip
+    edu root := jsonPorul();
+    root.putEntry("lang", jsonSorgal("Iyal\n\"v11\""));
+    root.putEntry("ok", jsonBool(aam));
+    root.putEntry("num", jsonEn(42));
+    root.putEntry("none", jsonVerumai());
+    edu arr := jsonPattiyal();
+    arr.pushItem(jsonEn(7));
+    arr.pushItem(jsonEn(9));
+    root.putEntry("arr", arr);
+    edu serialized := jsonEzhuthu(root);
+    edu parsed := jsonPadi(serialized);
+    @(parsed != verumai &&
+      sorgalSamam(parsed.saaviPeru("lang").sorgalPeru(), "Iyal\n\"v11\"") &&
+      parsed.saaviPeru("ok").boolPeru() &&
+      parsed.saaviPeru("num").intPeru() == 42 &&
+      parsed.saaviPeru("arr").uruPeru(1).intPeru() == 9) enil {
+        score += 25; // 75
+    }
+    jsonAzhikkavum(parsed);
+    jsonAzhikkavum(root);
+
+    // 4. HTTP status + query param, and FS copy/size
+    edu q := httpGetQueryParam("/search?q=iyal&page=2", "q");
+    edu p := httpGetQueryParam("/search?q=iyal&page=2", "page");
+    edu srcPath := ")IYAL" + srcFile + R"IYAL(";
+    edu dstPath := ")IYAL" + dstFile + R"IYAL(";
+    edu wOk := fsEzhuthuSorgal(srcPath, "hello-iyalc") ?? illai;
+    edu cOk := fsCopyFile(srcPath, dstPath) ?? illai;
+    edu sz : u_alavu = fsFileSize(dstPath) ?? (0 aaga u_alavu);
+    @(sorgalSamam(httpStatusText(404), "Not Found") &&
+      sorgalSamam(q, "iyal") && sorgalSamam(p, "2") &&
+      wOk && cOk && sz == (11 aaga u_alavu)) enil {
+        score += 25; // 100
+    }
+
+    thiruppu score;
+}
+)IYAL");
+    int rc = compileSrcAndJitRun(code);
+    fs::remove_all(tmpDir, ec);
+    IYAL_ASSERT_EQ(rc, 100);
+    return true;
+}
+
 int main()
 {
     std::vector<std::pair<std::string, bool (*)()>> tests = {
@@ -1093,6 +1196,7 @@ int main()
         {"v11_print_system_and_interpolation", test_print_system_and_interpolation},
         {"v11_stdlib_improvements", test_stdlib_improvements},
         {"v11_compiler_language_and_libs", test_compiler_language_and_libs_v11},
+        {"v11_wave2_ergonomics_and_json_fs_http", test_wave2_ergonomics_and_json_fs_http},
     };
 
     int passed = 0;

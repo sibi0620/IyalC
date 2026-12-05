@@ -330,3 +330,116 @@ seyal jsonAzhikkavum(node : *JsonMadhippu) : inmai {
     }
     free(node aaga *ezhuthu);
 }
+
+// JSON DOM builder constructors
+seyal jsonVerumai() : *JsonMadhippu {
+    thiruppu jsonAllocNode();
+}
+
+seyal jsonBool(b : boolium) : *JsonMadhippu {
+    edu n : *JsonMadhippu = jsonAllocNode();
+    n.kind = JsonVagai.J_BOOL;
+    n.bval = b;
+    thiruppu n;
+}
+
+seyal jsonEn(v : en) : *JsonMadhippu {
+    edu n : *JsonMadhippu = jsonAllocNode();
+    n.kind = JsonVagai.J_EN;
+    n.ival = v;
+    n.nval = v aaga thasam;
+    thiruppu n;
+}
+
+seyal jsonSorgal(s : sorgal) : *JsonMadhippu {
+    edu n : *JsonMadhippu = jsonAllocNode();
+    n.kind = JsonVagai.J_SORGAL;
+    n.sval = s;
+    thiruppu n;
+}
+
+seyal jsonPattiyal() : *JsonMadhippu {
+    edu n : *JsonMadhippu = jsonAllocNode();
+    n.kind = JsonVagai.J_PATTIYAL;
+    thiruppu n;
+}
+
+seyal jsonPorul() : *JsonMadhippu {
+    edu n : *JsonMadhippu = jsonAllocNode();
+    n.kind = JsonVagai.J_PORUL;
+    thiruppu n;
+}
+
+seyal jsonAppendEscaped(sb : *SorgalValar, s : sorgal) : inmai {
+    sb.serkkavumEzhuthu('"');
+    edu maari i : u_alavu = 0;
+    @(i < s.alavu) varai {
+        edu c : ezhuthu = s[i];
+        @(c == '"') enil {
+            sb.serkkavum("\\\"");
+        } ^(c == '\\') allathu enil {
+            sb.serkkavum("\\\\");
+        } ^(c == '\n') allathu enil {
+            sb.serkkavum("\\n");
+        } ^(c == '\r') allathu enil {
+            sb.serkkavum("\\r");
+        } ^(c == '\t') allathu enil {
+            sb.serkkavum("\\t");
+        } illayanil {
+            sb.serkkavumEzhuthu(c);
+        }
+        i += 1;
+    }
+    sb.serkkavumEzhuthu('"');
+}
+
+seyal jsonSerializeInto(sb : *SorgalValar, node : *JsonMadhippu) : inmai {
+    @(node == verumai || node.kind == JsonVagai.J_VERUMAI) enil {
+        sb.serkkavum("null");
+        thiruppu;
+    }
+    @(node.kind == JsonVagai.J_BOOL) enil {
+        sb.serkkavum(node.bval ? "true" : "false");
+        thiruppu;
+    }
+    @(node.kind == JsonVagai.J_EN) enil {
+        sb.serkkavumEn(node.ival);
+        thiruppu;
+    }
+    @(node.kind == JsonVagai.J_SORGAL) enil {
+        jsonAppendEscaped(sb, node.sval);
+        thiruppu;
+    }
+    @(node.kind == JsonVagai.J_PATTIYAL) enil {
+        sb.serkkavumEzhuthu('[');
+        edu maari i : en = 0;
+        @(i < node.item_count) varai {
+            @(i > 0) enil { sb.serkkavumEzhuthu(','); }
+            jsonSerializeInto(sb, node.items[i]);
+            i += 1;
+        }
+        sb.serkkavumEzhuthu(']');
+        thiruppu;
+    }
+    @(node.kind == JsonVagai.J_PORUL) enil {
+        sb.serkkavumEzhuthu('{');
+        edu maari i : en = 0;
+        @(i < node.obj_count) varai {
+            @(i > 0) enil { sb.serkkavumEzhuthu(','); }
+            jsonAppendEscaped(sb, node.keys[i]);
+            sb.serkkavumEzhuthu(':');
+            jsonSerializeInto(sb, node.vals[i]);
+            i += 1;
+        }
+        sb.serkkavumEzhuthu('}');
+        thiruppu;
+    }
+    sb.serkkavum("null");
+}
+
+// Compact JSON serializer ("jsonEzhuthu")
+seyal jsonEzhuthu(node : *JsonMadhippu) : sorgal {
+    edu maari sb := SorgalValar();
+    jsonSerializeInto(&sb, node);
+    thiruppu sb.sorgalAakku();
+}

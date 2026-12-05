@@ -143,7 +143,7 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
 ## 5. Paths, Filesystem, OS & Syscalls
 
 - **`std/path.iyal`:** `pathIsSep`, `pathJoin`, `pathFilename`, `pathParent`, `pathExt`, `pathStem`, `pathHasExt`, `pathIsAbs`.
-- **`std/fs.iyal`:** `fsUlladha`, `fsAdaippuUlladha`, `fsAdaippuUruvaakku`, `fsAzhi`, `fsPadiSorgal(path) : Mudivu<sorgal, en>`, `fsPadiVarigal(path) : Mudivu<Pattiyal<sorgal>, en>`, `fsEzhuthuSorgal`, `fsSerSorgal`, `fsListDir`, `fsAzhikkavumSorgal`.
+- **`std/fs.iyal`:** `fsUlladha`, `fsAdaippuUlladha`, `fsAdaippuUruvaakku`, `fsAzhi`, `fsPadiSorgal(path) : Mudivu<sorgal, en>`, `fsPadiVarigal(path) : Mudivu<Pattiyal<sorgal>, en>`, `fsEzhuthuSorgal`, `fsSerSorgal`, `fsCopyFile(src, dst)`, `fsFileSize(path)`, `fsListDir`, `fsAzhikkavumSorgal`.
 - **`std/os.iyal`:** `soozhalMadhippu`, `soozhalUlladha`, `soozhalAmaippu`, `nadappuIdam`, `kattalaiIyakku`, `kattalaiVeliyidu` (`KattalaiResult { output, exit_code }`), `neramSec`, `iyakkuClock`, `veliyeru`.
 - **`std/syscalls.iyal`:** `FD_STDIN`/`FD_STDOUT`/`FD_STDERR`, `O_*_IYAL`, `amaippuThira`, `amaippuPadi`, `amaippuEzhuthu`, `amaippuEzhuthuSorgal`, `stdoutEzhuthu`, `stderrEzhuthu`, `amaippuMoodu`, `amaippuNagar`, `seyalId`, `ninaivuMap`, `ninaivuUnmap`.
 
@@ -166,8 +166,8 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
 
 ### `std/packet.iyal`, `std/http.iyal` & `std/json.iyal`
 - **`PacketBuf(initial_cap = 128)`:** Wire-order encoder/decoder (`writeU8`/`U16Be`/`U32Be`/`U32Le`/`U64Be`/`writeSorgal`, `readU8`..`readSorgal`, `fromBytes`, `rewind`, `meettamai`, `azhi()`).
-- **`http`:** `HttpKori`, `HttpBathil`, `httpParseRequest`, `httpParseResponse`, `httpGetHeader(raw, key)` (case-insensitive), `httpFormatResponse`, `httpFormatGet`, `httpGetIpv4` (`Content-Length`-bounded reader).
-- **`json`:** `JsonVagai` (`JsonNull`, `JsonBool`, `JsonNumber`, `JsonString`, `JsonArray`, `JsonObject`), `jsonPadi(src) : *JsonMadhippu`, accessors (`vagaiKandu`, `boolPeru`, `intPeru`, `enPeru`, `sorgalPeru`, `alavuKandu`, `uruPeru`, `ulladha`, `saaviPeru`), and `jsonAzhikkavum`.
+- **`http`:** `HttpKori`, `HttpBathil`, `httpParseRequest`, `httpParseResponse`, `httpGetHeader(raw, key)` (case-insensitive), `httpGetQueryParam(path, key)`, `httpStatusText(status)`, `httpFormatResponse`, `httpFormatGet`, `httpGetIpv4` (`Content-Length`-bounded reader).
+- **`json`:** `JsonVagai` (`J_VERUMAI`, `J_BOOL`, `J_EN`, `J_SORGAL`, `J_PATTIYAL`, `J_PORUL`), `jsonPadi(src) : *JsonMadhippu`, DOM builders (`jsonVerumai`, `jsonBool`, `jsonEn`, `jsonSorgal`, `jsonPattiyal`, `jsonPorul`), `jsonEzhuthu(node) : sorgal` serializer, accessors (`vagaiKandu`, `boolPeru`, `intPeru`, `enPeru`, `sorgalPeru`, `alavuKandu`, `uruPeru`, `ulladha`, `saaviPeru`), `pushItem`, `putEntry`, and `jsonAzhikkavum`.
 
 ---
 

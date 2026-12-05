@@ -118,7 +118,7 @@ From lowest to highest precedence:
 ### Operator Overloading
 
 Inside `vaguppu` or `virivu` blocks, structs/classes can overload binary operators using:
-- `__add` (`+`), `__sub` (`-`), `__mul` (`*`), `__div` (`/`), `__mod` (`%`), `__eq` (`==`), `__ne` (`!=`), `__lt` (`<`), `__le` (`<=`), `__gt` (`>`), `__ge` (`>=`).
+- `__add` (`+`), `__sub` (`-`), `__mul` (`*`), `__div` (`/`), `__mod` (`%`), `__eq` (`==`), `__ne` (`!=`), `__lt` (`<`), `__le` (`<=`), `__gt` (`>`), `__ge` (`>=`). Also automatically powers compound assignments (`+=`, `-=`, `*=`, `/=`, `%=`) as well as SIMD vector compound ops.
 
 ---
 
@@ -178,9 +178,11 @@ ovvoru (edu maari i : en = 0; i < 10; i += 1) {
     @(i % 2 == 0) enil { thodaru; }
 }
 
-// Range / slice foreach (0..n exclusive, 0..=n inclusive)
+// Range, slice, sorgal, or Pattiyal foreach (0..n exclusive, 0..=n inclusive)
 ovvondraga i ul 0..10 { achidu("% ", i); }
+ovvondraga j ul 0..=5 { achidu("% ", j); }
 ovvondraga item ul mySlice { ... }
+ovvondraga item ul myPattiyal { ... }   // Any class with alavuKandu() & edukkavum(idx)
 
 // Unconditional infinite loop
 sutri { @(done) enil { niruthu; } }

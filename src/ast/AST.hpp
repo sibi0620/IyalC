@@ -327,6 +327,8 @@ struct ForStmt : Stmt {
 struct ForeachStmt : Stmt {
     std::string varName;
     std::unique_ptr<Expr> collection;
+    std::unique_ptr<Expr> rangeEnd; // non-null for a..b or a..=b range loops
+    bool rangeInclusive = false;
     std::unique_ptr<BlockStmt> body;
 };
 
