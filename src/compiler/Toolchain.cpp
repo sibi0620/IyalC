@@ -236,8 +236,8 @@ bool Toolchain::linkObjects(const std::vector<std::string>& objPaths,
     }
     std::string tmpIconObj;
     std::string tmpIconRc;
-    if (!opts.noIcon && isWindowsTarget(opts)) {
-        if (!opts.iconPath.empty()) {
+    if (!opts.noIcon && !opts.iconPath.empty()) {
+        if (isWindowsTarget(opts)) {
             std::string iconErr;
             if (!compileIconResourceObj(opts.iconPath, exeDir, opts, tmpIconObj, tmpIconRc, iconErr)) {
                 errOut = iconErr;
@@ -245,16 +245,8 @@ bool Toolchain::linkObjects(const std::vector<std::string>& objPaths,
             }
             linkCmd += " \"" + tmpIconObj + "\"";
         } else {
-            fs::path defIco = resolveIconPath("default", exeDir);
-            if (!defIco.empty()) {
-                std::string iconErr;
-                if (compileIconResourceObj(defIco.string(), exeDir, opts, tmpIconObj, tmpIconRc, iconErr)) {
-                    linkCmd += " \"" + tmpIconObj + "\"";
-                }
-            }
+            std::cerr << "Note: '--icon' embeds icons in Windows PE executables; ignored for non-Windows target.\n";
         }
-    } else if (!opts.iconPath.empty() && !opts.noIcon) {
-        std::cerr << "Note: '--icon' embeds icons in Windows PE executables; ignored for non-Windows target.\n";
     }
     fs::path rtPath = findRuntimeBridge(opts.inputPath, exeDir);
     if (!rtPath.empty()) {

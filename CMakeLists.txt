@@ -117,13 +117,13 @@ add_test(NAME Phase7_Diagnostics COMMAND test_phase7)
 add_executable(iyal-lsp src/lsp/main.cpp)
 target_link_libraries(iyal-lsp PRIVATE iyal_semantics iyal_diagnostics)
 if(WIN32)
-    target_sources(iyal-lsp PRIVATE assets/iyal.rc)
+    target_sources(iyal-lsp PRIVATE assets/iyal-lsp.rc)
 endif()
 
 # Code Formatter (iyal-fmt)
 add_executable(iyal-fmt src/fmt/main.cpp)
 if(WIN32)
-    target_sources(iyal-fmt PRIVATE assets/iyal.rc)
+    target_sources(iyal-fmt PRIVATE assets/iyal-fmt.rc)
 endif()
 
 # Phase 8: Compiler Pipeline & CLI Driver
@@ -241,6 +241,6 @@ endif()
 
 install(TARGETS iyal-lsp iyal-fmt RUNTIME DESTINATION bin)
 install(DIRECTORY std runtime DESTINATION .)
-install(FILES assets/iyal.ico assets/iyal.svg assets/iyal-file.svg DESTINATION share/iyal/icons)
+install(FILES assets/iyal.ico assets/iyal-lsp.ico assets/iyal-fmt.ico assets/iyal.svg assets/iyal-file.svg assets/iyal-lsp.svg assets/iyal-fmt.svg DESTINATION share/iyal/icons)
 
 enable_testing()
