@@ -144,6 +144,7 @@ enum class TokenKind {
     AMP_AMP,        // &&
     PIPE,           // |
     PIPE_PIPE,      // ||
+    PIPE_GT,        // |>
 };
 
 struct Token {

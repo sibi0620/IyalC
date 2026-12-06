@@ -217,6 +217,7 @@ const char* tokenKindToString(TokenKind kind) {
         case TokenKind::AMP_AMP: return "&&";
         case TokenKind::PIPE: return "|";
         case TokenKind::PIPE_PIPE: return "||";
+        case TokenKind::PIPE_GT: return "|>";
     }
     return "UNKNOWN";
 }
@@ -531,6 +532,7 @@ Token Lexer::nextToken() {
             return makeToken(TokenKind::AMP, startOff, startLine, startCol);
         case '|':
             if (match('|')) return makeToken(TokenKind::PIPE_PIPE, startOff, startLine, startCol);
+            if (match('>')) return makeToken(TokenKind::PIPE_GT, startOff, startLine, startCol);
             return makeToken(TokenKind::PIPE, startOff, startLine, startCol);
         default:
             addError({filename_, startLine, startCol, startOff, 1},

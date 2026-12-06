@@ -1005,6 +1005,12 @@ namespace iyal
             return std::make_unique<SliceTypeNode>(loc, typePtrToSyntheticNode(t->elementType, loc));
         case TypeKind::ARRAY:
             return std::make_unique<ArrayTypeNode>(loc, typePtrToSyntheticNode(t->elementType, loc), t->arraySize);
+        case TypeKind::TUPLE: {
+            std::vector<std::unique_ptr<TypeNode>> els;
+            for (const auto &el : t->tupleElements)
+                els.push_back(typePtrToSyntheticNode(el, loc));
+            return std::make_unique<TupleTypeNode>(loc, std::move(els));
+        }
         default:
             return std::make_unique<NamedTypeNode>(loc, t->name);
         }
@@ -1042,6 +1048,15 @@ namespace iyal
         {
             if (argTy->kind == TypeKind::ARRAY)
                 unifyGenericParamPattern(arr->elementType.get(), argTy->elementType, tparams, inferred);
+            return;
+        }
+        if (auto *tup = dynamic_cast<const TupleTypeNode *>(pat))
+        {
+            if (argTy->kind == TypeKind::TUPLE && tup->elements.size() == argTy->tupleElements.size())
+            {
+                for (size_t i = 0; i < tup->elements.size(); ++i)
+                    unifyGenericParamPattern(tup->elements[i].get(), argTy->tupleElements[i], tparams, inferred);
+            }
             return;
         }
     }
@@ -1142,6 +1157,13 @@ namespace iyal
             }
             ft->returnType = resolveTypeNode(ftn->returnType.get());
             return ft;
+        }
+        if (auto *tup = dynamic_cast<const TupleTypeNode *>(node))
+        {
+            std::vector<TypePtr> elems;
+            for (const auto &el : tup->elements)
+                elems.push_back(resolveTypeNode(el.get()));
+            return types::tuple(std::move(elems));
         }
         return types::error();
     }
@@ -1913,18 +1935,13 @@ namespace iyal
         else if (auto *rs = dynamic_cast<const ReturnStmt *>(stmt))
         {
             TypePtr retTy = rs->value ? checkExpr(rs->value.get()) : types::inmai();
-            bool litOk = rs->value &&
-                         ((dynamic_cast<const IntLitExpr *>(rs->value.get()) && currentReturnType_ && currentReturnType_->isInteger()) ||
-                          (dynamic_cast<const FloatLitExpr *>(rs->value.get()) && currentReturnType_ && currentReturnType_->isFloat()));
+            bool litOk = rs->value && currentReturnType_ &&
+                         tryNarrowLiteralExpr(currentReturnType_, rs->value.get());
             if (currentReturnType_ && !litOk && !isAssignable(currentReturnType_, retTy))
             {
                 error(rs->loc,
                       "Return type mismatch: expected '" + currentReturnType_->toString() +
                           "', got '" + retTy->toString() + "'");
-            }
-            else if (litOk && rs->value)
-            {
-                exprTypes_[rs->value.get()] = currentReturnType_;
             }
         }
         else if (auto *br = dynamic_cast<const BreakStmt *>(stmt))
@@ -2046,6 +2063,34 @@ namespace iyal
     {
         TypePtr initTy = checkExpr(decl->initializer.get());
         destructureTypes_[decl] = initTy;
+        if (decl->isTuple)
+        {
+            if (!initTy || initTy->kind != TypeKind::TUPLE)
+            {
+                if (initTy && initTy->kind != TypeKind::ERROR_TYPE)
+                {
+                    error(decl->loc, "Tuple destructuring requires a tuple value, got '" +
+                                         initTy->toString() + "'");
+                }
+                return;
+            }
+            if (decl->bindings.size() > initTy->tupleElements.size())
+            {
+                error(decl->loc, "Tuple destructuring binds " + std::to_string(decl->bindings.size()) +
+                                     " element(s), but tuple only has " +
+                                     std::to_string(initTy->tupleElements.size()));
+            }
+            for (size_t i = 0; i < decl->bindings.size() && i < initTy->tupleElements.size(); ++i)
+            {
+                const auto &b = decl->bindings[i];
+                if (!declareSymbol({b.localName, initTy->tupleElements[i], b.isMutable, false, false,
+                                    b.loc, true, false, true}))
+                {
+                    error(b.loc, "Redeclaration of '" + b.localName + "' in the same scope");
+                }
+            }
+            return;
+        }
         if (!initTy || (initTy->kind != TypeKind::STRUCT && initTy->kind != TypeKind::CLASS))
         {
             if (initTy && initTy->kind != TypeKind::ERROR_TYPE)
@@ -2143,17 +2188,21 @@ namespace iyal
         {
             error(stmt->loc, "Compound assignment requires numeric target type, got '" + targetTy->toString() + "'");
         }
-        bool litOk = (dynamic_cast<const IntLitExpr *>(stmt->value.get()) && targetTy->isInteger()) ||
-                     (dynamic_cast<const FloatLitExpr *>(stmt->value.get()) && targetTy->isFloat());
+        if ((stmt->op == TokenKind::SLASH_EQ || stmt->op == TokenKind::PERCENT_EQ) &&
+            targetTy->isInteger())
+        {
+            int64_t dv = 0;
+            if (evalConstInt(stmt->value.get(), dv) && dv == 0)
+            {
+                warn(stmt->loc, "Division or modulo by constant zero");
+            }
+        }
+        bool litOk = tryNarrowLiteralExpr(targetTy, stmt->value.get());
         if (!litOk && !isAssignable(targetTy, valTy))
         {
             error(stmt->loc,
                   "Cannot assign value of type '" + valTy->toString() + "' to '" +
                       targetTy->toString() + "'");
-        }
-        if (litOk)
-        {
-            exprTypes_[stmt->value.get()] = targetTy;
         }
     }
 
@@ -2161,6 +2210,22 @@ namespace iyal
     {
         if (!targetTy || !expr)
             return false;
+        if (targetTy->kind == TypeKind::TUPLE)
+        {
+            auto *tl = dynamic_cast<const TupleLitExpr *>(expr);
+            if (!tl || tl->elements.size() != targetTy->tupleElements.size())
+                return false;
+            for (size_t i = 0; i < tl->elements.size(); ++i)
+            {
+                if (!tryNarrowLiteralExpr(targetTy->tupleElements[i], tl->elements[i].get()) &&
+                    !isAssignable(targetTy->tupleElements[i], getExprType(tl->elements[i].get())))
+                {
+                    return false;
+                }
+            }
+            exprTypes_[expr] = targetTy;
+            return true;
+        }
         auto *un = dynamic_cast<const UnaryExpr *>(expr);
         const Expr *inner = (un && un->op == TokenKind::MINUS) ? un->operand.get() : expr;
         bool match = (targetTy->isInteger() && dynamic_cast<const IntLitExpr *>(inner)) ||
@@ -2982,6 +3047,14 @@ namespace iyal
                     error(bin->loc, "Binary arithmetic operands must have matching types: '" +
                                         l->toString() + "' vs '" + r->toString() + "'");
                 }
+                if ((bin->op == TokenKind::SLASH || bin->op == TokenKind::PERCENT) && l->isInteger())
+                {
+                    int64_t dv = 0;
+                    if (evalConstInt(bin->rhs.get(), dv) && dv == 0)
+                    {
+                        warn(bin->loc, "Division or modulo by constant zero");
+                    }
+                }
                 result = l;
                 break;
             case TokenKind::PIPE:
@@ -3122,6 +3195,21 @@ namespace iyal
                 else
                 {
                     error(mem->loc, "'oppu " + baseTy->name + "' has no method '" + mem->member + "'");
+                }
+            }
+            else if (baseTy->kind == TypeKind::TUPLE)
+            {
+                bool allDigits = !mem->member.empty() &&
+                                 std::all_of(mem->member.begin(), mem->member.end(),
+                                             [](unsigned char ch) { return std::isdigit(ch) != 0; });
+                size_t idx = allDigits ? std::stoull(mem->member) : static_cast<size_t>(-1);
+                if (allDigits && idx < baseTy->tupleElements.size())
+                {
+                    result = baseTy->tupleElements[idx];
+                }
+                else
+                {
+                    error(mem->loc, "Tuple '" + baseTy->toString() + "' has no element '." + mem->member + "'");
                 }
             }
             else if (baseTy->kind == TypeKind::SORGAL || baseTy->kind == TypeKind::SLICE ||
@@ -3317,6 +3405,16 @@ namespace iyal
             {
                 error(idx->index->loc, "Array index must be an integer type");
             }
+            if (arrTy->kind == TypeKind::ARRAY && arrTy->arraySize > 0)
+            {
+                int64_t constIdx = 0;
+                if (evalConstInt(idx->index.get(), constIdx) &&
+                    (constIdx < 0 || static_cast<uint64_t>(constIdx) >= arrTy->arraySize))
+                {
+                    error(idx->index->loc, "Array index " + std::to_string(constIdx) +
+                                               " out of bounds for '" + arrTy->toString() + "'");
+                }
+            }
             if (arrTy->kind == TypeKind::ARRAY || arrTy->kind == TypeKind::POINTER ||
                 arrTy->kind == TypeKind::SLICE)
             {
@@ -3492,6 +3590,16 @@ namespace iyal
                 }
                 result = types::array(elemTy, al->elements.size());
             }
+        }
+        else if (auto *tl = dynamic_cast<const TupleLitExpr *>(expr))
+        {
+            std::vector<TypePtr> elemTypes;
+            elemTypes.reserve(tl->elements.size());
+            for (const auto &el : tl->elements)
+            {
+                elemTypes.push_back(checkExpr(el.get()));
+            }
+            result = types::tuple(std::move(elemTypes));
         }
         else if (auto *sz = dynamic_cast<const SizeOfExpr *>(expr))
         {
@@ -3895,6 +4003,16 @@ namespace iyal
             target->elementType && value->elementType &&
             target->elementType->equals(*value->elementType))
         {
+            return true;
+        }
+        if (target->kind == TypeKind::TUPLE && value->kind == TypeKind::TUPLE &&
+            target->tupleElements.size() == value->tupleElements.size())
+        {
+            for (size_t i = 0; i < target->tupleElements.size(); ++i)
+            {
+                if (!isAssignable(target->tupleElements[i], value->tupleElements[i]))
+                    return false;
+            }
             return true;
         }
         if (target->kind == TypeKind::INTERFACE)

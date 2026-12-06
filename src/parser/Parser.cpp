@@ -487,7 +487,27 @@ std::unique_ptr<FuncDecl> Parser::parseFuncDecl(bool isPublic) {
         retType = parseType();
     }
 
-    auto body = parseBlock();
+    std::unique_ptr<BlockStmt> body;
+    if (match(TokenKind::FAT_ARROW)) {
+        SourceLocation arrowLoc = previous().loc;
+        auto exprVal = parseExpr();
+        expect(TokenKind::SEMICOLON, "Expected ';' after '=>' function body");
+        body = std::make_unique<BlockStmt>(arrowLoc);
+        bool returnsVoid = !retType;
+        if (auto* p = dynamic_cast<const PrimitiveTypeNode*>(retType.get())) {
+            if (p->kind == TokenKind::KW_INMAI) returnsVoid = true;
+        }
+        if (returnsVoid) {
+            body->statements.push_back(std::make_unique<ExprStmt>(arrowLoc, std::move(exprVal)));
+        } else {
+            auto rs = std::make_unique<ReturnStmt>();
+            rs->loc = arrowLoc;
+            rs->value = std::move(exprVal);
+            body->statements.push_back(std::move(rs));
+        }
+    } else {
+        body = parseBlock();
+    }
     auto fn = std::make_unique<FuncDecl>();
     fn->loc = loc;
     fn->name = std::move(name);
@@ -778,6 +798,22 @@ std::unique_ptr<TypeNode> Parser::parseType() {
     if (match(TokenKind::STAR)) {
         return std::make_unique<PointerTypeNode>(loc, parseType());
     }
+    if (match(TokenKind::LPAREN)) {
+        auto first = parseType();
+        if (match(TokenKind::COMMA)) {
+            std::vector<std::unique_ptr<TypeNode>> elems;
+            elems.push_back(std::move(first));
+            if (!check(TokenKind::RPAREN)) {
+                do {
+                    elems.push_back(parseType());
+                } while (match(TokenKind::COMMA));
+            }
+            expect(TokenKind::RPAREN, "Expected ')' after tuple type");
+            return std::make_unique<TupleTypeNode>(loc, std::move(elems));
+        }
+        expect(TokenKind::RPAREN, "Expected ')' after type");
+        return first;
+    }
     if (match(TokenKind::LBRACKET)) {
         auto elem = parseType();
         if (match(TokenKind::SEMICOLON)) {
@@ -850,7 +886,8 @@ std::unique_ptr<BlockStmt> Parser::parseBlock() {
 }
 
 std::unique_ptr<Stmt> Parser::parseStmt() {
-    if (check(TokenKind::KW_EDU) && peek(1).kind == TokenKind::LBRACE) {
+    if (check(TokenKind::KW_EDU) &&
+        (peek(1).kind == TokenKind::LBRACE || peek(1).kind == TokenKind::LPAREN)) {
         return parseDestructureDecl();
     }
     if (check(TokenKind::KW_EDU)) return parseVarDecl(false);
@@ -881,21 +918,34 @@ std::unique_ptr<Stmt> Parser::parseStmt() {
 std::unique_ptr<DestructureDeclStmt> Parser::parseDestructureDecl() {
     SourceLocation loc = peek().loc;
     expect(TokenKind::KW_EDU, "Expected 'edu'");
-    expect(TokenKind::LBRACE, "Expected '{' in destructuring binding");
     auto stmt = std::make_unique<DestructureDeclStmt>();
     stmt->loc = loc;
-    while (!check(TokenKind::RBRACE) && !isAtEnd()) {
-        bool isMut = match(TokenKind::KW_MAARI);
-        const Token& fieldTok = expect(TokenKind::IDENT, "Expected field name in destructuring '{ ... }'");
-        std::string localName = fieldTok.lexeme;
-        if (match(TokenKind::COLON)) {
-            const Token& aliasTok = expect(TokenKind::IDENT, "Expected local variable name after ':'");
-            localName = aliasTok.lexeme;
+    if (match(TokenKind::LPAREN)) {
+        stmt->isTuple = true;
+        size_t idx = 0;
+        while (!check(TokenKind::RPAREN) && !isAtEnd()) {
+            bool isMut = match(TokenKind::KW_MAARI);
+            const Token& varTok = expect(TokenKind::IDENT, "Expected variable name in tuple destructuring '(...)'");
+            stmt->bindings.push_back(DestructureBinding{
+                varTok.loc, std::to_string(idx++), varTok.lexeme, isMut});
+            if (!match(TokenKind::COMMA)) break;
         }
-        stmt->bindings.push_back(DestructureBinding{fieldTok.loc, fieldTok.lexeme, std::move(localName), isMut});
-        if (!match(TokenKind::COMMA)) break;
+        expect(TokenKind::RPAREN, "Expected ')' at end of tuple destructuring pattern");
+    } else {
+        expect(TokenKind::LBRACE, "Expected '{' or '(' in destructuring binding");
+        while (!check(TokenKind::RBRACE) && !isAtEnd()) {
+            bool isMut = match(TokenKind::KW_MAARI);
+            const Token& fieldTok = expect(TokenKind::IDENT, "Expected field name in destructuring '{ ... }'");
+            std::string localName = fieldTok.lexeme;
+            if (match(TokenKind::COLON)) {
+                const Token& aliasTok = expect(TokenKind::IDENT, "Expected local variable name after ':'");
+                localName = aliasTok.lexeme;
+            }
+            stmt->bindings.push_back(DestructureBinding{fieldTok.loc, fieldTok.lexeme, std::move(localName), isMut});
+            if (!match(TokenKind::COMMA)) break;
+        }
+        expect(TokenKind::RBRACE, "Expected '}' at end of destructuring pattern");
     }
-    expect(TokenKind::RBRACE, "Expected '}' at end of destructuring pattern");
     if (!match(TokenKind::COLON_EQ) && !match(TokenKind::EQ)) {
         reportError(peek().loc, "Expected ':=' or '=' after destructuring pattern");
         throw ParsePanic();
@@ -1239,7 +1289,30 @@ bool Parser::hasTernaryColonAhead() const {
     }
 }
 
-std::unique_ptr<Expr> Parser::parseExpr() { return parseTernary(); }
+std::unique_ptr<Expr> Parser::parseExpr() { return parsePipeline(); }
+
+std::unique_ptr<Expr> Parser::parsePipeline() {
+    auto expr = parseTernary();
+    while (match(TokenKind::PIPE_GT)) {
+        SourceLocation pipeLoc = previous().loc;
+        auto rhs = parseTernary();
+        if (auto* call = dynamic_cast<CallExpr*>(rhs.get())) {
+            call->args.insert(call->args.begin(), std::move(expr));
+            if (!call->argNames.empty()) {
+                call->argNames.insert(call->argNames.begin(), "");
+            }
+            expr = std::move(rhs);
+        } else if (dynamic_cast<IdentExpr*>(rhs.get()) || dynamic_cast<MemberExpr*>(rhs.get())) {
+            std::vector<std::unique_ptr<Expr>> args;
+            args.push_back(std::move(expr));
+            expr = std::make_unique<CallExpr>(pipeLoc, std::move(rhs), std::move(args));
+        } else {
+            reportError(pipeLoc, "Expected function name or call expression on right side of '|>'");
+            throw ParsePanic();
+        }
+    }
+    return expr;
+}
 
 std::unique_ptr<Expr> Parser::parseTernary() {
     auto cond = parseCoalesce();
@@ -1442,13 +1515,15 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
         } else if (match(TokenKind::DOT)) {
             SourceLocation loc = previous().loc;
             std::string memName;
-            if (check(TokenKind::IDENT) || check(TokenKind::KW_ALAVU)) {
+            if (check(TokenKind::IDENT) || check(TokenKind::KW_ALAVU) || check(TokenKind::INT_LIT)) {
                 memName = advance().lexeme;
             } else {
                 reportError(peek().loc, "Expected member name after '.' (found '" + peek().lexeme + "')");
                 throw ParsePanic();
             }
-            if (auto* qualId = dynamic_cast<IdentExpr*>(expr.get()); qualId && qualId->typeArgs.empty()) {
+            if (auto* qualId = dynamic_cast<IdentExpr*>(expr.get());
+                qualId && qualId->typeArgs.empty() && !memName.empty() &&
+                !std::isdigit(static_cast<unsigned char>(memName[0]))) {
                 size_t savedPos = pos_;
                 size_t savedErrs = errors_.size();
                 std::vector<std::unique_ptr<TypeNode>> typeArgs;
@@ -1578,6 +1653,17 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
     }
     if (match(TokenKind::LPAREN)) {
         auto inner = parseExpr();
+        if (match(TokenKind::COMMA)) {
+            std::vector<std::unique_ptr<Expr>> elems;
+            elems.push_back(std::move(inner));
+            if (!check(TokenKind::RPAREN)) {
+                do {
+                    elems.push_back(parseExpr());
+                } while (match(TokenKind::COMMA));
+            }
+            expect(TokenKind::RPAREN, "Expected ')' at end of tuple literal");
+            return std::make_unique<TupleLitExpr>(tok.loc, std::move(elems));
+        }
         expect(TokenKind::RPAREN, "Expected ')' after expression");
         return inner;
     }

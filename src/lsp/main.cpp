@@ -5,6 +5,7 @@
 #include <cstdlib>
 #include <filesystem>
 #include <fstream>
+#include <functional>
 #include <iostream>
 #include <sstream>
 #include <string>
@@ -250,6 +251,7 @@ struct DocState {
     std::string path;
     std::unordered_map<std::string, iyal::Symbol> symbols;
     std::shared_ptr<iyal::SemanticAnalyzer> sema;
+    std::shared_ptr<iyal::Program> program;
 };
 
 struct ModuleEntry {
@@ -262,6 +264,7 @@ struct ModuleExportItem {
     std::string name;
     int completionKind; // 3=Func, 7=Class, 22=Struct, 13=Enum, 8=Interface, 21=Const
     std::string detail;
+    iyal::SourceLocation loc{};
 };
 
 std::string typeNodeToDisplay(const iyal::TypeNode* tn) {
@@ -297,6 +300,15 @@ std::string typeNodeToDisplay(const iyal::TypeNode* tn) {
             s += typeNodeToDisplay(fn->paramTypes[i].get());
         }
         s += ") : " + typeNodeToDisplay(fn->returnType.get());
+        return s;
+    }
+    if (auto* tup = dynamic_cast<const iyal::TupleTypeNode*>(tn)) {
+        std::string s = "(";
+        for (size_t i = 0; i < tup->elements.size(); ++i) {
+            if (i > 0) s += ", ";
+            s += typeNodeToDisplay(tup->elements[i].get());
+        }
+        s += ")";
         return s;
     }
     return "?";
@@ -516,7 +528,7 @@ std::vector<ModuleExportItem> listModuleExports(const std::string& modName,
             for (const auto& s : parsed->declarations) {
                 if (auto* fn = dynamic_cast<const iyal::FuncDecl*>(s.get())) {
                     if (fn->isPublic && fn->name != "thodakkam") {
-                        exports.push_back({fn->name, 3, formatFuncSignature(fn->name, fn)});
+                        exports.push_back({fn->name, 3, formatFuncSignature(fn->name, fn), fn->loc});
                     }
                 }
             }
@@ -528,24 +540,24 @@ std::vector<ModuleExportItem> listModuleExports(const std::string& modName,
     for (const auto& s : prog->declarations) {
         if (auto* fn = dynamic_cast<const iyal::FuncDecl*>(s.get())) {
             if (fn->isPublic && fn->name != "thodakkam") {
-                exports.push_back({fn->name, 3, formatFuncSignature(fn->name, fn)});
+                exports.push_back({fn->name, 3, formatFuncSignature(fn->name, fn), fn->loc});
             }
         } else if (auto* ext = dynamic_cast<const iyal::ExternDecl*>(s.get())) {
             if (ext->isPublic) {
-                exports.push_back({ext->name, 3, formatExternSignature(ext->name, ext)});
+                exports.push_back({ext->name, 3, formatExternSignature(ext->name, ext), ext->loc});
             }
         } else if (auto* st = dynamic_cast<const iyal::StructDecl*>(s.get())) {
-            if (st->isPublic) exports.push_back({st->name, 22, "vagai " + st->name + " kattamaippu"});
+            if (st->isPublic) exports.push_back({st->name, 22, "vagai " + st->name + " kattamaippu", st->loc});
         } else if (auto* cls = dynamic_cast<const iyal::ClassDecl*>(s.get())) {
-            if (cls->isPublic) exports.push_back({cls->name, 7, "vagai " + cls->name + " vaguppu"});
+            if (cls->isPublic) exports.push_back({cls->name, 7, "vagai " + cls->name + " vaguppu", cls->loc});
         } else if (auto* en = dynamic_cast<const iyal::EnumDecl*>(s.get())) {
-            if (en->isPublic) exports.push_back({en->name, 13, "vagai " + en->name + " pattiyal"});
+            if (en->isPublic) exports.push_back({en->name, 13, "vagai " + en->name + " pattiyal", en->loc});
         } else if (auto* iface = dynamic_cast<const iyal::InterfaceDecl*>(s.get())) {
-            if (iface->isPublic) exports.push_back({iface->name, 8, "vagai " + iface->name + " oppu"});
+            if (iface->isPublic) exports.push_back({iface->name, 8, "vagai " + iface->name + " oppu", iface->loc});
         } else if (auto* vd = dynamic_cast<const iyal::VarDeclStmt*>(s.get())) {
             if (vd->isPublic) {
                 std::string tStr = vd->typeAnnotation ? typeNodeToDisplay(vd->typeAnnotation.get()) : "maradha";
-                exports.push_back({vd->name, 21, vd->name + " : " + tStr});
+                exports.push_back({vd->name, 21, vd->name + " : " + tStr, vd->loc});
             }
         }
     }
@@ -648,6 +660,11 @@ void analyzeAndPublish(const std::string& uri, const std::string& text,
         state.symbols = std::move(prevState.symbols);
         state.sema = std::move(prevState.sema);
     }
+    if (fe.program && !fe.program->declarations.empty()) {
+        state.program = std::shared_ptr<iyal::Program>(std::move(fe.program));
+    } else {
+        state.program = std::move(prevState.program);
+    }
 
     std::vector<DiagItem> diags;
     diags.reserve(fe.diagnostics.size());
@@ -748,6 +765,111 @@ const std::unordered_map<std::string, std::string>& keywordDocs() {
     return docs;
 }
 
+bool findCallContextAt(const std::string& text, int line0, int char0,
+                       std::string& outCallee, std::string& outReceiver, int& outArgIndex) {
+    outCallee.clear();
+    outReceiver.clear();
+    outArgIndex = 0;
+
+    int curLine = 0;
+    size_t idx = 0;
+    while (idx < text.size() && curLine < line0) {
+        if (text[idx] == '\n') ++curLine;
+        ++idx;
+    }
+    size_t cursor = std::min(text.size(), idx + static_cast<size_t>(std::max(0, char0)));
+    if (cursor == 0) return false;
+
+    int parenDepth = 0;
+    int bracketDepth = 0;
+    int braceDepth = 0;
+    size_t openParenPos = std::string::npos;
+    for (size_t i = cursor; i > 0; --i) {
+        char c = text[i - 1];
+        if (c == '"') {
+            // Walk back out of string literal
+            --i;
+            while (i > 0) {
+                if (text[i - 1] == '"' && (i < 2 || text[i - 2] != '\\')) break;
+                --i;
+            }
+            continue;
+        }
+        if (c == ')') ++parenDepth;
+        else if (c == ']') ++bracketDepth;
+        else if (c == '}') ++braceDepth;
+        else if (c == '[') {
+            if (bracketDepth > 0) --bracketDepth;
+        } else if (c == '{') {
+            if (braceDepth > 0) --braceDepth;
+        } else if (c == ',') {
+            if (parenDepth == 0 && bracketDepth == 0 && braceDepth == 0) ++outArgIndex;
+        } else if (c == '(') {
+            if (parenDepth == 0 && bracketDepth == 0 && braceDepth == 0) {
+                openParenPos = i - 1;
+                break;
+            }
+            if (parenDepth > 0) --parenDepth;
+        }
+    }
+    if (openParenPos == std::string::npos) return false;
+
+    auto isIdent = [](char ch) {
+        return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_';
+    };
+    size_t pos = openParenPos;
+    while (pos > 0 && std::isspace(static_cast<unsigned char>(text[pos - 1]))) --pos;
+    size_t calleeEnd = pos;
+    while (pos > 0 && isIdent(text[pos - 1])) --pos;
+    if (pos == calleeEnd) return false;
+    outCallee = text.substr(pos, calleeEnd - pos);
+
+    while (pos > 0 && std::isspace(static_cast<unsigned char>(text[pos - 1]))) --pos;
+    if (pos > 0 && text[pos - 1] == '.') {
+        --pos;
+        while (pos > 0 && std::isspace(static_cast<unsigned char>(text[pos - 1]))) --pos;
+        size_t recvEnd = pos;
+        while (pos > 0 && isIdent(text[pos - 1])) --pos;
+        if (pos < recvEnd) outReceiver = text.substr(pos, recvEnd - pos);
+    }
+    return true;
+}
+
+std::string formatTypeSignatureHelp(const std::string& fnName,
+                                    const iyal::TypePtr& fnTy,
+                                    std::vector<std::string>& outParamLabels) {
+    outParamLabels.clear();
+    if (!fnTy || fnTy->kind != iyal::TypeKind::FUNCTION) return "";
+    std::ostringstream oss;
+    oss << fnName << "(";
+    for (size_t i = 0; i < fnTy->paramTypes.size(); ++i) {
+        if (i > 0) oss << ", ";
+        std::string pName = (i < fnTy->paramNames.size() && !fnTy->paramNames[i].empty())
+                                ? fnTy->paramNames[i]
+                                : ("arg" + std::to_string(i));
+        std::string pTy = fnTy->paramTypes[i] ? fnTy->paramTypes[i]->toString() : "?";
+        std::string pStr = pName + " : " + pTy;
+        outParamLabels.push_back(pStr);
+        oss << pStr;
+    }
+    if (fnTy->isVariadic) {
+        if (!fnTy->paramTypes.empty()) oss << ", ";
+        oss << "...";
+        outParamLabels.push_back("...");
+    }
+    oss << ") : " << (fnTy->returnType ? fnTy->returnType->toString() : "inmai");
+    return oss.str();
+}
+
+std::string lspRangeJson(uint32_t line1, uint32_t col1, uint32_t len) {
+    uint32_t l0 = line1 > 0 ? line1 - 1 : 0;
+    uint32_t c0 = col1 > 0 ? col1 - 1 : 0;
+    return "{\"start\":{\"line\":" + std::to_string(l0) +
+           ",\"character\":" + std::to_string(c0) +
+           "},\"end\":{\"line\":" + std::to_string(l0) +
+           ",\"character\":" + std::to_string(c0 + std::max<uint32_t>(1, len)) + "}}";
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -787,6 +909,8 @@ int main(int argc, char** argv) {
             std::string resp = "{\"jsonrpc\":\"2.0\",\"id\":" + idJson +
                                ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,"
                                "\"hoverProvider\":true,\"definitionProvider\":true,"
+                               "\"documentSymbolProvider\":true,"
+                               "\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\",\"]},"
                                "\"completionProvider\":{\"triggerCharacters\":[\".\",\":\",\" \",\"{\",\",\",\"$\"]}},"
                                "\"serverInfo\":{\"name\":\"iyal-lsp\",\"version\":\"" IYAL_VERSION "\"}}}";
             sendLspMessage(resp);
@@ -877,26 +1001,264 @@ int main(int argc, char** argv) {
                 if (td && pos) {
                     auto it = docs.find(td->getStr("uri"));
                     if (it != docs.end()) {
-                        std::string word = wordAtPosition(
-                            it->second.text, pos->getInt("line"), pos->getInt("character"));
+                        int line0 = pos->getInt("line");
+                        int char0 = pos->getInt("character");
+                        std::string word = wordAtPosition(it->second.text, line0, char0);
                         auto symIt = it->second.symbols.find(word);
                         if (symIt != it->second.symbols.end() && symIt->second.loc.line > 0) {
                             const auto& loc = symIt->second.loc;
-                            uint32_t l0 = loc.line - 1;
-                            uint32_t c0 = loc.column > 0 ? loc.column - 1 : 0;
                             std::string targetUri = (loc.filename == "<input>" || loc.filename.empty())
                                                         ? td->getStr("uri")
                                                         : pathToUri(loc.filename);
                             locJson = "{\"uri\":\"" + jsonEscape(targetUri) +
-                                      "\",\"range\":{\"start\":{\"line\":" + std::to_string(l0) +
-                                      ",\"character\":" + std::to_string(c0) +
-                                      "},\"end\":{\"line\":" + std::to_string(l0) +
-                                      ",\"character\":" + std::to_string(c0 + word.size()) + "}}}";
+                                      "\",\"range\":" + lspRangeJson(loc.line, loc.column, word.size()) + "}";
+                        } else if (!word.empty()) {
+                            std::string fullLine;
+                            linePrefixAt(it->second.text, line0, char0, &fullLine);
+                            std::string importMod = extractImportModFromFullLine(fullLine);
+                            if (!importMod.empty()) {
+                                std::unordered_map<std::string, std::string> pkgRoots;
+                                auto dirs = collectSearchDirs(it->second.path, exeDir, pkgRoots);
+                                std::string modFilePath;
+                                auto exports = listModuleExports(importMod, dirs, modCache, &modFilePath);
+                                if (!modFilePath.empty()) {
+                                    if (word == importMod) {
+                                        locJson = "{\"uri\":\"" + jsonEscape(pathToUri(modFilePath)) +
+                                                  "\",\"range\":" + lspRangeJson(1, 1, 1) + "}";
+                                    } else {
+                                        for (const auto& ex : exports) {
+                                            if (ex.name == word && ex.loc.line > 0) {
+                                                locJson = "{\"uri\":\"" + jsonEscape(pathToUri(modFilePath)) +
+                                                          "\",\"range\":" + lspRangeJson(ex.loc.line, ex.loc.column, word.size()) + "}";
+                                                break;
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                         }
                     }
                 }
             }
             sendLspMessage("{\"jsonrpc\":\"2.0\",\"id\":" + idJson + ",\"result\":" + locJson + "}");
+        } else if (method == "textDocument/signatureHelp" && !idJson.empty()) {
+            std::string sigResult = "null";
+            if (const JsonVal* params = msg.get("params")) {
+                const JsonVal* td = params->get("textDocument");
+                const JsonVal* pos = params->get("position");
+                if (td && pos) {
+                    auto it = docs.find(td->getStr("uri"));
+                    if (it != docs.end()) {
+                        std::string callee, receiver;
+                        int argIdx = 0;
+                        if (findCallContextAt(it->second.text, pos->getInt("line"), pos->getInt("character"),
+                                              callee, receiver, argIdx)) {
+                            iyal::TypePtr fnTy;
+                            std::string label;
+                            std::vector<std::string> paramLabels;
+                            if (!receiver.empty()) {
+                                auto rIt = it->second.symbols.find(receiver);
+                                iyal::TypePtr baseTy;
+                                if (rIt != it->second.symbols.end() && rIt->second.type) baseTy = rIt->second.type;
+                                else if (it->second.sema) baseTy = it->second.sema->lookupValueType(receiver);
+                                if (baseTy && baseTy->kind == iyal::TypeKind::POINTER) baseTy = baseTy->elementType;
+                                if (baseTy && baseTy->kind == iyal::TypeKind::MODULE && it->second.sema) {
+                                    for (const auto& kv : it->second.sema->getModuleMembers(baseTy.get())) {
+                                        if (kv.first == callee) {
+                                            fnTy = kv.second.type;
+                                            break;
+                                        }
+                                    }
+                                } else if (baseTy) {
+                                    if (auto mIt = baseTy->methods.find(callee); mIt != baseTy->methods.end()) {
+                                        fnTy = mIt->second.funcType;
+                                    }
+                                }
+                            } else {
+                                if (auto sIt = it->second.symbols.find(callee); sIt != it->second.symbols.end()) {
+                                    if (sIt->second.type && sIt->second.type->kind == iyal::TypeKind::FUNCTION) {
+                                        fnTy = sIt->second.type;
+                                    } else if (sIt->second.type && sIt->second.type->kind == iyal::TypeKind::CLASS &&
+                                               !sIt->second.type->constructorTypes.empty()) {
+                                        fnTy = sIt->second.type->constructorTypes.front();
+                                    }
+                                }
+                            }
+                            if (fnTy && fnTy->kind == iyal::TypeKind::FUNCTION) {
+                                label = formatTypeSignatureHelp(callee, fnTy, paramLabels);
+                            } else if (receiver.empty() && it->second.program) {
+                                for (const auto& s : it->second.program->declarations) {
+                                    if (auto* fn = dynamic_cast<const iyal::FuncDecl*>(s.get());
+                                        fn && fn->name == callee) {
+                                        std::ostringstream oss;
+                                        oss << callee << "(";
+                                        for (size_t i = 0; i < fn->params.size(); ++i) {
+                                            if (i > 0) oss << ", ";
+                                            std::string pStr = fn->params[i].name + " : " +
+                                                               typeNodeToDisplay(fn->params[i].type.get());
+                                            paramLabels.push_back(pStr);
+                                            oss << pStr;
+                                        }
+                                        oss << ") : " << typeNodeToDisplay(fn->returnType.get());
+                                        label = oss.str();
+                                        break;
+                                    }
+                                    if (auto* ext = dynamic_cast<const iyal::ExternDecl*>(s.get());
+                                        ext && ext->name == callee) {
+                                        std::ostringstream oss;
+                                        oss << callee << "(";
+                                        for (size_t i = 0; i < ext->params.size(); ++i) {
+                                            if (i > 0) oss << ", ";
+                                            std::string pStr = ext->params[i].name + " : " +
+                                                               typeNodeToDisplay(ext->params[i].type.get());
+                                            paramLabels.push_back(pStr);
+                                            oss << pStr;
+                                        }
+                                        if (ext->isVariadic) {
+                                            if (!ext->params.empty()) oss << ", ";
+                                            oss << "...";
+                                            paramLabels.push_back("...");
+                                        }
+                                        oss << ") : " << typeNodeToDisplay(ext->returnType.get());
+                                        label = oss.str();
+                                        break;
+                                    }
+                                }
+                            }
+                            if (label.empty() && (callee == "achidu" || callee == "achiduVari")) {
+                                label = callee + "(format : sorgal, ...) : inmai";
+                                paramLabels = {"format : sorgal", "..."};
+                            }
+                            if (!label.empty()) {
+                                int clampedArg = paramLabels.empty()
+                                                     ? 0
+                                                     : std::min(argIdx, static_cast<int>(paramLabels.size()) - 1);
+                                std::ostringstream soss;
+                                soss << "{\"signatures\":[{\"label\":\"" << jsonEscape(label)
+                                     << "\",\"parameters\":[";
+                                for (size_t i = 0; i < paramLabels.size(); ++i) {
+                                    if (i > 0) soss << ",";
+                                    soss << "{\"label\":\"" << jsonEscape(paramLabels[i]) << "\"}";
+                                }
+                                soss << "]}],\"activeSignature\":0,\"activeParameter\":" << clampedArg << "}";
+                                sigResult = soss.str();
+                            }
+                        }
+                    }
+                }
+            }
+            sendLspMessage("{\"jsonrpc\":\"2.0\",\"id\":" + idJson + ",\"result\":" + sigResult + "}");
+        } else if (method == "textDocument/documentSymbol" && !idJson.empty()) {
+            std::ostringstream oss;
+            oss << "{\"jsonrpc\":\"2.0\",\"id\":" << idJson << ",\"result\":[";
+            bool firstSym = true;
+            if (const JsonVal* params = msg.get("params")) {
+                if (const JsonVal* td = params->get("textDocument")) {
+                    auto it = docs.find(td->getStr("uri"));
+                    if (it != docs.end() && it->second.program) {
+                        auto emitSym = [&](auto& selfRef, const std::string& name, const std::string& detail,
+                                           int kind, const iyal::SourceLocation& loc,
+                                           const std::function<void()>& emitChildren) -> void {
+                            if (name.empty() || loc.line == 0) return;
+                            (void)selfRef;
+                            std::string r = lspRangeJson(loc.line, loc.column, name.size());
+                            oss << "{\"name\":\"" << jsonEscape(name) << "\"";
+                            if (!detail.empty()) oss << ",\"detail\":\"" << jsonEscape(detail) << "\"";
+                            oss << ",\"kind\":" << kind << ",\"range\":" << r << ",\"selectionRange\":" << r;
+                            if (emitChildren) {
+                                oss << ",\"children\":[";
+                                emitChildren();
+                                oss << "]";
+                            }
+                            oss << "}";
+                        };
+                        for (const auto& s : it->second.program->declarations) {
+                            auto nextComma = [&](bool& flag) {
+                                if (!flag) oss << ",";
+                                flag = false;
+                            };
+                            if (auto* fn = dynamic_cast<const iyal::FuncDecl*>(s.get())) {
+                                nextComma(firstSym);
+                                emitSym(emitSym, fn->name, formatFuncSignature(fn->name, fn), 12, fn->loc, nullptr);
+                            } else if (auto* ext = dynamic_cast<const iyal::ExternDecl*>(s.get())) {
+                                nextComma(firstSym);
+                                emitSym(emitSym, ext->name, formatExternSignature(ext->name, ext), 12, ext->loc, nullptr);
+                            } else if (auto* st = dynamic_cast<const iyal::StructDecl*>(s.get())) {
+                                nextComma(firstSym);
+                                emitSym(emitSym, st->name, "kattamaippu", 23, st->loc, [&]() {
+                                    bool fc = true;
+                                    for (const auto& f : st->fields) {
+                                        if (f.loc.line == 0) continue;
+                                        if (!fc) oss << ",";
+                                        fc = false;
+                                        emitSym(emitSym, f.name, typeNodeToDisplay(f.type.get()), 8, f.loc, nullptr);
+                                    }
+                                });
+                            } else if (auto* cls = dynamic_cast<const iyal::ClassDecl*>(s.get())) {
+                                nextComma(firstSym);
+                                emitSym(emitSym, cls->name, "vaguppu", 5, cls->loc, [&]() {
+                                    bool fc = true;
+                                    for (const auto& f : cls->fields) {
+                                        if (f.loc.line == 0) continue;
+                                        if (!fc) oss << ",";
+                                        fc = false;
+                                        emitSym(emitSym, f.name, typeNodeToDisplay(f.type.get()), 8, f.loc, nullptr);
+                                    }
+                                    for (const auto& m : cls->methods) {
+                                        if (m->loc.line == 0) continue;
+                                        if (!fc) oss << ",";
+                                        fc = false;
+                                        emitSym(emitSym, m->name, formatFuncSignature(m->name, m.get()), 6, m->loc, nullptr);
+                                    }
+                                });
+                            } else if (auto* en = dynamic_cast<const iyal::EnumDecl*>(s.get())) {
+                                nextComma(firstSym);
+                                emitSym(emitSym, en->name, "pattiyal", 10, en->loc, [&]() {
+                                    bool fc = true;
+                                    for (const auto& v : en->variants) {
+                                        if (v.loc.line == 0) continue;
+                                        if (!fc) oss << ",";
+                                        fc = false;
+                                        emitSym(emitSym, v.name, v.payloadType ? typeNodeToDisplay(v.payloadType.get()) : "", 22, v.loc, nullptr);
+                                    }
+                                });
+                            } else if (auto* ifc = dynamic_cast<const iyal::InterfaceDecl*>(s.get())) {
+                                nextComma(firstSym);
+                                emitSym(emitSym, ifc->name, "oppu", 11, ifc->loc, [&]() {
+                                    bool fc = true;
+                                    for (const auto& m : ifc->methods) {
+                                        if (m->loc.line == 0) continue;
+                                        if (!fc) oss << ",";
+                                        fc = false;
+                                        emitSym(emitSym, m->name, formatFuncSignature(m->name, m.get()), 6, m->loc, nullptr);
+                                    }
+                                });
+                            } else if (auto* extb = dynamic_cast<const iyal::ExtBlockDecl*>(s.get())) {
+                                nextComma(firstSym);
+                                emitSym(emitSym, "virivu " + extb->targetName, "virivu", 5, extb->loc, [&]() {
+                                    bool fc = true;
+                                    for (const auto& m : extb->methods) {
+                                        if (m->loc.line == 0) continue;
+                                        if (!fc) oss << ",";
+                                        fc = false;
+                                        emitSym(emitSym, m->name, formatFuncSignature(m->name, m.get()), 6, m->loc, nullptr);
+                                    }
+                                });
+                            } else if (auto* ta = dynamic_cast<const iyal::TypeAliasDecl*>(s.get())) {
+                                nextComma(firstSym);
+                                emitSym(emitSym, ta->name, typeNodeToDisplay(ta->targetType.get()), 26, ta->loc, nullptr);
+                            } else if (auto* vd = dynamic_cast<const iyal::VarDeclStmt*>(s.get())) {
+                                nextComma(firstSym);
+                                std::string dt = vd->typeAnnotation ? typeNodeToDisplay(vd->typeAnnotation.get())
+                                                                    : (vd->isConst ? "maradha" : "edu");
+                                emitSym(emitSym, vd->name, dt, vd->isConst ? 14 : 13, vd->loc, nullptr);
+                            }
+                        }
+                    }
+                }
+            }
+            oss << "]}";
+            sendLspMessage(oss.str());
         } else if (method == "textDocument/completion" && !idJson.empty()) {
             std::ostringstream oss;
             oss << "{\"jsonrpc\":\"2.0\",\"id\":" << idJson << ",\"result\":[";

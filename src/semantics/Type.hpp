@@ -34,6 +34,7 @@ enum class TypeKind {
     POINTER,    // *T
     ARRAY,      // [T; N]
     SLICE,      // [T]
+    TUPLE,      // (T1, T2, ...)
     STRUCT,     // kattamaippu
     ENUM,       // pattiyal
     CLASS,      // vaguppu
@@ -67,9 +68,10 @@ struct Type {
     TypeKind kind = TypeKind::ERROR_TYPE;
     std::string name;
 
-    // Pointer / Array
+    // Pointer / Array / Tuple
     TypePtr elementType;
     uint64_t arraySize = 0;
+    std::vector<TypePtr> tupleElements;
 
     // Function
     std::vector<TypePtr> paramTypes;
@@ -171,6 +173,15 @@ struct Type {
                        std::to_string(arraySize) + "]";
             case TypeKind::SLICE:
                 return "[" + (elementType ? elementType->toString() : "?") + "]";
+            case TypeKind::TUPLE: {
+                std::string s = "(";
+                for (size_t i = 0; i < tupleElements.size(); ++i) {
+                    if (i > 0) s += ", ";
+                    s += tupleElements[i] ? tupleElements[i]->toString() : "?";
+                }
+                s += ")";
+                return s;
+            }
             case TypeKind::STRUCT:
             case TypeKind::ENUM:
             case TypeKind::CLASS:
@@ -199,6 +210,15 @@ struct Type {
             case TypeKind::ARRAY:
                 return arraySize == other.arraySize && elementType && other.elementType &&
                        elementType->equals(*other.elementType);
+            case TypeKind::TUPLE:
+                if (tupleElements.size() != other.tupleElements.size()) return false;
+                for (size_t i = 0; i < tupleElements.size(); ++i) {
+                    if (!tupleElements[i] || !other.tupleElements[i] ||
+                        !tupleElements[i]->equals(*other.tupleElements[i])) {
+                        return false;
+                    }
+                }
+                return true;
             case TypeKind::STRUCT:
             case TypeKind::ENUM:
             case TypeKind::CLASS:
@@ -266,6 +286,12 @@ inline TypePtr slice(TypePtr elem) {
     auto t = std::make_shared<Type>();
     t->kind = TypeKind::SLICE;
     t->elementType = std::move(elem);
+    return t;
+}
+inline TypePtr tuple(std::vector<TypePtr> elems) {
+    auto t = std::make_shared<Type>();
+    t->kind = TypeKind::TUPLE;
+    t->tupleElements = std::move(elems);
     return t;
 }
 

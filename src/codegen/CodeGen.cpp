@@ -461,6 +461,22 @@ namespace iyal
             parts.push_back({builder_->CreateGlobalString(" }", "ip.st.tl"), llvm::ConstantInt::get(i64Ty_, 2)});
             return buildSorgalPartsRaw(parts);
         }
+        if (eTy->kind == TypeKind::TUPLE && depth < 4)
+        {
+            std::vector<std::pair<llvm::Value *, llvm::Value *>> parts;
+            parts.push_back({builder_->CreateGlobalString("(", "ip.tup.lp"), llvm::ConstantInt::get(i64Ty_, 1)});
+            for (size_t ti = 0; ti < eTy->tupleElements.size(); ++ti)
+            {
+                if (ti > 0)
+                {
+                    parts.push_back({builder_->CreateGlobalString(", ", "ip.tup.cm"), llvm::ConstantInt::get(i64Ty_, 2)});
+                }
+                llvm::Value *tv = builder_->CreateExtractValue(ev, static_cast<unsigned>(ti));
+                parts.push_back(formatValueToSorgalParts(tv, eTy->tupleElements[ti], depth + 1));
+            }
+            parts.push_back({builder_->CreateGlobalString(")", "ip.tup.rp"), llvm::ConstantInt::get(i64Ty_, 1)});
+            return buildSorgalPartsRaw(parts);
+        }
         return formatSnprintf(32, "%p", ev, "ip.pbuf", "ip.pfmt");
     }
 
@@ -891,6 +907,14 @@ namespace iyal
             return ptrTy_;
         case TypeKind::ARRAY:
             return llvm::ArrayType::get(toLLVMType(type->elementType), type->arraySize);
+        case TypeKind::TUPLE:
+        {
+            std::vector<llvm::Type *> elems;
+            elems.reserve(type->tupleElements.size());
+            for (const auto &el : type->tupleElements)
+                elems.push_back(toLLVMType(el));
+            return llvm::StructType::get(*ctx_, elems);
+        }
         case TypeKind::STRUCT:
         case TypeKind::CLASS:
         {
@@ -971,6 +995,14 @@ namespace iyal
         if (dynamic_cast<const SliceTypeNode *>(node))
         {
             return getSliceType();
+        }
+        if (auto *tup = dynamic_cast<const TupleTypeNode *>(node))
+        {
+            std::vector<llvm::Type *> elems;
+            elems.reserve(tup->elements.size());
+            for (const auto &el : tup->elements)
+                elems.push_back(typeNodeToLLVM(el.get()));
+            return llvm::StructType::get(*ctx_, elems);
         }
         return i64Ty_;
     }
@@ -1814,6 +1846,21 @@ namespace iyal
         if (!initTy)
             return;
         llvm::Type *structLLVM = toLLVMType(initTy);
+        if (decl->isTuple)
+        {
+            for (size_t i = 0; i < decl->bindings.size() && i < initTy->tupleElements.size(); ++i)
+            {
+                const auto &b = decl->bindings[i];
+                TypePtr fTy = initTy->tupleElements[i];
+                llvm::Type *fLLVM = toLLVMType(fTy);
+                llvm::Value *fPtr = builder_->CreateStructGEP(structLLVM, basePtr, static_cast<unsigned>(i), "tup." + b.fieldName);
+                llvm::Value *fVal = builder_->CreateLoad(fLLVM, fPtr, b.localName);
+                llvm::AllocaInst *localAlloca = createEntryAlloca(fn, fLLVM, b.localName);
+                builder_->CreateStore(fVal, localAlloca);
+                (*namedValues_.rbegin())[b.localName] = VarSlot{localAlloca, fLLVM, fTy};
+            }
+            return;
+        }
         for (const auto &b : decl->bindings)
         {
             auto fIt = initTy->fieldIndex.find(b.fieldName);
@@ -2526,6 +2573,15 @@ namespace iyal
             }
             if (!basePtr || !structTy)
                 return nullptr;
+            if (structTy->kind == TypeKind::TUPLE)
+            {
+                unsigned idx = static_cast<unsigned>(std::stoull(mem->member));
+                if (idx >= structTy->tupleElements.size())
+                    return nullptr;
+                if (outType)
+                    *outType = structTy->tupleElements[idx];
+                return builder_->CreateStructGEP(toLLVMType(structTy), basePtr, idx, "tup." + mem->member);
+            }
             auto it = structTy->fieldIndex.find(mem->member);
             if (it == structTy->fieldIndex.end())
                 return nullptr;
@@ -3005,6 +3061,11 @@ namespace iyal
                 }
                 return nullptr;
             }
+            if (objTy->kind == TypeKind::TUPLE)
+            {
+                unsigned idx = static_cast<unsigned>(std::stoull(mem->member));
+                return builder_->CreateExtractValue(genExpr(mem->object.get()), idx, "tup." + mem->member);
+            }
             llvm::Value *fieldPtr = genLValuePtr(expr);
             if (fieldPtr)
             {
@@ -3127,6 +3188,27 @@ namespace iyal
                 builder_->CreateStore(fVal, fPtr);
             }
             return builder_->CreateLoad(stTy, tmp);
+        }
+        if (auto *tl = dynamic_cast<const TupleLitExpr *>(expr))
+        {
+            llvm::Type *tupTy = toLLVMType(ty);
+            llvm::Value *agg = llvm::UndefValue::get(tupTy);
+            for (unsigned i = 0; i < tl->elements.size(); ++i)
+            {
+                llvm::Value *ev = genExpr(tl->elements[i].get());
+                if (i < ty->tupleElements.size())
+                {
+                    llvm::Type *expLLVM = toLLVMType(ty->tupleElements[i]);
+                    if (ev && ev->getType() != expLLVM)
+                    {
+                        ev = coerceValue(ev, sema_.getExprType(tl->elements[i].get()), expLLVM,
+                                         tl->elements[i].get(), ty->tupleElements[i]);
+                    }
+                }
+                if (ev)
+                    agg = builder_->CreateInsertValue(agg, ev, i);
+            }
+            return agg;
         }
         if (auto *call = dynamic_cast<const CallExpr *>(expr))
         {

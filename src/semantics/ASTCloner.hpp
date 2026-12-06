@@ -43,6 +43,11 @@ public:
             for (const auto& pt : fn->paramTypes) pts.push_back(cloneType(pt.get()));
             return std::make_unique<FuncTypeNode>(fn->loc, std::move(pts), cloneType(fn->returnType.get()));
         }
+        if (auto* tup = dynamic_cast<const TupleTypeNode*>(n)) {
+            std::vector<std::unique_ptr<TypeNode>> els;
+            for (const auto& el : tup->elements) els.push_back(cloneType(el.get()));
+            return std::make_unique<TupleTypeNode>(tup->loc, std::move(els));
+        }
         return nullptr;
     }
 
@@ -104,6 +109,11 @@ public:
             std::vector<std::unique_ptr<Expr>> elems;
             for (const auto& el : al->elements) elems.push_back(cloneExpr(el.get()));
             return std::make_unique<ArrayLitExpr>(al->loc, std::move(elems));
+        }
+        if (auto* tl = dynamic_cast<const TupleLitExpr*>(e)) {
+            std::vector<std::unique_ptr<Expr>> elems;
+            for (const auto& el : tl->elements) elems.push_back(cloneExpr(el.get()));
+            return std::make_unique<TupleLitExpr>(tl->loc, std::move(elems));
         }
         if (auto* sz = dynamic_cast<const SizeOfExpr*>(e)) {
             return std::make_unique<SizeOfExpr>(sz->loc, cloneType(sz->targetType.get()));
@@ -234,6 +244,7 @@ public:
         if (auto* dd = dynamic_cast<const DestructureDeclStmt*>(s)) {
             auto n = std::make_unique<DestructureDeclStmt>();
             n->loc = dd->loc;
+            n->isTuple = dd->isTuple;
             n->bindings = dd->bindings;
             n->initializer = cloneExpr(dd->initializer.get());
             return n;

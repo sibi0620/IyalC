@@ -97,6 +97,24 @@ function mapCompletionKind(lspKind) {
   }
 }
 
+function mapSymbolKind(lspKind) {
+  switch (lspKind) {
+    case 5: return vscode.SymbolKind.Class;
+    case 6: return vscode.SymbolKind.Method;
+    case 8: return vscode.SymbolKind.Field;
+    case 9: return vscode.SymbolKind.Constructor;
+    case 10: return vscode.SymbolKind.Enum;
+    case 11: return vscode.SymbolKind.Interface;
+    case 12: return vscode.SymbolKind.Function;
+    case 13: return vscode.SymbolKind.Variable;
+    case 14: return vscode.SymbolKind.Constant;
+    case 22: return vscode.SymbolKind.EnumMember;
+    case 23: return vscode.SymbolKind.Struct;
+    case 26: return vscode.SymbolKind.TypeParameter;
+    default: return vscode.SymbolKind.Variable;
+  }
+}
+
 class IyalLspClient {
   constructor(output, diagnostics) {
     this.output = output;
@@ -387,6 +405,60 @@ function activate(context) {
             new vscode.Position(r.end.line || 0, r.end.character || 0)
           )
         );
+      },
+    }),
+
+    vscode.languages.registerSignatureHelpProvider(
+      selector,
+      {
+        async provideSignatureHelp(doc, position) {
+          if (!(await client.syncDocument(doc))) return null;
+          const res = await client.sendRequest('textDocument/signatureHelp', {
+            textDocument: { uri: doc.uri.toString() },
+            position: { line: position.line, character: position.character },
+          });
+          if (!res || !Array.isArray(res.signatures) || res.signatures.length === 0) return null;
+          const help = new vscode.SignatureHelp();
+          help.signatures = res.signatures.map((sig) => {
+            const si = new vscode.SignatureInformation(sig.label);
+            if (Array.isArray(sig.parameters)) {
+              si.parameters = sig.parameters.map((p) => new vscode.ParameterInformation(p.label));
+            }
+            return si;
+          });
+          help.activeSignature = res.activeSignature || 0;
+          help.activeParameter = res.activeParameter || 0;
+          return help;
+        },
+      },
+      '(', ','
+    ),
+
+    vscode.languages.registerDocumentSymbolProvider(selector, {
+      async provideDocumentSymbols(doc) {
+        if (!(await client.syncDocument(doc))) return [];
+        const res = await client.sendRequest('textDocument/documentSymbol', {
+          textDocument: { uri: doc.uri.toString() },
+        });
+        if (!Array.isArray(res)) return [];
+        const toVsRange = (r) => new vscode.Range(
+          new vscode.Position((r && r.start && r.start.line) || 0, (r && r.start && r.start.character) || 0),
+          new vscode.Position((r && r.end && r.end.line) || 0, (r && r.end && r.end.character) || 0)
+        );
+        const convert = (s) => {
+          const sym = new vscode.DocumentSymbol(
+            s.name || '?',
+            s.detail || '',
+            mapSymbolKind(s.kind),
+            toVsRange(s.range),
+            toVsRange(s.selectionRange || s.range)
+          );
+          if (Array.isArray(s.children)) {
+            sym.children = s.children.map(convert);
+          }
+          return sym;
+        };
+        return res.map(convert);
       },
     }),
 

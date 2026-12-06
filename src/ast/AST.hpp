@@ -64,6 +64,12 @@ struct FuncTypeNode : TypeNode {
         : paramTypes(std::move(params)), returnType(std::move(ret)) { loc = std::move(l); }
 };
 
+struct TupleTypeNode : TypeNode {
+    std::vector<std::unique_ptr<TypeNode>> elements;
+    TupleTypeNode(SourceLocation l, std::vector<std::unique_ptr<TypeNode>> elems)
+        : elements(std::move(elems)) { loc = std::move(l); }
+};
+
 // ============================================================================
 // Expression AST Nodes
 // ============================================================================
@@ -200,6 +206,12 @@ struct ArrayLitExpr : Expr {
         : elements(std::move(elems)) { loc = std::move(l); }
 };
 
+struct TupleLitExpr : Expr {
+    std::vector<std::unique_ptr<Expr>> elements;
+    TupleLitExpr(SourceLocation l, std::vector<std::unique_ptr<Expr>> elems)
+        : elements(std::move(elems)) { loc = std::move(l); }
+};
+
 struct SizeOfExpr : Expr {
     std::unique_ptr<TypeNode> targetType;
     SizeOfExpr(SourceLocation l, std::unique_ptr<TypeNode> t)
@@ -267,6 +279,7 @@ struct DestructureBinding {
 };
 
 struct DestructureDeclStmt : Stmt {
+    bool isTuple = false;
     std::vector<DestructureBinding> bindings;
     std::unique_ptr<Expr> initializer;
 };

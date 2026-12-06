@@ -86,6 +86,7 @@ private:
     bool isStructLitAhead() const;
     std::vector<FieldInit> parseStructLitFields();
     std::unique_ptr<Expr> parseExpr();
+    std::unique_ptr<Expr> parsePipeline();
     std::unique_ptr<Expr> parseTernary();
     std::unique_ptr<Expr> parseCoalesce();
     std::unique_ptr<Expr> parseCast();

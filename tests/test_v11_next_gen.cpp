@@ -1545,6 +1545,177 @@ static bool test_bindgen_header_only_and_icon()
     return true;
 }
 
+static bool test_v13_tuples_pipeline_shortfn_safety_and_lsp()
+{
+    // 1. Language features: first-class tuples, tuple destructuring, generic tuple inference,
+    //    `=>` short expression functions, and `|>` pipeline chaining
+    int rc = compileSrcAndJitRun(R"IYAL(
+seku sorgal { sorgalTrim }
+
+seyal sq(x : en) : en => x * x;
+seyal addOffset(x : en, k : en) : en => x + k;
+seyal makePair(x : en, name : sorgal) : (en, sorgal) => (sq(x), name);
+seyal swapPair<A, B>(p : (A, B)) : (B, A) => (p.1, p.0);
+
+vagai Counter kattamaippu {
+    v : en;
+}
+
+virivu Counter {
+    seyal bumped(delta : en) : en => suya.v + delta;
+}
+
+seyal thodakkam() : en {
+    edu maari score : en = 0;
+
+    // Tuples + positional destructuring + rvalue & mutable element access
+    edu p := makePair(5, "Iyal");
+    edu (pv, maari pn) := p;
+    pn = "IyalLang";
+    edu swapped := swapPair(p);
+    edu nt : (en32, thasam32) = (7, 2.5);
+    edu maari mutTup := (1, 2);
+    mutTup.0 = 10;
+    @(p.0 == 25 && p.1 == "Iyal" && pv == 25 && pn == "IyalLang" &&
+      swapped.0 == "Iyal" && swapped.1 == 25 && makePair(3, "ok").0 == 9 &&
+      nt.0 == (7 aaga en32) && mutTup.0 + mutTup.1 == 12) enil {
+        score += 50; // 50
+    }
+
+    // Pipeline chaining (`|>`) & expression-bodied virivu methods
+    edu piped := 4 |> sq |> addOffset(10) |> addOffset(4);
+    edu trimmed := "  hi  " |> sorgalTrim;
+    edu c := Counter { v: 15 };
+    edu cb := c.bumped(5);
+    @(piped == 30 && trimmed == "hi" && cb == 20) enil {
+        score += 50; // 100
+    }
+
+    thiruppu score;
+}
+)IYAL");
+    IYAL_ASSERT_EQ(rc, 100);
+
+    // 2. Compile-time fixed array bounds check + constant div-by-zero warning
+    {
+        std::string oobSrc =
+            "seyal thodakkam() : en {\n"
+            "    edu arr : [en; 3] = [10, 20, 30];\n"
+            "    thiruppu arr[5];\n"
+            "}\n";
+        Lexer lex(oobSrc, "oob.iyal");
+        Parser parser(lex.tokenizeAll());
+        auto prog = parser.parseProgram();
+        IYAL_ASSERT(!parser.hasErrors());
+        SemanticAnalyzer sema;
+        sema.analyze(*prog);
+        IYAL_ASSERT(sema.hasErrors());
+        bool foundOob = false;
+        for (const auto &e : sema.errors()) {
+            if (e.message.find("out of bounds") != std::string::npos) foundOob = true;
+        }
+        IYAL_ASSERT(foundOob);
+    }
+    {
+        std::string divZeroSrc =
+            "seyal f(x : en) : en { thiruppu x / 0; }\n"
+            "seyal thodakkam() : en => f(10);\n";
+        Lexer lex(divZeroSrc, "div0.iyal");
+        Parser parser(lex.tokenizeAll());
+        auto prog = parser.parseProgram();
+        IYAL_ASSERT(!parser.hasErrors());
+        SemanticAnalyzer sema;
+        sema.analyze(*prog);
+        IYAL_ASSERT(!sema.hasErrors());
+        bool foundDivWarn = false;
+        for (const auto &w : sema.warnings()) {
+            if (w.message.find("constant zero") != std::string::npos) foundDivWarn = true;
+        }
+        IYAL_ASSERT(foundDivWarn);
+    }
+
+    // 3. Formatter (`|>`, `=>`, tuples) + LSP (`signatureHelp`, `documentSymbol`, import `definition`)
+    std::string fmtBin = findBuiltTool("iyal-fmt");
+    std::string lspBin = findBuiltTool("iyal-lsp");
+    IYAL_ASSERT(!fmtBin.empty() && !lspBin.empty());
+
+    fs::path tmpDir = fs::temp_directory_path() / "iyal_v13_lsp_fmt";
+    std::error_code ec;
+    fs::remove_all(tmpDir, ec);
+    fs::create_directories(tmpDir, ec);
+
+    fs::path fmtFile = tmpDir / "pipe_fmt.iyal";
+    writeTextFile(fmtFile,
+                  "seyal dbl(x:en):en=>x*2;\n"
+                  "seyal thodakkam():en{\n"
+                  "edu p:=(10,20);\n"
+                  "edu v:=p.0|>dbl;\n"
+                  "thiruppu v;\n"
+                  "}\n");
+    IYAL_ASSERT_EQ(runShellCmd("\"" + fmtBin + "\" -w \"" + fmtFile.string() + "\""), 0);
+    IYAL_ASSERT_EQ(runShellCmd("\"" + fmtBin + "\" --check \"" + fmtFile.string() + "\""), 0);
+
+    std::string lspSrc =
+        "seku kanitham { clampEn }\n"
+        "vagai Box kattamaippu { w : en; }\n"
+        "seyal addPair(a : en, b : en) : en => a + b;\n"
+        "seyal thodakkam() : en {\n"
+        "    edu r := addPair(10, \n"
+        "    thiruppu r;\n"
+        "}\n";
+    fs::path lspDoc = tmpDir / "main.iyal";
+    writeTextFile(lspDoc, lspSrc);
+    std::string uri = "file:///" + lspDoc.generic_string();
+#ifdef _WIN32
+    if (uri.size() > 10 && uri[9] == ':') uri = uri.substr(0, 9) + "%3A" + uri.substr(10);
+#endif
+    auto esc = [](const std::string &s) {
+        std::string out;
+        for (char c : s) {
+            if (c == '\\') out += "\\\\";
+            else if (c == '"') out += "\\\"";
+            else if (c == '\n') out += "\\n";
+            else out += c;
+        }
+        return out;
+    };
+    auto lspMsg = [](const std::string &body) {
+        return "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+    };
+
+    std::string stdinData;
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(uri) + "\",\"languageId\":\"iyal\",\"version\":1,\"text\":\"" + esc(lspSrc) + "\"}}}");
+    // signatureHelp at `addPair(10, ` -> line 4, char 25 -> activeParameter:1
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/signatureHelp\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(uri) + "\"},\"position\":{\"line\":4,\"character\":25}}}");
+    // documentSymbol -> Box + addPair + thodakkam
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/documentSymbol\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(uri) + "\"}}}");
+    // cross-module definition on `clampEn` inside `seku kanitham { clampEn }` -> line 0, char 17
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(uri) + "\"},\"position\":{\"line\":0,\"character\":17}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"shutdown\"}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+
+    fs::path inBin = tmpDir / "lsp_v13.bin";
+    writeTextFile(inBin, stdinData);
+    int lspRc = 0;
+    std::string lspOut = runCaptureStdout("\"" + lspBin + "\" < \"" + inBin.string() + "\"", &lspRc);
+    fs::remove_all(tmpDir, ec);
+
+    IYAL_ASSERT_EQ(lspRc, 0);
+    IYAL_ASSERT(lspOut.find("\"signatureHelpProvider\"") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("\"documentSymbolProvider\":true") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("addPair(a : en, b : en) : en") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("\"activeParameter\":1") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("\"name\":\"Box\"") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("\"name\":\"addPair\"") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("kanitham.iyal") != std::string::npos);
+    return true;
+}
+
 int main()
 {
     std::vector<std::pair<std::string, bool (*)()>> tests = {
@@ -1560,6 +1731,7 @@ int main()
         {"v121_minor_update_polish", test_minor_v121_polish},
         {"v122_lsp_hover_and_import_completion", test_lsp_hover_and_import_completion},
         {"v123_bindgen_header_only_and_icon", test_bindgen_header_only_and_icon},
+        {"v13_tuples_pipeline_shortfn_safety_and_lsp", test_v13_tuples_pipeline_shortfn_safety_and_lsp},
     };
 
     int passed = 0;

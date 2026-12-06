@@ -26,6 +26,7 @@ std::string summarizeExpr(const Expr* e) {
     if (auto* mc = dynamic_cast<const MacroCallExpr*>(e)) return mc->name + "!(...)";
     if (dynamic_cast<const BinaryExpr*>(e)) return "<binop>";
     if (dynamic_cast<const TernaryExpr*>(e)) return "<ternary>";
+    if (dynamic_cast<const TupleLitExpr*>(e)) return "<tuple>";
     return "<expr>";
 }
 

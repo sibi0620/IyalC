@@ -3,7 +3,7 @@
   "displayName": "Iyal Language Support & Theme",
   "publisher": "iyal-lang",
   "description": "Syntax highlighting, snippets, formatter/LSP settings, and Iyal Dark color theme for Iyal (.iyal) and Iyal FFI (.iyaleffi)",
-  "version": "0.12.2",
+  "version": "0.12.3",
   "icon": "images/icon.png",
   "main": "./extension.js",
   "activationEvents": [
