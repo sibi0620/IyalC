@@ -1506,16 +1506,6 @@ namespace iyal
         builder_->SetInsertPoint(entry);
         pushScope();
 
-        auto argIt = llvmFn->arg_begin();
-        if (ownerClass)
-        {
-            argIt->setName("suya");
-            llvm::AllocaInst *alloca = createEntryAlloca(llvmFn, argIt->getType(), "suya");
-            builder_->CreateStore(&*argIt, alloca);
-            (*namedValues_.rbegin())["suya"] = VarSlot{alloca, argIt->getType(), types::pointer(ownerClass)};
-            ++argIt;
-        }
-
         TypePtr fnIyalTy = ownerClass ? nullptr : sema_.lookupValueType(fn->name);
         if (ownerClass && ownerClass->methods.count(fn->name))
         {
@@ -1523,23 +1513,7 @@ namespace iyal
         }
         TypePtr prevRetTy = currentReturnType_;
         currentReturnType_ = fnIyalTy ? fnIyalTy->returnType : sema_.lookupTypeNode(fn->returnType.get());
-
-        for (size_t i = 0; i < fn->params.size(); ++i, ++argIt)
-        {
-            const auto &p = fn->params[i];
-            argIt->setName(p.name);
-            llvm::AllocaInst *alloca = createEntryAlloca(llvmFn, argIt->getType(), p.name);
-            builder_->CreateStore(&*argIt, alloca);
-            TypePtr pt = (fnIyalTy && i < fnIyalTy->paramTypes.size()) ? fnIyalTy->paramTypes[i] : nullptr;
-            if (!pt)
-            {
-                if (auto *named = dynamic_cast<const NamedTypeNode *>(p.type.get()))
-                {
-                    pt = sema_.lookupType(named->name);
-                }
-            }
-            (*namedValues_.rbegin())[p.name] = VarSlot{alloca, argIt->getType(), pt};
-        }
+        bindParamSlots(llvmFn, fn->params, fnIyalTy, ownerClass);
 
         genBlock(fn->body.get(), false);
 
@@ -1560,6 +1534,38 @@ namespace iyal
         currentDIScope_ = prevDIScope;
         builder_->SetCurrentDebugLocation(llvm::DebugLoc());
         popScope(false);
+    }
+
+    void CodeGen::bindParamSlots(llvm::Function *llvmFn,
+                                 const std::vector<Param> &params,
+                                 const TypePtr &fnIyalTy,
+                                 const TypePtr &suyaClass)
+    {
+        auto argIt = llvmFn->arg_begin();
+        if (suyaClass)
+        {
+            argIt->setName("suya");
+            llvm::AllocaInst *suyaAlloca = createEntryAlloca(llvmFn, argIt->getType(), "suya");
+            builder_->CreateStore(&*argIt, suyaAlloca);
+            (*namedValues_.rbegin())["suya"] = VarSlot{suyaAlloca, argIt->getType(), types::pointer(suyaClass)};
+            ++argIt;
+        }
+        for (size_t i = 0; i < params.size(); ++i, ++argIt)
+        {
+            const auto &p = params[i];
+            argIt->setName(p.name);
+            llvm::AllocaInst *alloca = createEntryAlloca(llvmFn, argIt->getType(), p.name);
+            builder_->CreateStore(&*argIt, alloca);
+            TypePtr pt = (fnIyalTy && i < fnIyalTy->paramTypes.size()) ? fnIyalTy->paramTypes[i] : nullptr;
+            if (!pt)
+            {
+                if (auto *named = dynamic_cast<const NamedTypeNode *>(p.type.get()))
+                {
+                    pt = sema_.lookupType(named->name);
+                }
+            }
+            (*namedValues_.rbegin())[p.name] = VarSlot{alloca, argIt->getType(), pt};
+        }
     }
 
     void CodeGen::genClass(const ClassDecl *cls)
@@ -1603,12 +1609,7 @@ namespace iyal
         auto *entry = llvm::BasicBlock::Create(*ctx_, "entry", llvmFn);
         builder_->SetInsertPoint(entry);
         pushScope();
-
-        auto argIt = llvmFn->arg_begin();
-        argIt->setName("suya");
-        llvm::AllocaInst *suyaAlloca = createEntryAlloca(llvmFn, argIt->getType(), "suya");
-        builder_->CreateStore(&*argIt, suyaAlloca);
-        (*namedValues_.rbegin())["suya"] = VarSlot{suyaAlloca, argIt->getType(), types::pointer(clsTy)};
+        bindParamSlots(llvmFn, {}, nullptr, clsTy);
 
         genBlock(cls->destructor.get(), false);
         if (!builder_->GetInsertBlock()->hasTerminator())
@@ -1639,22 +1640,7 @@ namespace iyal
         auto *entry = llvm::BasicBlock::Create(*ctx_, "entry", llvmFn);
         builder_->SetInsertPoint(entry);
         pushScope();
-
-        auto argIt = llvmFn->arg_begin();
-        argIt->setName("suya");
-        llvm::AllocaInst *suyaAlloca = createEntryAlloca(llvmFn, argIt->getType(), "suya");
-        builder_->CreateStore(&*argIt, suyaAlloca);
-        (*namedValues_.rbegin())["suya"] = VarSlot{suyaAlloca, argIt->getType(), types::pointer(clsTy)};
-        ++argIt;
-
-        for (size_t i = 0; i < ctor.params.size(); ++i, ++argIt)
-        {
-            const auto &p = ctor.params[i];
-            argIt->setName(p.name);
-            llvm::AllocaInst *alloca = createEntryAlloca(llvmFn, argIt->getType(), p.name);
-            builder_->CreateStore(&*argIt, alloca);
-            (*namedValues_.rbegin())[p.name] = VarSlot{alloca, argIt->getType(), clsTy->constructorTypes[index]->paramTypes[i]};
-        }
+        bindParamSlots(llvmFn, ctor.params, clsTy->constructorTypes[index], clsTy);
 
         genBlock(ctor.body.get(), false);
         if (!builder_->GetInsertBlock()->hasTerminator())
@@ -3116,6 +3102,11 @@ namespace iyal
             if (startVal->getType() != i64Ty_)
                 startVal = builder_->CreateIntCast(startVal, i64Ty_, true);
 
+            llvm::Value *basePtr = nullptr;
+            llvm::Value *totalLen = nullptr;
+            llvm::Type *elemLLVM = nullptr;
+            bool checkUpper = true;
+
             if (tTy->kind == TypeKind::ARRAY)
             {
                 llvm::Value *arrPtr = genLValuePtr(slc->target.get());
@@ -3127,52 +3118,34 @@ namespace iyal
                     builder_->CreateStore(arrVal, tmp);
                     arrPtr = tmp;
                 }
-                llvm::Value *totalLen = llvm::ConstantInt::get(i64Ty_, tTy->arraySize);
-                llvm::Value *endVal = slc->end ? genExpr(slc->end.get()) : totalLen;
-                if (endVal->getType() != i64Ty_)
-                    endVal = builder_->CreateIntCast(endVal, i64Ty_, true);
-                emitSliceBoundsCheck(startVal, endVal, totalLen, true);
-                llvm::Value *slicePtr = builder_->CreateGEP(toLLVMType(tTy), arrPtr,
-                                                            {llvm::ConstantInt::get(i64Ty_, 0), startVal});
-                llvm::Value *sliceLen = builder_->CreateSub(endVal, startVal, "slice.len");
-                return packSlice(slicePtr, sliceLen);
+                basePtr = builder_->CreateGEP(toLLVMType(tTy), arrPtr,
+                                              {llvm::ConstantInt::get(i64Ty_, 0), startVal});
+                totalLen = llvm::ConstantInt::get(i64Ty_, tTy->arraySize);
             }
-            if (tTy->kind == TypeKind::SLICE)
+            else if (tTy->kind == TypeKind::SLICE || tTy->kind == TypeKind::SORGAL)
             {
                 llvm::Value *fat = genExpr(slc->target.get());
-                llvm::Value *basePtr = builder_->CreateExtractValue(fat, 0, "slice.base");
-                llvm::Value *totalLen = builder_->CreateExtractValue(fat, 1, "slice.cap");
+                basePtr = builder_->CreateExtractValue(fat, 0, "slice.base");
+                totalLen = builder_->CreateExtractValue(fat, 1, "slice.cap");
+                elemLLVM = (tTy->kind == TypeKind::SORGAL) ? i8Ty_ : toLLVMType(tTy->elementType);
+            }
+            else if (tTy->kind == TypeKind::POINTER)
+            {
+                basePtr = genExpr(slc->target.get());
+                elemLLVM = toLLVMType(tTy->elementType);
+                checkUpper = false;
+            }
+
+            if (basePtr)
+            {
                 llvm::Value *endVal = slc->end ? genExpr(slc->end.get()) : totalLen;
                 if (endVal->getType() != i64Ty_)
                     endVal = builder_->CreateIntCast(endVal, i64Ty_, true);
-                emitSliceBoundsCheck(startVal, endVal, totalLen, true);
-                llvm::Value *slicePtr = builder_->CreateGEP(toLLVMType(tTy->elementType), basePtr, startVal);
+                emitSliceBoundsCheck(startVal, endVal, totalLen, checkUpper);
+                llvm::Value *slicePtr = elemLLVM ? builder_->CreateGEP(elemLLVM, basePtr, startVal) : basePtr;
                 llvm::Value *sliceLen = builder_->CreateSub(endVal, startVal, "slice.len");
-                return packSlice(slicePtr, sliceLen);
-            }
-            if (tTy->kind == TypeKind::POINTER)
-            {
-                llvm::Value *basePtr = genExpr(slc->target.get());
-                llvm::Value *endVal = genExpr(slc->end.get());
-                if (endVal->getType() != i64Ty_)
-                    endVal = builder_->CreateIntCast(endVal, i64Ty_, true);
-                emitSliceBoundsCheck(startVal, endVal, nullptr, false);
-                llvm::Value *slicePtr = builder_->CreateGEP(toLLVMType(tTy->elementType), basePtr, startVal);
-                llvm::Value *sliceLen = builder_->CreateSub(endVal, startVal, "slice.len");
-                return packSlice(slicePtr, sliceLen);
-            }
-            if (tTy->kind == TypeKind::SORGAL)
-            {
-                llvm::Value *fat = genExpr(slc->target.get());
-                llvm::Value *basePtr = builder_->CreateExtractValue(fat, 0, "str.base");
-                llvm::Value *totalLen = builder_->CreateExtractValue(fat, 1, "str.cap");
-                llvm::Value *endVal = slc->end ? genExpr(slc->end.get()) : totalLen;
-                if (endVal->getType() != i64Ty_)
-                    endVal = builder_->CreateIntCast(endVal, i64Ty_, true);
-                emitSliceBoundsCheck(startVal, endVal, totalLen, true);
-                llvm::Value *slicePtr = builder_->CreateGEP(i8Ty_, basePtr, startVal);
-                llvm::Value *sliceLen = builder_->CreateSub(endVal, startVal, "str.len");
-                return packSorgal(slicePtr, sliceLen);
+                return (tTy->kind == TypeKind::SORGAL) ? packSorgal(slicePtr, sliceLen)
+                                                       : packSlice(slicePtr, sliceLen);
             }
         }
         if (auto *sl = dynamic_cast<const StructLitExpr *>(expr))

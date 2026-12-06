@@ -48,10 +48,6 @@ std::string DiagnosticEngine::getLine(const std::string& filename, uint32_t line
     return lines_[lineNum - 1];
 }
 
-void DiagnosticEngine::report(const Diagnostic& diag) {
-    diags_.push_back(diag);
-}
-
 void DiagnosticEngine::reportError(const SourceLocation& loc, const std::string& msg, const std::string& hint) {
     diags_.push_back(Diagnostic{DiagLevel::Error, loc, msg, hint});
 }

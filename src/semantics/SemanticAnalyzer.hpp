@@ -138,6 +138,14 @@ private:
                        bool& out, int& steps, int depth) const;
 
     TypePtr resolveTypeNode(const TypeNode* node);
+    TypePtr buildFunctionType(const std::vector<Param>& params, const TypeNode* returnType,
+                              const TypePtr& overrideRet = nullptr, bool isVariadic = false,
+                              bool allowDefaultArgs = true);
+    void populateRecordFields(const std::vector<FieldDecl>& fields, const std::string& kindLabel,
+                              const std::string& ownerName, bool forcePublic, const TypePtr& targetTy);
+    bool mapCallArguments(const CallExpr* call, const TypePtr& fnTy, bool emitErrors,
+                          std::vector<const Expr*>& outMapped,
+                          std::vector<const Expr*>* outVariadic = nullptr);
     void predeclareTopLevel(const Stmt* stmt);
     void predeclareTypeDecl(const Stmt* stmt);
     void registerImportBindings(const ImportDecl* imp, const ModuleGraph* moduleGraph);

@@ -180,6 +180,10 @@ private:
     llvm::Function* lookupCalleeFunction(const std::string& name) const;
 
     void genTopLevel(const Stmt* stmt);
+    void bindParamSlots(llvm::Function* llvmFn,
+                        const std::vector<Param>& params,
+                        const TypePtr& fnIyalTy,
+                        const TypePtr& suyaClass = nullptr);
     void genFunc(const FuncDecl* fn, const std::string& mangledName, const TypePtr& ownerClass = nullptr);
     void genClass(const ClassDecl* cls);
     void genConstructor(const ClassDecl* cls, const ConstructorDecl& ctor, size_t index);

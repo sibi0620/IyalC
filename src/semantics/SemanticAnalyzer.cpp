@@ -128,13 +128,12 @@ namespace iyal
         }
     }
 
-    void SemanticAnalyzer::resolveCallArguments(const CallExpr *call, const TypePtr &fnTy, bool isCtor)
+    bool SemanticAnalyzer::mapCallArguments(const CallExpr *call, const TypePtr &fnTy, bool emitErrors,
+                                            std::vector<const Expr *> &outMapped,
+                                            std::vector<const Expr *> *outVariadic)
     {
-        if (!fnTy || fnTy->kind != TypeKind::FUNCTION)
-            return;
         size_t paramCount = fnTy->paramTypes.size();
-        std::vector<const Expr *> resolved(paramCount, nullptr);
-        std::vector<const Expr *> extraVariadic;
+        outMapped.assign(paramCount, nullptr);
         bool seenNamed = false;
         size_t posIdx = 0;
 
@@ -142,32 +141,33 @@ namespace iyal
         {
             std::string aName = (i < call->argNames.size()) ? call->argNames[i] : "";
             const Expr *argPtr = call->args[i].get();
-            checkExpr(argPtr);
 
             if (aName.empty())
             {
                 if (seenNamed)
                 {
-                    error(argPtr->loc, "Positional argument cannot follow a named argument");
+                    if (emitErrors) error(argPtr->loc, "Positional argument cannot follow a named argument");
+                    else return false;
                     continue;
                 }
                 if (posIdx < paramCount)
                 {
-                    resolved[posIdx++] = argPtr;
+                    outMapped[posIdx++] = argPtr;
                 }
-                else if (fnTy->isVariadic)
+                else if (outVariadic && fnTy->isVariadic)
                 {
-                    extraVariadic.push_back(argPtr);
+                    outVariadic->push_back(argPtr);
                 }
                 else
                 {
-                    error(argPtr->loc, "Too many arguments: expected at most " + std::to_string(paramCount));
+                    if (emitErrors) error(argPtr->loc, "Too many arguments: expected at most " + std::to_string(paramCount));
+                    else return false;
                 }
             }
             else
             {
                 seenNamed = true;
-                if (fnTy->paramNames.empty())
+                if (emitErrors && fnTy->paramNames.empty())
                 {
                     error(argPtr->loc, "Named arguments are not supported on this callable");
                     continue;
@@ -183,18 +183,34 @@ namespace iyal
                 }
                 if (targetIdx >= paramCount)
                 {
-                    error(argPtr->loc, "Unknown named argument '" + aName + "'");
+                    if (emitErrors) error(argPtr->loc, "Unknown named argument '" + aName + "'");
+                    else return false;
                 }
-                else if (resolved[targetIdx] != nullptr)
+                else if (outMapped[targetIdx] != nullptr)
                 {
-                    error(argPtr->loc, "Duplicate argument for parameter '" + aName + "'");
+                    if (emitErrors) error(argPtr->loc, "Duplicate argument for parameter '" + aName + "'");
+                    else return false;
                 }
                 else
                 {
-                    resolved[targetIdx] = argPtr;
+                    outMapped[targetIdx] = argPtr;
                 }
             }
         }
+        return true;
+    }
+
+    void SemanticAnalyzer::resolveCallArguments(const CallExpr *call, const TypePtr &fnTy, bool isCtor)
+    {
+        if (!fnTy || fnTy->kind != TypeKind::FUNCTION)
+            return;
+        for (const auto &arg : call->args)
+            checkExpr(arg.get());
+
+        size_t paramCount = fnTy->paramTypes.size();
+        std::vector<const Expr *> resolved;
+        std::vector<const Expr *> extraVariadic;
+        mapCallArguments(call, fnTy, true, resolved, &extraVariadic);
 
         for (size_t j = 0; j < paramCount; ++j)
         {
@@ -216,13 +232,7 @@ namespace iyal
             {
                 TypePtr expected = fnTy->paramTypes[j];
                 TypePtr argTy = getExprType(resolved[j]);
-                bool litOk = (expected->isInteger() && dynamic_cast<const IntLitExpr *>(resolved[j])) ||
-                             (expected->isFloat() && dynamic_cast<const FloatLitExpr *>(resolved[j]));
-                if (litOk)
-                {
-                    exprTypes_[resolved[j]] = expected;
-                }
-                else if (!isAssignable(expected, argTy))
+                if (!tryNarrowLiteralExpr(expected, resolved[j]) && !isAssignable(expected, argTy))
                 {
                     error(resolved[j]->loc,
                           std::string(isCtor ? "Constructor argument " : "Argument ") +
@@ -1486,6 +1496,47 @@ namespace iyal
         }
     }
 
+    TypePtr SemanticAnalyzer::buildFunctionType(const std::vector<Param> &params,
+                                                const TypeNode *returnType,
+                                                const TypePtr &overrideRet,
+                                                bool isVariadic,
+                                                bool allowDefaultArgs)
+    {
+        auto ft = std::make_shared<Type>();
+        ft->kind = TypeKind::FUNCTION;
+        ft->paramTypes.reserve(params.size());
+        ft->paramNames.reserve(params.size());
+        ft->defaultArgs.reserve(params.size());
+        for (const auto &p : params)
+        {
+            ft->paramTypes.push_back(resolveTypeNode(p.type.get()));
+            ft->paramNames.push_back(p.name);
+            ft->defaultArgs.push_back(allowDefaultArgs ? p.defaultValue.get() : nullptr);
+        }
+        ft->returnType = overrideRet ? overrideRet : resolveTypeNode(returnType);
+        ft->isVariadic = isVariadic;
+        return ft;
+    }
+
+    void SemanticAnalyzer::populateRecordFields(const std::vector<FieldDecl> &fields,
+                                                const std::string &kindLabel,
+                                                const std::string &ownerName,
+                                                bool forcePublic,
+                                                const TypePtr &targetTy)
+    {
+        for (const auto &f : fields)
+        {
+            if (targetTy->fieldIndex.count(f.name))
+            {
+                error(f.loc, "Duplicate field '" + f.name + "' in '" + kindLabel + " " + ownerName + "'");
+                continue;
+            }
+            targetTy->fieldIndex[f.name] = targetTy->fields.size();
+            targetTy->fields.push_back(FieldInfo{
+                f.name, resolveTypeNode(f.type.get()), forcePublic ? true : f.isPublic, targetTy->fields.size()});
+        }
+    }
+
     void SemanticAnalyzer::predeclareTopLevel(const Stmt *stmt)
     {
         if (auto *en = dynamic_cast<const EnumDecl *>(stmt))
@@ -1510,17 +1561,7 @@ namespace iyal
             TypePtr t = lookupType(st->name);
             if (!t)
                 return;
-            for (size_t i = 0; i < st->fields.size(); ++i)
-            {
-                const auto &f = st->fields[i];
-                if (t->fieldIndex.count(f.name))
-                {
-                    error(f.loc, "Duplicate field '" + f.name + "' in 'kattamaippu " + st->name + "'");
-                    continue;
-                }
-                t->fieldIndex[f.name] = t->fields.size();
-                t->fields.push_back(FieldInfo{f.name, resolveTypeNode(f.type.get()), true, t->fields.size()});
-            }
+            populateRecordFields(st->fields, "kattamaippu", st->name, true, t);
         }
         else if (auto *cls = dynamic_cast<const ClassDecl *>(stmt))
         {
@@ -1529,42 +1570,15 @@ namespace iyal
             TypePtr t = lookupType(cls->name);
             if (!t)
                 return;
-            for (const auto &f : cls->fields)
-            {
-                if (t->fieldIndex.count(f.name))
-                {
-                    error(f.loc, "Duplicate field '" + f.name + "' in 'vaguppu " + cls->name + "'");
-                    continue;
-                }
-                t->fieldIndex[f.name] = t->fields.size();
-                t->fields.push_back(FieldInfo{f.name, resolveTypeNode(f.type.get()), f.isPublic, t->fields.size()});
-            }
+            populateRecordFields(cls->fields, "vaguppu", cls->name, false, t);
             t->interfaces = cls->interfaces;
             for (const auto &ctor : cls->constructors)
             {
-                auto ft = std::make_shared<Type>();
-                ft->kind = TypeKind::FUNCTION;
-                for (const auto &p : ctor.params)
-                {
-                    ft->paramTypes.push_back(resolveTypeNode(p.type.get()));
-                    ft->paramNames.push_back(p.name);
-                    ft->defaultArgs.push_back(p.defaultValue.get());
-                }
-                ft->returnType = t;
-                t->constructorTypes.push_back(ft);
+                t->constructorTypes.push_back(buildFunctionType(ctor.params, nullptr, t));
             }
             for (const auto &m : cls->methods)
             {
-                auto ft = std::make_shared<Type>();
-                ft->kind = TypeKind::FUNCTION;
-                for (const auto &p : m->params)
-                {
-                    ft->paramTypes.push_back(resolveTypeNode(p.type.get()));
-                    ft->paramNames.push_back(p.name);
-                    ft->defaultArgs.push_back(p.defaultValue.get());
-                }
-                ft->returnType = resolveTypeNode(m->returnType.get());
-                t->methods[m->name] = MethodInfo{m->name, ft, m->isPublic};
+                t->methods[m->name] = MethodInfo{m->name, buildFunctionType(m->params, m->returnType.get()), m->isPublic};
             }
             t->hasDestructor = (cls->destructor != nullptr);
         }
@@ -1575,16 +1589,7 @@ namespace iyal
                 return;
             for (const auto &m : iface->methods)
             {
-                auto ft = std::make_shared<Type>();
-                ft->kind = TypeKind::FUNCTION;
-                for (const auto &p : m->params)
-                {
-                    ft->paramTypes.push_back(resolveTypeNode(p.type.get()));
-                    ft->paramNames.push_back(p.name);
-                    ft->defaultArgs.push_back(p.defaultValue.get());
-                }
-                ft->returnType = resolveTypeNode(m->returnType.get());
-                t->methods[m->name] = MethodInfo{m->name, ft, true};
+                t->methods[m->name] = MethodInfo{m->name, buildFunctionType(m->params, m->returnType.get()), true};
             }
         }
         else if (auto *fn = dynamic_cast<const FuncDecl *>(stmt))
@@ -1598,15 +1603,7 @@ namespace iyal
                 genericFuncs_[fn->name] = fn;
                 return;
             }
-            auto ft = std::make_shared<Type>();
-            ft->kind = TypeKind::FUNCTION;
-            for (const auto &p : fn->params)
-            {
-                ft->paramTypes.push_back(resolveTypeNode(p.type.get()));
-                ft->paramNames.push_back(p.name);
-                ft->defaultArgs.push_back(p.defaultValue.get());
-            }
-            ft->returnType = resolveTypeNode(fn->returnType.get());
+            TypePtr ft = buildFunctionType(fn->params, fn->returnType.get());
             if (!declareSymbol({fn->name, ft, false, true, false, fn->loc, false, false, fn->isPublic}))
             {
                 error(fn->loc, "Duplicate function declaration '" + fn->name + "'");
@@ -1616,16 +1613,7 @@ namespace iyal
         {
             if (lookupSymbol(ext->name))
                 return; // idempotent across imported stdlib modules
-            auto ft = std::make_shared<Type>();
-            ft->kind = TypeKind::FUNCTION;
-            for (const auto &p : ext->params)
-            {
-                ft->paramTypes.push_back(resolveTypeNode(p.type.get()));
-                ft->paramNames.push_back(p.name);
-                ft->defaultArgs.push_back(nullptr);
-            }
-            ft->returnType = resolveTypeNode(ext->returnType.get());
-            ft->isVariadic = ext->isVariadic;
+            TypePtr ft = buildFunctionType(ext->params, ext->returnType.get(), nullptr, ext->isVariadic, false);
             if (!declareSymbol({ext->name, ft, false, true, false, ext->loc, false, false, ext->isPublic}))
             {
                 error(ext->loc, "Duplicate extern function '" + ext->name + "'");
@@ -1645,16 +1633,7 @@ namespace iyal
             }
             for (const auto &m : extb->methods)
             {
-                auto ft = std::make_shared<Type>();
-                ft->kind = TypeKind::FUNCTION;
-                for (const auto &p : m->params)
-                {
-                    ft->paramTypes.push_back(resolveTypeNode(p.type.get()));
-                    ft->paramNames.push_back(p.name);
-                    ft->defaultArgs.push_back(p.defaultValue.get());
-                }
-                ft->returnType = resolveTypeNode(m->returnType.get());
-                targetTy->methods[m->name] = MethodInfo{m->name, ft, m->isPublic};
+                targetTy->methods[m->name] = MethodInfo{m->name, buildFunctionType(m->params, m->returnType.get()), m->isPublic};
             }
         }
     }
@@ -2669,46 +2648,11 @@ namespace iyal
                     const TypePtr &fnTy = clsTy->constructorTypes[idx];
                     if (!fnTy || fnTy->kind != TypeKind::FUNCTION)
                         continue;
-                    size_t paramCount = fnTy->paramTypes.size();
-                    std::vector<const Expr *> mapped(paramCount, nullptr);
-                    bool ok = true;
-                    size_t posIdx = 0;
-                    bool seenNamed = false;
-                    for (size_t i = 0; i < call->args.size(); ++i)
-                    {
-                        std::string aName = (i < call->argNames.size()) ? call->argNames[i] : "";
-                        const Expr *argPtr = call->args[i].get();
-                        if (aName.empty())
-                        {
-                            if (seenNamed || posIdx >= paramCount)
-                            {
-                                ok = false;
-                                break;
-                            }
-                            mapped[posIdx++] = argPtr;
-                        }
-                        else
-                        {
-                            seenNamed = true;
-                            size_t targetIdx = paramCount;
-                            for (size_t j = 0; j < fnTy->paramNames.size(); ++j)
-                            {
-                                if (fnTy->paramNames[j] == aName)
-                                {
-                                    targetIdx = j;
-                                    break;
-                                }
-                            }
-                            if (targetIdx >= paramCount || mapped[targetIdx] != nullptr)
-                            {
-                                ok = false;
-                                break;
-                            }
-                            mapped[targetIdx] = argPtr;
-                        }
-                    }
-                    if (!ok)
+                    std::vector<const Expr *> mapped;
+                    if (!mapCallArguments(call, fnTy, false, mapped))
                         continue;
+                    bool ok = true;
+                    size_t paramCount = fnTy->paramTypes.size();
                     int score = 0;
                     for (size_t j = 0; j < paramCount; ++j)
                     {

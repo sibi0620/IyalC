@@ -5,11 +5,12 @@
 #include <llvm/IR/Instructions.h>
 #include <llvm/IR/Module.h>
 #include <llvm/IR/PassManager.h>
+#include <llvm/Transforms/Utils/BasicBlockUtils.h>
 
 namespace iyal {
 
 /// Iyal-specific LLVM Function Pass:
-/// Cleans up trivial empty `varai.sei` / unreachable forwarding blocks cleanly.
+/// Cleans up trivial empty `varai.sei` forwarding blocks and eliminates unreachable CFG blocks.
 class IyalEmptySeiEliminationPass : public llvm::PassInfoMixin<IyalEmptySeiEliminationPass> {
 public:
     llvm::PreservedAnalyses run(llvm::Function& F, llvm::FunctionAnalysisManager& /*FAM*/) {
@@ -30,6 +31,10 @@ public:
 
         for (llvm::BasicBlock* BB : toErase) {
             BB->eraseFromParent();
+        }
+
+        if (!F.isDeclaration() && llvm::EliminateUnreachableBlocks(F)) {
+            changed = true;
         }
 
         return changed ? llvm::PreservedAnalyses::none() : llvm::PreservedAnalyses::all();

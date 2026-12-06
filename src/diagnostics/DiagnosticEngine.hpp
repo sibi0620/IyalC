@@ -27,7 +27,6 @@ public:
 
     void setSource(std::string source);
     void registerSource(const std::string& filename, const std::string& source);
-    void report(const Diagnostic& diag);
     void reportError(const SourceLocation& loc, const std::string& msg, const std::string& hint = "");
     void reportWarning(const SourceLocation& loc, const std::string& msg, const std::string& hint = "");
 

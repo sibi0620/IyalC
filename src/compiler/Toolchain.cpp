@@ -267,14 +267,6 @@ bool Toolchain::linkObjects(const std::vector<std::string>& objPaths,
     return true;
 }
 
-bool Toolchain::linkExecutable(const std::string& objPath,
-                               const std::string& exeOut,
-                               const fs::path& exeDir,
-                               const CompileOptions& opts,
-                               std::string& errOut) {
-    return linkObjects({objPath}, exeOut, exeDir, opts, errOut);
-}
-
 bool Toolchain::packageLibrary(const std::vector<std::string>& objPaths,
                                const std::string& libOut,
                                bool isShared,

@@ -314,30 +314,36 @@ std::string typeNodeToDisplay(const iyal::TypeNode* tn) {
     return "?";
 }
 
-std::string formatFuncSignature(const std::string& name, const iyal::FuncDecl* fn) {
+std::string formatDeclSignature(const std::string& prefix,
+                                const std::string& name,
+                                const std::vector<iyal::Param>& params,
+                                const iyal::TypeNode* returnType,
+                                bool isVariadic,
+                                std::vector<std::string>* outParamLabels = nullptr) {
+    if (outParamLabels) outParamLabels->clear();
     std::ostringstream oss;
-    oss << "seyal " << name << "(";
-    for (size_t i = 0; i < fn->params.size(); ++i) {
+    oss << prefix << name << "(";
+    for (size_t i = 0; i < params.size(); ++i) {
         if (i > 0) oss << ", ";
-        oss << fn->params[i].name << " : " << typeNodeToDisplay(fn->params[i].type.get());
+        std::string pStr = params[i].name + " : " + typeNodeToDisplay(params[i].type.get());
+        if (outParamLabels) outParamLabels->push_back(pStr);
+        oss << pStr;
     }
-    oss << ") : " << typeNodeToDisplay(fn->returnType.get());
+    if (isVariadic) {
+        if (!params.empty()) oss << ", ";
+        oss << "...";
+        if (outParamLabels) outParamLabels->push_back("...");
+    }
+    oss << ") : " << typeNodeToDisplay(returnType);
     return oss.str();
 }
 
+std::string formatFuncSignature(const std::string& name, const iyal::FuncDecl* fn) {
+    return formatDeclSignature("seyal ", name, fn->params, fn->returnType.get(), false);
+}
+
 std::string formatExternSignature(const std::string& name, const iyal::ExternDecl* ext) {
-    std::ostringstream oss;
-    oss << "veliyil seyal " << name << "(";
-    for (size_t i = 0; i < ext->params.size(); ++i) {
-        if (i > 0) oss << ", ";
-        oss << ext->params[i].name << " : " << typeNodeToDisplay(ext->params[i].type.get());
-    }
-    if (ext->isVariadic) {
-        if (!ext->params.empty()) oss << ", ";
-        oss << "...";
-    }
-    oss << ") : " << typeNodeToDisplay(ext->returnType.get());
-    return oss.str();
+    return formatDeclSignature("veliyil seyal ", name, ext->params, ext->returnType.get(), ext->isVariadic);
 }
 
 void discoverWorkspaceManifest(const std::string& filePath,
@@ -1090,37 +1096,12 @@ int main(int argc, char** argv) {
                                 for (const auto& s : it->second.program->declarations) {
                                     if (auto* fn = dynamic_cast<const iyal::FuncDecl*>(s.get());
                                         fn && fn->name == callee) {
-                                        std::ostringstream oss;
-                                        oss << callee << "(";
-                                        for (size_t i = 0; i < fn->params.size(); ++i) {
-                                            if (i > 0) oss << ", ";
-                                            std::string pStr = fn->params[i].name + " : " +
-                                                               typeNodeToDisplay(fn->params[i].type.get());
-                                            paramLabels.push_back(pStr);
-                                            oss << pStr;
-                                        }
-                                        oss << ") : " << typeNodeToDisplay(fn->returnType.get());
-                                        label = oss.str();
+                                        label = formatDeclSignature("", callee, fn->params, fn->returnType.get(), false, &paramLabels);
                                         break;
                                     }
                                     if (auto* ext = dynamic_cast<const iyal::ExternDecl*>(s.get());
                                         ext && ext->name == callee) {
-                                        std::ostringstream oss;
-                                        oss << callee << "(";
-                                        for (size_t i = 0; i < ext->params.size(); ++i) {
-                                            if (i > 0) oss << ", ";
-                                            std::string pStr = ext->params[i].name + " : " +
-                                                               typeNodeToDisplay(ext->params[i].type.get());
-                                            paramLabels.push_back(pStr);
-                                            oss << pStr;
-                                        }
-                                        if (ext->isVariadic) {
-                                            if (!ext->params.empty()) oss << ", ";
-                                            oss << "...";
-                                            paramLabels.push_back("...");
-                                        }
-                                        oss << ") : " << typeNodeToDisplay(ext->returnType.get());
-                                        label = oss.str();
+                                        label = formatDeclSignature("", callee, ext->params, ext->returnType.get(), ext->isVariadic, &paramLabels);
                                         break;
                                     }
                                 }

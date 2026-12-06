@@ -21,12 +21,6 @@ public:
                             const CompileOptions& opts,
                             std::string& errOut);
 
-    static bool linkExecutable(const std::string& objPath,
-                               const std::string& exeOut,
-                               const std::filesystem::path& exeDir,
-                               const CompileOptions& opts,
-                               std::string& errOut);
-
     static bool packageLibrary(const std::vector<std::string>& objPaths,
                                const std::string& libOut,
                                bool isShared,
