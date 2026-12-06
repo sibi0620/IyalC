@@ -1,11 +1,11 @@
 // Iyal Standard Library: HTTP/1.1 Parser & Client/Response Helpers (std/http.iyal)
 // Pure-Iyal HTTP/1.1 parser & formatter over std/sorgal and std/net.
 
-seku sorgal { SorgalValar, sorgalSamam, sorgalSamamIgnoreCase, sorgalKanduSub, sorgalTrim, sorgalToEn }
-seku mudivu { Mudivu }
-seku net { ValaiThodarbu }
+serku sorgal { SorgalValar, sorgalSamamIgnoreCase, sorgalKanduSub, sorgalTrim, sorgalToEn };
+serku mudivu { Mudivu };
+serku net { ValaiThodarbu };
 
-seku effi { malloc, free }
+serku effi { malloc, free };
 
 vagai HttpKori kattamaippu {
     method : sorgal;
@@ -16,32 +16,32 @@ vagai HttpKori kattamaippu {
 }
 
 vagai HttpBathil kattamaippu {
-    status : en;
+    status : en64;
     reason : sorgal;
     body : sorgal;
     valid : boolium;
 }
 
-seyal httpFindSub(hay : sorgal, needle : sorgal, start : u_alavu) : en {
+seyal httpFindSub(hay : sorgal, needle : sorgal, start : u_alavu) : en64 {
     thiruppu sorgalKanduSub(hay, needle, start);
 }
 
-seyal httpParseInt(s : sorgal) : en {
+seyal httpParseInt(s : sorgal) : en64 {
     thiruppu sorgalToEn(s) ?? 0;
 }
 
 // Case-insensitive HTTP header lookup from raw HTTP message ("httpGetHeader")
 seyal httpGetHeader(raw : sorgal, key : sorgal) : sorgal {
-    edu firstEnd : en = httpFindSub(raw, "\r\n", 0);
+    edu firstEnd : en64 = httpFindSub(raw, "\r\n", 0);
     @(firstEnd < 0) enil { thiruppu ""; }
-    edu hdrEnd : en = httpFindSub(raw, "\r\n\r\n", 0);
-    edu limit : en = (hdrEnd >= 0) ? hdrEnd : (raw.alavu aaga en);
+    edu hdrEnd : en64 = httpFindSub(raw, "\r\n\r\n", 0);
+    edu limit : en64 = (hdrEnd >= 0) ? hdrEnd : (raw.alavu aaga en64);
     edu maari pos : u_alavu = (firstEnd + 2) aaga u_alavu;
     @(pos < (limit aaga u_alavu)) varai {
-        edu nextEnd : en = httpFindSub(raw, "\r\n", pos);
+        edu nextEnd : en64 = httpFindSub(raw, "\r\n", pos);
         edu lineEnd : u_alavu = (nextEnd >= 0 && nextEnd <= limit) ? (nextEnd aaga u_alavu) : (limit aaga u_alavu);
         edu line : sorgal = raw[pos..lineEnd];
-        edu colonIdx : en = httpFindSub(line, ":", 0);
+        edu colonIdx : en64 = httpFindSub(line, ":", 0);
         @(colonIdx > 0) enil {
             edu hName : sorgal = sorgalTrim(line[0..(colonIdx aaga u_alavu)]);
             @(sorgalSamamIgnoreCase(hName, key)) enil {
@@ -62,13 +62,13 @@ seyal httpParseRequest(raw : sorgal) : HttpKori {
         body: "",
         valid: illai
     };
-    edu line_end : en = httpFindSub(raw, "\r\n", 0);
+    edu line_end : en64 = httpFindSub(raw, "\r\n", 0);
     @(line_end <= 0) enil { thiruppu req; }
     edu line : sorgal = raw[0..(line_end aaga u_alavu)];
 
-    edu sp1 : en = httpFindSub(line, " ", 0);
+    edu sp1 : en64 = httpFindSub(line, " ", 0);
     @(sp1 <= 0) enil { thiruppu req; }
-    edu sp2 : en = httpFindSub(line, " ", (sp1 + 1) aaga u_alavu);
+    edu sp2 : en64 = httpFindSub(line, " ", (sp1 + 1) aaga u_alavu);
     @(sp2 <= sp1) enil { thiruppu req; }
 
     req.method = line[0..(sp1 aaga u_alavu)];
@@ -76,7 +76,7 @@ seyal httpParseRequest(raw : sorgal) : HttpKori {
     req.version = line[((sp2 + 1) aaga u_alavu)..];
     req.valid = aam;
 
-    edu hdr_end : en = httpFindSub(raw, "\r\n\r\n", 0);
+    edu hdr_end : en64 = httpFindSub(raw, "\r\n\r\n", 0);
     @(hdr_end >= 0) enil {
         req.body = raw[((hdr_end + 4) aaga u_alavu)..];
     }
@@ -90,13 +90,13 @@ seyal httpParseResponse(raw : sorgal) : HttpBathil {
         body: "",
         valid: illai
     };
-    edu line_end : en = httpFindSub(raw, "\r\n", 0);
+    edu line_end : en64 = httpFindSub(raw, "\r\n", 0);
     @(line_end <= 0) enil { thiruppu resp; }
     edu line : sorgal = raw[0..(line_end aaga u_alavu)];
 
-    edu sp1 : en = httpFindSub(line, " ", 0);
+    edu sp1 : en64 = httpFindSub(line, " ", 0);
     @(sp1 <= 0) enil { thiruppu resp; }
-    edu sp2 : en = httpFindSub(line, " ", (sp1 + 1) aaga u_alavu);
+    edu sp2 : en64 = httpFindSub(line, " ", (sp1 + 1) aaga u_alavu);
     @(sp2 > sp1) enil {
         resp.status = httpParseInt(line[((sp1 + 1) aaga u_alavu)..(sp2 aaga u_alavu)]);
         resp.reason = line[((sp2 + 1) aaga u_alavu)..];
@@ -105,14 +105,14 @@ seyal httpParseResponse(raw : sorgal) : HttpBathil {
     }
     resp.valid = aam;
 
-    edu hdr_end : en = httpFindSub(raw, "\r\n\r\n", 0);
+    edu hdr_end : en64 = httpFindSub(raw, "\r\n\r\n", 0);
     @(hdr_end >= 0) enil {
         resp.body = raw[((hdr_end + 4) aaga u_alavu)..];
     }
     thiruppu resp;
 }
 
-seyal httpFormatResponse(status : en, reason : sorgal, content_type : sorgal, body : sorgal) : sorgal {
+seyal httpFormatResponse(status : en64, reason : sorgal, content_type : sorgal, body : sorgal) : sorgal {
     edu maari sb := SorgalValar();
     sb.serkkavum("HTTP/1.1 ");
     sb.serkkavumEn(status);
@@ -121,7 +121,7 @@ seyal httpFormatResponse(status : en, reason : sorgal, content_type : sorgal, bo
     sb.serkkavum("\r\nContent-Type: ");
     sb.serkkavum(content_type);
     sb.serkkavum("\r\nContent-Length: ");
-    sb.serkkavumEn(body.alavu aaga en);
+    sb.serkkavumEn(body.alavu aaga en64);
     sb.serkkavum("\r\nConnection: close\r\n\r\n");
     sb.serkkavum(body);
     thiruppu sb.sorgalAakku();
@@ -139,7 +139,7 @@ seyal httpGetIpv4(ip : sorgal, port : u_en16, host : sorgal, path : sorgal) : Ht
         edu maari sb := SorgalValar();
         edu buf : *ezhuthu = malloc(4096);
         @(buf != verumai) enil {
-            edu maari expectedTotal : en = -1;
+            edu maari expectedTotal : en64 = -1;
             @(aam) varai {
                 edu n : en32 = sock.peru(buf, 4095);
                 @(n <= 0) enil { niruthu; }
@@ -147,7 +147,7 @@ seyal httpGetIpv4(ip : sorgal, port : u_en16, host : sorgal, path : sorgal) : Ht
                 sb.serkkavum(sorgal!(buf));
                 @(expectedTotal < 0) enil {
                     edu snapshot : sorgal = sb.sorgalAakku();
-                    edu hdrEnd : en = httpFindSub(snapshot, "\r\n\r\n", 0);
+                    edu hdrEnd : en64 = httpFindSub(snapshot, "\r\n\r\n", 0);
                     @(hdrEnd >= 0) enil {
                         edu clStr : sorgal = httpGetHeader(snapshot, "Content-Length");
                         @(clStr.alavu > 0) enil {
@@ -155,7 +155,7 @@ seyal httpGetIpv4(ip : sorgal, port : u_en16, host : sorgal, path : sorgal) : Ht
                         }
                     }
                 }
-                @(expectedTotal >= 0 && (sb.alavuKandu() aaga en) >= expectedTotal) enil {
+                @(expectedTotal >= 0 && (sb.alavuKandu() aaga en64) >= expectedTotal) enil {
                     niruthu;
                 }
             }
@@ -166,7 +166,7 @@ seyal httpGetIpv4(ip : sorgal, port : u_en16, host : sorgal, path : sorgal) : Ht
     thiruppu HttpBathil { status: 0, reason: "", body: "", valid: illai };
 }
 
-seyal httpStatusText(status : en) : sorgal {
+seyal httpStatusText(status : en64) : sorgal {
     poruthu status {
         nilai 200 { thiruppu "OK"; }
         nilai 201 { thiruppu "Created"; }
@@ -185,18 +185,18 @@ seyal httpStatusText(status : en) : sorgal {
 
 // Extract query parameter value from URL/path (e.g. "/search?q=iyal&page=2")
 seyal httpGetQueryParam(targetPath : sorgal, key : sorgal) : sorgal {
-    edu qIdx : en = httpFindSub(targetPath, "?", 0);
+    edu qIdx : en64 = httpFindSub(targetPath, "?", 0);
     @(qIdx < 0) enil { thiruppu ""; }
     edu query : sorgal = targetPath[((qIdx + 1) aaga u_alavu)..];
     edu maari pos : u_alavu = 0;
     @(pos < query.alavu) varai {
-        edu amp : en = httpFindSub(query, "&", pos);
+        edu amp : en64 = httpFindSub(query, "&", pos);
         edu end : u_alavu = (amp >= 0) ? (amp aaga u_alavu) : query.alavu;
         edu pair : sorgal = query[pos..end];
-        edu eqIdx : en = httpFindSub(pair, "=", 0);
+        edu eqIdx : en64 = httpFindSub(pair, "=", 0);
         @(eqIdx > 0) enil {
             edu k : sorgal = pair[0..(eqIdx aaga u_alavu)];
-            @(sorgalSamam(k, key)) enil {
+            @((k == key)) enil {
                 thiruppu pair[((eqIdx + 1) aaga u_alavu)..];
             }
         }

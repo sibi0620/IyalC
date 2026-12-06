@@ -407,7 +407,6 @@ public:
             n->loc = imp->loc;
             n->path = imp->path;
             n->libName = imp->libName;
-            n->isDollarLib = imp->isDollarLib;
             n->isReexport = imp->isReexport;
             n->isPublic = imp->isPublic;
             n->items = imp->items;

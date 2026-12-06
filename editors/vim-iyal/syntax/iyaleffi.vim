@@ -16,7 +16,7 @@ syn keyword iyaleffiDecl      seyal
 syn keyword iyaleffiExtern    veliyil
 
 " Types (signed, unsigned u_*, floats, vectors, pointers)
-syn keyword iyaleffiType      en en8 en16 en32 en64 u_en u_en8 u_en16 u_en32 u_en64 thasam thasam32 thasam64 ezhuthu sorgal alavu u_alavu boolium inmai v4f32 v4f64 v4i32
+syn keyword iyaleffiType      en8 en16 en32 en64 u_en8 u_en16 u_en32 u_en64 thasam32 thasam64 ezhuthu sorgal alavu u_alavu boolium inmai v4f32 v4f64 v4i32
 
 " Desired Iyal alias (`desiredName = cFunction(...)`) & direct C symbols
 syn match   iyaleffiAlias     "\<[a-zA-Z_][a-zA-Z0-9_]*\>\ze\s*="

@@ -1,18 +1,18 @@
 // Iyal Standard Library: Generic Ring Buffer (std/ringbuf.iyal)
 // Fixed-capacity circular FIFO queue for game loops, audio, and packet framing.
 
-seku ninaivu { malloc, free }
+serku ninaivu { malloc, free };
 
 vagai RingBuf<T> vaguppu {
     thani:
         data : *T;
-        head : en;
-        tail : en;
-        count : en;
-        cap : en;
+        head : en64;
+        tail : en64;
+        count : en64;
+        cap : en64;
 
     pothu:
-        uruvakku(capacity : en = 16) {
+        uruvakku(capacity : en64 = 16) {
             @(capacity <= 0) enil {
                 suya.cap = 16;
             } illayanil {
@@ -45,7 +45,7 @@ vagai RingBuf<T> vaguppu {
             thiruppu aam;
         }
 
-        seyal neelam() : en { thiruppu suya.count; }
+        seyal neelam() : en64 { thiruppu suya.count; }
         seyal kalii() : boolium { thiruppu suya.count == 0; }
         seyal muzhudhu() : boolium { thiruppu suya.count >= suya.cap; }
 

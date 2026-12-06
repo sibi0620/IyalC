@@ -1,7 +1,7 @@
 // Iyal Standard Library: Low-level System Calls (std/syscalls.iyal)
 // Raw OS/CRT file descriptor & process syscalls (`open`, `read`, `write`, `close`, `lseek`, `getpid`).
 
-seku effi { open, read, write, close, lseek, getpid, iyal_mmap_anon, iyal_munmap_anon }
+serku effi { open, read, write, close, lseek, getpid, iyal_mmap_anon, iyal_munmap_anon };
 
 maradha FD_STDIN  : en32 = 0;
 maradha FD_STDOUT : en32 = 1;
@@ -61,10 +61,10 @@ seyal seyalId() : en32 {
 
 // Virtual memory mapping ("ninaivuMap" / "ninaivuUnmap")
 
-seyal ninaivuMap(bytes : en) : *ezhuthu {
+seyal ninaivuMap(bytes : en64) : *ezhuthu {
     thiruppu iyal_mmap_anon(bytes);
 }
 
-seyal ninaivuUnmap(ptr : *ezhuthu, bytes : en) : boolium {
+seyal ninaivuUnmap(ptr : *ezhuthu, bytes : en64) : boolium {
     thiruppu iyal_munmap_anon(ptr, bytes) == 0;
 }

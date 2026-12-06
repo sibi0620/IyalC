@@ -114,11 +114,11 @@ static bool test_hierarchical_reexport_namespace_and_aliases() {
     fs::create_directories(tmpDir, ec);
 
     writeTextFile(tmpDir / "engine" / "math" / "vec.iyal", R"(
-maradha SCALE : en = 10;
+maradha SCALE : en64 = 10;
 
 vagai Vec2i kattamaippu {
-    x : en;
-    y : en;
+    x : en64;
+    y : en64;
 }
 
 seyal vec_add(a : Vec2i, b : Vec2i) : Vec2i {
@@ -127,7 +127,7 @@ seyal vec_add(a : Vec2i, b : Vec2i) : Vec2i {
 )");
 
     writeTextFile(tmpDir / "engine" / "physics" / "mod.iyal", R"(
-pothu seku engine/math/vec { Vec2i }
+pothu serku engine/math/vec { Vec2i };
 
 seyal step_pos(p : Vec2i) : Vec2i {
     thiruppu Vec2i { x: p.x + 2, y: p.y + 3 };
@@ -135,42 +135,42 @@ seyal step_pos(p : Vec2i) : Vec2i {
 )");
 
     writeTextFile(tmpDir / "utils" / "helper.iyal", R"(
-thani seyal secret_mul(v : en) : en {
+thani seyal secret_mul(v : en64) : en64 {
     thiruppu v * 7;
 }
 
-seyal public_mul(v : en) : en {
+seyal public_mul(v : en64) : en64 {
     thiruppu secret_mul(v);
 }
 )");
 
     fs::path mainPath = tmpDir / "main.iyal";
     writeTextFile(mainPath, R"(
-seku engine.math.vec ithai V aga serku
-seku engine/physics { step_pos aaga phys_step, Vec2i aaga Vi }
-seku "utils/helper.iyal" { public_mul }
-seku kanitham { Vec2, vec2Dot, Xorshift64, sqrtThasam aaga sq } ithai K aga serku
+serku V aaga engine.math.vec;
+serku engine/physics { phys_step aaga step_pos, Vi aaga Vec2i };
+serku "utils/helper.iyal" { public_mul };
+serku K aaga kanitham { Vec2, vec2Dot, Xorshift64, sq aaga sqrtThasam };
 
-seyal thodakkam() : en {
+seyal thodakkam() : en64 {
     // 1. Whole-module namespace + qualified type + qualified struct literal + qualified const
     edu a : V.Vec2i = V.Vec2i { x: 2, y: 3 };
     edu b := V.vec_add(a, V.Vec2i { x: 1, y: 4 });
     // b.x = 3, b.y = 7, V.SCALE = 10 -> 20
-    edu s1 : en = b.x + b.y + V.SCALE;
+    edu s1 : en64 = b.x + b.y + V.SCALE;
 
     // 2. Re-export + per-item aliases (phys_step, Vi)
     edu p2 : Vi = phys_step(Vi { x: 5, y: 6 }); // (7, 9) -> 16
-    edu s2 : en = p2.x + p2.y;
+    edu s2 : en64 = p2.x + p2.y;
 
     // 3. Relative path string inside `seku "..."`
-    edu s3 : en = public_mul(3); // 21
+    edu s3 : en64 = public_mul(3); // 21
 
     // 4. Module alias with struct (`K.Vec2`), class (`K.Xorshift64`), & per-item alias (`K.sq`)
     edu kv : K.Vec2 = K.Vec2 { x: 3.0, y: 4.0 };
-    edu len2 : en = K.vec2Dot(kv, kv) aaga en; // 25
-    edu rt : en = K.sq(16.0) aaga en;            // 4
+    edu len2 : en64 = K.vec2Dot(kv, kv) aaga en64; // 25
+    edu rt : en64 = K.sq(16.0) aaga en64;            // 4
     edu rng : K.Xorshift64 = K.Xorshift64(42 aaga u_en64);
-    edu rval : en = rng.varambu(10); // in [0, 9]
+    edu rval : en64 = rng.varambu(10); // in [0, 9]
 
     // Wait for predictable offset: 20 + 16 + 21 + 25 + 4 = 86 (assert rng >= 0)
     @(rval < 0 || rval >= 10) enil { thiruppu 1; }
@@ -199,10 +199,10 @@ static bool test_cycle_detection_visibility_and_multifile_diag() {
     fs::create_directories(tmpDir, ec);
 
     // Subtest A: Circular import A -> B -> A detected cleanly
-    writeTextFile(tmpDir / "cyc_a.iyal", "seku cyc_b { b_fn }\nseyal a_fn() : en { thiruppu 1; }\n");
-    writeTextFile(tmpDir / "cyc_b.iyal", "seku cyc_a { a_fn }\nseyal b_fn() : en { thiruppu 2; }\n");
+    writeTextFile(tmpDir / "cyc_a.iyal", "serku cyc_b { b_fn };\nseyal a_fn() : en64 { thiruppu 1; }\n");
+    writeTextFile(tmpDir / "cyc_b.iyal", "serku cyc_a { a_fn };\nseyal b_fn() : en64 { thiruppu 2; }\n");
     fs::path cycMain = tmpDir / "cyc_main.iyal";
-    std::string cycSrc = "seku cyc_a { a_fn }\nseyal thodakkam() : en { thiruppu a_fn(); }\n";
+    std::string cycSrc = "serku cyc_a { a_fn };\nseyal thodakkam() : en64 { thiruppu a_fn(); }\n";
     writeTextFile(cycMain, cycSrc);
 
     FrontendResult cycFe = runFrontendPipeline(cycSrc, cycMain.string(), {tmpDir.string()}, nullptr, true);
@@ -218,11 +218,11 @@ static bool test_cycle_detection_visibility_and_multifile_diag() {
 
     // Subtest B: Importing a `thani` (private) top-level symbol is rejected
     writeTextFile(tmpDir / "priv_mod.iyal", R"(
-thani seyal hidden_helper() : en { thiruppu 99; }
-seyal visible_fn() : en { thiruppu hidden_helper(); }
+thani seyal hidden_helper() : en64 { thiruppu 99; }
+seyal visible_fn() : en64 { thiruppu hidden_helper(); }
 )");
     fs::path privMain = tmpDir / "priv_main.iyal";
-    std::string privSrc = "seku priv_mod { hidden_helper }\nseyal thodakkam() : en { thiruppu hidden_helper(); }\n";
+    std::string privSrc = "serku priv_mod { hidden_helper };\nseyal thodakkam() : en64 { thiruppu hidden_helper(); }\n";
     writeTextFile(privMain, privSrc);
 
     FrontendResult privFe = runFrontendPipeline(privSrc, privMain.string(), {tmpDir.string()}, nullptr, true);
@@ -237,9 +237,9 @@ seyal visible_fn() : en { thiruppu hidden_helper(); }
     IYAL_ASSERT(foundPrivMsg);
 
     // Subtest C: Multi-file DiagnosticEngine formats snippet from imported module source
-    writeTextFile(tmpDir / "bad_mod.iyal", "seyal oops() : en {\n    thiruppu unknown_symbol_xyz;\n}\n");
+    writeTextFile(tmpDir / "bad_mod.iyal", "seyal oops() : en64 {\n    thiruppu unknown_symbol_xyz;\n}\n");
     fs::path badMain = tmpDir / "bad_main.iyal";
-    std::string badSrc = "seku bad_mod\nseyal thodakkam() : en { thiruppu oops(); }\n";
+    std::string badSrc = "serku bad_mod;\nseyal thodakkam() : en64 { thiruppu oops(); }\n";
     writeTextFile(badMain, badSrc);
 
     FrontendResult badFe = runFrontendPipeline(badSrc, badMain.string(), {tmpDir.string()}, nullptr, true);
@@ -266,7 +266,7 @@ static bool test_manifest_package_imports_and_pipeline_cli() {
 
     // Dependency package `mycodec`
     writeTextFile(rootDir / "mycodec" / "src" / "codec.iyal", R"(
-seyal encode_val(x : en) : en {
+seyal encode_val(x : en64) : en64 {
     thiruppu x * 3 + 5;
 }
 )");
@@ -284,9 +284,9 @@ opt = "O2"
 mycodec = { path = "../mycodec" }
 )");
     writeTextFile(appDir / "src" / "main.iyal", R"(
-seku mycodec/codec { encode_val }
+serku mycodec/codec { encode_val };
 
-seyal thodakkam() : en {
+seyal thodakkam() : en64 {
     thiruppu encode_val(15); // 50
 }
 )");

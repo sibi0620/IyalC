@@ -1,47 +1,47 @@
-seku io { achiduVari, achiduEn }
-$sorgal { sorgalAlavu, sorgalSamam, sorgalKandu } ithai str aga serku
-seku pattiyal { EnPattiyal }
+serku io { achiduVari };
+serku str aaga sorgal { sorgalKandu };
+serku pattiyal { Pattiyal };
 
-seyal thodakkam() : en {
-    edu maari x : en = 32;
+seyal thodakkam() : en64 {
+    edu maari x : en64 = 32;
     edu y := 2.0;
 
     @(x == 32) enil {
         achiduVari("x is 32");
-    } ^(x > 0) allathu enil {
+    } @(x > 0) allathu enil {
         achiduVari("x is positive");
     } illayanil {
         achiduVari("x is non-positive");
     }
 
-    edu maari count : en = 3;
+    edu maari count : en64 = 3;
     @(count > 0) varai {
-        achiduEn(count);
+        achiduVari(count);
         count = count - 1;
     }
 
-    edu maari dw : en = 0;
+    edu maari dw : en64 = 0;
     sei {
         dw = dw + 1;
     } @(dw < 2) varai
-    achiduEn(dw);
+    achiduVari(dw);
 
     vagai Point kattamaippu {
-        px : en;
-        py : thasam;
+        px : en64;
+        py : thasam64;
     }
     edu pt := Point { px: x, py: y };
-    achiduEn(pt.px);
+    achiduVari(pt.px);
 
-    edu maari list := EnPattiyal(4);
+    edu maari list := Pattiyal<en64>(4);
     list.serkkavum(10);
     list.serkkavum(20);
     edu sum := list.edukkavum(0) + list.edukkavum(1);
     list.azhikkavum();
 
     edu msg := "Iyal";
-    @(str.sorgalSamam(msg, "Iyal") && str.sorgalKandu(msg, 'y') == 1) enil {
-        thiruppu sum + (str.sorgalAlavu(msg) aaga en);
+    @(msg == "Iyal" && str.sorgalKandu(msg, 'y') == 1) enil {
+        thiruppu sum + (msg.alavu aaga en64);
     }
     thiruppu 0;
 }

@@ -588,22 +588,29 @@ std::string linePrefixAt(const std::string& text, int line0, int char0, std::str
 bool parseImportLineContext(const std::string& lineText, std::string& outModName, bool& outInBraces, bool& outTypingMod) {
     size_t i = 0;
     while (i < lineText.size() && std::isspace(static_cast<unsigned char>(lineText[i]))) ++i;
-    bool hasSeku = false;
-    if (lineText.compare(i, 4, "seku") == 0 &&
-        (i + 4 >= lineText.size() || std::isspace(static_cast<unsigned char>(lineText[i + 4])) || lineText[i + 4] == '$')) {
-        hasSeku = true;
-        i += 4;
-        while (i < lineText.size() && std::isspace(static_cast<unsigned char>(lineText[i]))) ++i;
+    if (lineText.compare(i, 5, "serku") != 0 ||
+        (i + 5 < lineText.size() && !std::isspace(static_cast<unsigned char>(lineText[i + 5])))) {
+        return false;
     }
-    if (i < lineText.size() && lineText[i] == '$') {
-        hasSeku = true;
-        ++i;
-    }
-    if (!hasSeku) return false;
+    i += 5;
+    while (i < lineText.size() && std::isspace(static_cast<unsigned char>(lineText[i]))) ++i;
 
     size_t modStart = i;
     while (i < lineText.size() && (std::isalnum(static_cast<unsigned char>(lineText[i])) || lineText[i] == '_')) ++i;
-    outModName = lineText.substr(modStart, i - modStart);
+    std::string firstWord = lineText.substr(modStart, i - modStart);
+    size_t j = i;
+    while (j < lineText.size() && std::isspace(static_cast<unsigned char>(lineText[j]))) ++j;
+    if (!firstWord.empty() && lineText.compare(j, 4, "aaga") == 0 &&
+        j + 4 < lineText.size() && std::isspace(static_cast<unsigned char>(lineText[j + 4]))) {
+        j += 4;
+        while (j < lineText.size() && std::isspace(static_cast<unsigned char>(lineText[j]))) ++j;
+        size_t mod2 = j;
+        while (j < lineText.size() && (std::isalnum(static_cast<unsigned char>(lineText[j])) || lineText[j] == '_')) ++j;
+        outModName = lineText.substr(mod2, j - mod2);
+        i = j;
+    } else {
+        outModName = std::move(firstWord);
+    }
 
     size_t bracePos = lineText.find('{', i);
     size_t closePos = lineText.find('}', i);
@@ -625,19 +632,26 @@ bool parseImportLineContext(const std::string& lineText, std::string& outModName
 std::string extractImportModFromFullLine(const std::string& fullLine) {
     size_t i = 0;
     while (i < fullLine.size() && std::isspace(static_cast<unsigned char>(fullLine[i]))) ++i;
-    if (fullLine.compare(i, 4, "seku") == 0 && (i + 4 < fullLine.size()) &&
-        (std::isspace(static_cast<unsigned char>(fullLine[i + 4])) || fullLine[i + 4] == '$')) {
-        i += 4;
-        while (i < fullLine.size() && std::isspace(static_cast<unsigned char>(fullLine[i]))) ++i;
-    } else if (i < fullLine.size() && fullLine[i] == '$') {
-        ++i;
-    } else {
+    if (fullLine.compare(i, 5, "serku") != 0 || i + 5 >= fullLine.size() ||
+        !std::isspace(static_cast<unsigned char>(fullLine[i + 5]))) {
         return "";
     }
-    if (i < fullLine.size() && fullLine[i] == '$') ++i;
+    i += 5;
+    while (i < fullLine.size() && std::isspace(static_cast<unsigned char>(fullLine[i]))) ++i;
     size_t modStart = i;
     while (i < fullLine.size() && (std::isalnum(static_cast<unsigned char>(fullLine[i])) || fullLine[i] == '_')) ++i;
-    return fullLine.substr(modStart, i - modStart);
+    std::string firstWord = fullLine.substr(modStart, i - modStart);
+    size_t j = i;
+    while (j < fullLine.size() && std::isspace(static_cast<unsigned char>(fullLine[j]))) ++j;
+    if (!firstWord.empty() && fullLine.compare(j, 4, "aaga") == 0 &&
+        j + 4 < fullLine.size() && std::isspace(static_cast<unsigned char>(fullLine[j + 4]))) {
+        j += 4;
+        while (j < fullLine.size() && std::isspace(static_cast<unsigned char>(fullLine[j]))) ++j;
+        size_t mod2 = j;
+        while (j < fullLine.size() && (std::isalnum(static_cast<unsigned char>(fullLine[j])) || fullLine[j] == '_')) ++j;
+        return fullLine.substr(mod2, j - mod2);
+    }
+    return firstWord;
 }
 
 void analyzeAndPublish(const std::string& uri, const std::string& text,
@@ -699,12 +713,12 @@ void analyzeAndPublish(const std::string& uri, const std::string& text,
 const std::unordered_map<std::string, std::string>& keywordDocs() {
     static const std::unordered_map<std::string, std::string> docs = {
         {"seyal", "Function declaration (`seyal name(params) : retType { ... }`)"},
-        {"thodakkam", "Program entry point (`seyal thodakkam() : en`)"},
+        {"thodakkam", "Program entry point (`seyal thodakkam() : en64`)"},
         {"vagai", "User-defined type (`kattamaippu` struct, `pattiyal` enum, `vaguppu` class, `oppu` interface)"},
         {"vaguppu", "Class with `pothu:`/`thani:`, `uruvakku()`, `azhi()` destructor, and methods"},
         {"oppu", "Interface / trait contract (`vagai Name oppu { seyal ...; }`)"},
         {"pattiyal", "Enum or tagged union (`vagai Mudivu<T, E> pattiyal { Ok(T), Err(E) }`)"},
-        {"edu", "Variable declaration (`edu x := 10;` or `edu maari x : en = 0;`)"},
+        {"edu", "Variable declaration (`edu x := 10;` or `edu maari x : en64 = 0;`)"},
         {"thiruppu", "Return statement"},
         {"mudivil", "Scope-exit deferred statement"},
         {"azhi", "Automatic RAII destructor method inside a `vaguppu`"},
@@ -721,17 +735,14 @@ const std::unordered_map<std::string, std::string>& keywordDocs() {
         {"v4f64", "4-lane 64-bit float SIMD vector"},
         {"v4i32", "4-lane 32-bit signed integer SIMD vector"},
         {"sorgal", "Modern length-tracked UTF-8 string `{ data, alavu }`"},
-        {"en", "Signed 64-bit integer (`i64`)"},
         {"en8", "Signed 8-bit integer (`i8`)"},
         {"en16", "Signed 16-bit integer (`i16`)"},
         {"en32", "Signed 32-bit integer (`i32`)"},
         {"en64", "Signed 64-bit integer (`i64`)"},
-        {"u_en", "Unsigned 64-bit integer (`u64`)"},
         {"u_en8", "Unsigned 8-bit integer (`u8`)"},
         {"u_en16", "Unsigned 16-bit integer (`u16`)"},
         {"u_en32", "Unsigned 32-bit integer (`u32`)"},
         {"u_en64", "Unsigned 64-bit integer (`u64`)"},
-        {"thasam", "64-bit IEEE-754 floating-point (`double`)"},
         {"thasam32", "32-bit IEEE-754 floating-point (`float`)"},
         {"thasam64", "64-bit IEEE-754 floating-point (`double`)"},
         {"ezhuthu", "8-bit UTF-8 byte / ASCII character (`i8`)"},
@@ -745,7 +756,7 @@ const std::unordered_map<std::string, std::string>& keywordDocs() {
         {"maradha", "Compile-time constant binding or comptime function (`maradha seyal`)"},
         {"maari", "Mutable variable modifier (`edu maari x := 0;`)"},
         {"enil", "Conditional branch (`@(cond) enil { ... }`)"},
-        {"allathu", "Chained else-if (`^(cond) allathu enil { ... }`)"},
+        {"allathu", "Chained else-if (`@(cond) allathu enil { ... }`)"},
         {"illayanil", "Else fallback branch"},
         {"varai", "While / do-while loop (`@(cond) varai { ... }`)"},
         {"sei", "Do-while loop body (`sei { ... } @(cond) varai`)"},
@@ -755,8 +766,7 @@ const std::unordered_map<std::string, std::string>& keywordDocs() {
         {"niruthu", "Break out of innermost loop"},
         {"nilai", "Pattern arm inside `poruthu`"},
         {"matravai", "Default fallback arm inside `poruthu`"},
-        {"seku", "Selective module import (`seku mod { sym1, sym2 }`)"},
-        {"ser", "Direct file import (`ser \"file.iyal\";`)"},
+        {"serku", "Module import (`serku mod { sym1, alias aaga sym2 };`)"},
         {"suya", "Current instance pointer (`*Self`) inside `vaguppu` / `virivu`"},
         {"aaga", "Explicit type cast (`expr aaga TargetType`)"},
         {"alavu_of", "Compile-time byte size (`alavu_of(Type) -> u_alavu`)"},

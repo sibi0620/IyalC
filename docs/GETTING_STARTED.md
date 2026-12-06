@@ -42,9 +42,9 @@ cmake --install build --prefix ./dist
 Create `hello.iyal`:
 
 ```iyal
-seyal thodakkam() : en {
+seyal thodakkam() : en64 {
     edu name := "Iyal";
-    edu version : en = 8;
+    edu version : en64 = 8;
 
     // Built-in Jai-style positional formatters & $"..." interpolation (zero imports needed)
     achiduVari($"Vanakkam from {name}!");
@@ -145,10 +145,10 @@ lib_dirs = []
 If `thodakkam` declares an `args : [sorgal]` parameter, `iyalc` populates the slice from `argv`:
 
 ```iyal
-seku cli { CliArgs }
-seku io { achiduVari }
+serku cli { CliArgs };
+serku io { achiduVari };
 
-seyal thodakkam(args : [sorgal]) : en {
+seyal thodakkam(args : [sorgal]) : en64 {
     edu parsed := CliArgs(args);
     @(parsed.hasFlag("--verbose")) enil {
         achiduVari("Verbose mode enabled");
@@ -164,7 +164,7 @@ seyal thodakkam(args : [sorgal]) : en {
 `sothanai` test blocks are omitted from normal binary builds and executed only by `iyalc test` or `iyalc --test`:
 
 ```iyal
-seyal square(x : en) : en {
+seyal square(x : en64) : en64 {
     thiruppu x * x;
 }
 

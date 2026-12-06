@@ -1,19 +1,19 @@
 // Iyal Standard Library: Structured Levelled Logging (std/log.iyal)
 
-maradha LOG_DEBUG : en = 0;
-maradha LOG_INFO  : en = 1;
-maradha LOG_WARN  : en = 2;
-maradha LOG_ERROR : en = 3;
+maradha LOG_DEBUG : en64 = 0;
+maradha LOG_INFO  : en64 = 1;
+maradha LOG_WARN  : en64 = 2;
+maradha LOG_ERROR : en64 = 3;
 
 vagai LogConfig vaguppu {
     pothu:
-        minLevel : en;
+        minLevel : en64;
 
-        uruvakku(level : en = 1) {
+        uruvakku(level : en64 = 1) {
             suya.minLevel = level;
         }
 
-        seyal setLevel(level : en) : inmai {
+        seyal setLevel(level : en64) : inmai {
             suya.minLevel = level;
         }
 

@@ -27,13 +27,13 @@ static std::string compileToIR(const std::string& src) {
 
 IYAL_TEST(codegen_target_program_ir) {
     std::string ir = compileToIR(R"(
-        seyal thodakkam() : en {
-            edu maari x : en = 32;
+        seyal thodakkam() : en64 {
+            edu maari x : en64 = 32;
             edu y := 2.0;
             edu cond : boolium = aam;
             @(cond) enil {
                 x = 10;
-            } ^(x > 5) allathu enil {
+            } @(x > 5) allathu enil {
                 x = 20;
             } illayanil {
                 x = 30;
@@ -45,8 +45,8 @@ IYAL_TEST(codegen_target_program_ir) {
                 x = x + 42;
             } @(x < 1) varai
             vagai Point kattamaippu {
-                px : en;
-                py : thasam;
+                px : en64;
+                py : thasam64;
             }
             edu p := Point { px: x, py: y };
             thiruppu p.px;
@@ -62,7 +62,7 @@ IYAL_TEST(codegen_target_program_ir) {
 IYAL_TEST(codegen_enum_and_match) {
     std::string ir = compileToIR(R"(
         vagai State pattiyal { Idle, Running, Done }
-        seyal check(s : State) : en {
+        seyal check(s : State) : en64 {
             poruthu s {
                 nilai State.Idle { thiruppu 10; }
                 nilai State.Running { thiruppu 20; }
@@ -77,9 +77,9 @@ IYAL_TEST(codegen_enum_and_match) {
 
 IYAL_TEST(codegen_emit_object_file) {
     std::string src = R"(
-        seyal thodakkam() : en {
-            edu maari sum : en = 0;
-            edu maari i : en = 1;
+        seyal thodakkam() : en64 {
+            edu maari sum : en64 = 0;
+            edu maari i : en64 = 1;
             @(i <= 5) varai {
                 sum = sum + i;
                 i = i + 1;
@@ -113,7 +113,7 @@ IYAL_TEST(codegen_sized_int_float_and_inmai) {
             edu z : en8 = x aaga en8;
             thiruppu;
         }
-        seyal thodakkam() : en {
+        seyal thodakkam() : en64 {
             edu a : en8 = 1;
             edu b : en16 = 2;
             edu c : en32 = 3;

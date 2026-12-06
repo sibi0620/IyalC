@@ -490,21 +490,21 @@ int CompilerPipeline::runInteractiveRepl() {
         };
 
         bool isTopDecl = startsWith("seyal ") || startsWith("vagai ") || startsWith("edu ") ||
-                         startsWith("maradha ") || startsWith("seku ") || startsWith("veliyil ") ||
+                         startsWith("maradha ") || startsWith("serku ") || startsWith("veliyil ") ||
                          startsWith("pothu ") || startsWith("thani ");
 
         std::string progSrc = accumulatedDefs + "\n";
         if (isTopDecl) {
-            progSrc += snippet + "\nseyal thodakkam() : en { thiruppu 0; }\n";
+            progSrc += snippet + "\nseyal thodakkam() : en64 { thiruppu 0; }\n";
         } else {
             std::string trimmed = snippet;
             while (!trimmed.empty() && (trimmed.back() == '\n' || trimmed.back() == '\r' || trimmed.back() == ' ')) {
                 trimmed.pop_back();
             }
             if (!trimmed.empty() && (trimmed.back() == ';' || trimmed.back() == '}')) {
-                progSrc += "seyal thodakkam() : en {\n" + snippet + "\nthiruppu 0;\n}\n";
+                progSrc += "seyal thodakkam() : en64 {\n" + snippet + "\nthiruppu 0;\n}\n";
             } else {
-                progSrc += "seyal thodakkam() : en { thiruppu (" + trimmed + ") aaga en; }\n";
+                progSrc += "seyal thodakkam() : en64 { thiruppu (" + trimmed + ") aaga en64; }\n";
             }
         }
 

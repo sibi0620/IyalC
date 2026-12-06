@@ -8,8 +8,8 @@
 malloc(bytes : u_alavu) : *ezhuthu;
 realloc(ptr : *ezhuthu, bytes : u_alavu) : *ezhuthu;
 free(ptr : *ezhuthu) : inmai;
-iyal_mmap_anon(bytes : en) : *ezhuthu;
-iyal_munmap_anon(ptr : *ezhuthu, bytes : en) : en32;
+iyal_mmap_anon(bytes : en64) : *ezhuthu;
+iyal_munmap_anon(ptr : *ezhuthu, bytes : en64) : en32;
 
 // C Standard I/O
 putchar(c : en32) : en32;
@@ -29,20 +29,20 @@ getpid() : en32;
 getenv(name : *ezhuthu) : *ezhuthu;
 system(cmd : *ezhuthu) : en32;
 exit(code : en32) : inmai;
-clock() : en;
-time(tloc : *en) : en;
+clock() : en64;
+time(tloc : *en64) : en64;
 iyal_env_set(key : *ezhuthu, val : *ezhuthu) : en32;
 iyal_os_cwd() : *ezhuthu;
 iyal_exec_capture(cmd : *ezhuthu, out_exit_code : *en32) : *ezhuthu;
 
 // High-Resolution Timing & Sleep
-iyal_time_now_ns() : en;
-iyal_time_unix_ms() : en;
-iyal_sleep_ms(ms : en) : inmai;
+iyal_time_now_ns() : en64;
+iyal_time_unix_ms() : en64;
+iyal_sleep_ms(ms : en64) : inmai;
 
 // Threads, Mutexes & Condition Variables
-iyal_thread_spawn_raw(fn_ptr : *ezhuthu, env_ptr : *ezhuthu) : en;
-iyal_thread_join(handle : en) : en32;
+iyal_thread_spawn_raw(fn_ptr : *ezhuthu, env_ptr : *ezhuthu) : en64;
+iyal_thread_join(handle : en64) : en32;
 iyal_mutex_new() : *ezhuthu;
 iyal_mutex_lock(m : *ezhuthu) : inmai;
 iyal_mutex_unlock(m : *ezhuthu) : inmai;
@@ -58,27 +58,27 @@ iyal_fs_exists(path : sorgal) : en32;
 iyal_fs_is_dir(path : sorgal) : en32;
 iyal_fs_mkdir(path : sorgal) : en32;
 iyal_fs_remove(path : sorgal) : en32;
-iyal_fs_read_file(path : sorgal, out_len : *en) : *ezhuthu;
-iyal_fs_write_file(path : sorgal, data : *ezhuthu, len : en, append : en32) : en32;
+iyal_fs_read_file(path : sorgal, out_len : *en64) : *ezhuthu;
+iyal_fs_write_file(path : sorgal, data : *ezhuthu, len : en64, append : en32) : en32;
 iyal_fs_list_dir(path : sorgal) : *ezhuthu;
 
 // Networking & Multi-FD Reactor
-socket(af : en32, typ : en32, proto : en32) : en;
-listen(sock : en, backlog : en32) : en32;
-send(sock : en, buf : *ezhuthu, len : en32, flags : en32) : en32;
-recv(sock : en, buf : *ezhuthu, len : en32, flags : en32) : en32;
+socket(af : en32, typ : en32, proto : en32) : en64;
+listen(sock : en64, backlog : en32) : en32;
+send(sock : en64, buf : *ezhuthu, len : en32, flags : en32) : en32;
+recv(sock : en64, buf : *ezhuthu, len : en32, flags : en32) : en32;
 iyal_net_init() : en32;
-iyal_net_close(sock : en) : en32;
-iyal_net_bind_ipv4(sock : en, ip_be : u_en32, port_be : u_en16) : en32;
-iyal_net_connect_ipv4(sock : en, ip_be : u_en32, port_be : u_en16) : en32;
-iyal_net_accept(sock : en) : en;
+iyal_net_close(sock : en64) : en32;
+iyal_net_bind_ipv4(sock : en64, ip_be : u_en32, port_be : u_en16) : en32;
+iyal_net_connect_ipv4(sock : en64, ip_be : u_en32, port_be : u_en16) : en32;
+iyal_net_accept(sock : en64) : en64;
 iyal_net_resolve_ipv4(host : *ezhuthu, out_ip_be : *u_en32) : en32;
-iyal_net_set_nonblocking(sock : en, enabled : en32) : en32;
-iyal_net_set_nodelay(sock : en, enabled : en32) : en32;
-iyal_net_set_reuseaddr(sock : en, enabled : en32) : en32;
-iyal_net_set_timeout_ms(sock : en, rx_ms : en32, tx_ms : en32) : en32;
-iyal_net_getsock_port(sock : en) : en32;
-iyal_net_sendto_ipv4(sock : en, buf : *ezhuthu, len : en32, ip_be : u_en32, port_be : u_en16) : en32;
-iyal_net_recvfrom_ipv4(sock : en, buf : *ezhuthu, len : en32, out_ip_be : *u_en32, out_port_be : *u_en16) : en32;
-iyal_net_poll_read(sock : en, timeout_ms : en32) : en32;
-iyal_net_poll_multi(fds : *en, req_events : *en32, out_events : *en32, count : en32, timeout_ms : en32) : en32;
+iyal_net_set_nonblocking(sock : en64, enabled : en32) : en32;
+iyal_net_set_nodelay(sock : en64, enabled : en32) : en32;
+iyal_net_set_reuseaddr(sock : en64, enabled : en32) : en32;
+iyal_net_set_timeout_ms(sock : en64, rx_ms : en32, tx_ms : en32) : en32;
+iyal_net_getsock_port(sock : en64) : en32;
+iyal_net_sendto_ipv4(sock : en64, buf : *ezhuthu, len : en32, ip_be : u_en32, port_be : u_en16) : en32;
+iyal_net_recvfrom_ipv4(sock : en64, buf : *ezhuthu, len : en32, out_ip_be : *u_en32, out_port_be : *u_en16) : en32;
+iyal_net_poll_read(sock : en64, timeout_ms : en32) : en32;
+iyal_net_poll_multi(fds : *en64, req_events : *en32, out_events : *en32, count : en32, timeout_ms : en32) : en32;

@@ -1,15 +1,15 @@
 // Iyal Standard Library: Generic Multi-Type Hash Table (std/attavanai.iyal)
 // "attavanai" = table; supports arbitrary key/value types <K, V>
 
-seku effi { malloc, free }
+serku effi { malloc, free };
 
 // Built-in pure-Iyal hash & equality helpers
-seyal hashEn(k : en) : u_alavu {
+seyal hashEn(k : en64) : u_alavu {
     edu x : u_alavu = k aaga u_alavu;
     thiruppu x * 11400714819323198485;
 }
 
-seyal eqEn(a : en, b : en) : boolium {
+seyal eqEn(a : en64, b : en64) : boolium {
     thiruppu a == b;
 }
 
@@ -42,13 +42,13 @@ vagai Attavanai<K, V> vaguppu {
         keys : *K;
         vals : *V;
         states : *en8;
-        cap : en;
-        count : en;
+        cap : en64;
+        count : en64;
         hash_fn : seyal(K) : u_alavu;
         eq_fn : seyal(K, K) : boolium;
 
-        seyal rehash(newCap : en) : inmai {
-            edu oldCap : en = suya.cap;
+        seyal rehash(newCap : en64) : inmai {
+            edu oldCap : en64 = suya.cap;
             edu oldKeys : *K = suya.keys;
             edu oldVals : *V = suya.vals;
             edu oldStates : *en8 = suya.states;
@@ -58,12 +58,12 @@ vagai Attavanai<K, V> vaguppu {
             suya.keys = malloc((newCap aaga u_alavu) * alavu_of(K)) aaga *K;
             suya.vals = malloc((newCap aaga u_alavu) * alavu_of(V)) aaga *V;
             suya.states = malloc(newCap aaga u_alavu) aaga *en8;
-            edu maari i : en = 0;
+            edu maari i : en64 = 0;
             @(i < newCap) varai {
                 suya.states[i] = 0;
                 i += 1;
             }
-            edu maari k : en = 0;
+            edu maari k : en64 = 0;
             @(k < oldCap) varai {
                 @(oldStates[k] == 1) enil {
                     suya.podu(oldKeys[k], oldVals[k]);
@@ -76,8 +76,8 @@ vagai Attavanai<K, V> vaguppu {
         }
 
     pothu:
-        uruvakku(capacity : en, hfn : seyal(K) : u_alavu, efn : seyal(K, K) : boolium) {
-            edu maari initCap : en = capacity;
+        uruvakku(capacity : en64, hfn : seyal(K) : u_alavu, efn : seyal(K, K) : boolium) {
+            edu maari initCap : en64 = capacity;
             @(initCap < 8) enil { initCap = 8; }
             suya.cap = initCap;
             suya.count = 0;
@@ -86,7 +86,7 @@ vagai Attavanai<K, V> vaguppu {
             suya.keys = malloc((initCap aaga u_alavu) * alavu_of(K)) aaga *K;
             suya.vals = malloc((initCap aaga u_alavu) * alavu_of(V)) aaga *V;
             suya.states = malloc(initCap aaga u_alavu) aaga *en8;
-            edu maari i : en = 0;
+            edu maari i : en64 = 0;
             @(i < initCap) varai {
                 suya.states[i] = 0;
                 i += 1;
@@ -100,14 +100,14 @@ vagai Attavanai<K, V> vaguppu {
             }
             edu h : u_alavu = suya.hash_fn(key);
             edu ucap : u_alavu = suya.cap aaga u_alavu;
-            edu maari idx : en = (h % ucap) aaga en;
-            edu maari first_del : en = -1;
-            edu maari step : en = 0;
+            edu maari idx : en64 = (h % ucap) aaga en64;
+            edu maari first_del : en64 = -1;
+            edu maari step : en64 = 0;
 
             @(step < suya.cap) varai {
                 edu st : en8 = suya.states[idx];
                 @(st == 0) enil {
-                    edu target : en = idx;
+                    edu target : en64 = idx;
                     @(first_del != -1) enil {
                         suya.keys[first_del] = key;
                         suya.vals[first_del] = val;
@@ -119,10 +119,10 @@ vagai Attavanai<K, V> vaguppu {
                     }
                     suya.count += 1;
                     thiruppu aam;
-                } ^(st == 1 && suya.eq_fn(suya.keys[idx], key)) allathu enil {
+                } @(st == 1 && suya.eq_fn(suya.keys[idx], key)) allathu enil {
                     suya.vals[idx] = val;
                     thiruppu aam;
-                } ^(st == 2 && first_del == -1) allathu enil {
+                } @(st == 2 && first_del == -1) allathu enil {
                     first_del = idx;
                 }
                 idx = (idx + 1) % suya.cap;
@@ -135,8 +135,8 @@ vagai Attavanai<K, V> vaguppu {
         seyal edukkavum(key : K, fallback : V) : V {
             edu h : u_alavu = suya.hash_fn(key);
             edu ucap : u_alavu = suya.cap aaga u_alavu;
-            edu maari idx : en = (h % ucap) aaga en;
-            edu maari step : en = 0;
+            edu maari idx : en64 = (h % ucap) aaga en64;
+            edu maari step : en64 = 0;
 
             @(step < suya.cap) varai {
                 edu st : en8 = suya.states[idx];
@@ -156,8 +156,8 @@ vagai Attavanai<K, V> vaguppu {
         seyal ulladha(key : K) : boolium {
             edu h : u_alavu = suya.hash_fn(key);
             edu ucap : u_alavu = suya.cap aaga u_alavu;
-            edu maari idx : en = (h % ucap) aaga en;
-            edu maari step : en = 0;
+            edu maari idx : en64 = (h % ucap) aaga en64;
+            edu maari step : en64 = 0;
 
             @(step < suya.cap) varai {
                 edu st : en8 = suya.states[idx];
@@ -182,8 +182,8 @@ vagai Attavanai<K, V> vaguppu {
         seyal neekku(key : K) : boolium {
             edu h : u_alavu = suya.hash_fn(key);
             edu ucap : u_alavu = suya.cap aaga u_alavu;
-            edu maari idx : en = (h % ucap) aaga en;
-            edu maari step : en = 0;
+            edu maari idx : en64 = (h % ucap) aaga en64;
+            edu maari step : en64 = 0;
 
             @(step < suya.cap) varai {
                 edu st : en8 = suya.states[idx];
@@ -199,12 +199,12 @@ vagai Attavanai<K, V> vaguppu {
             thiruppu illai;
         }
 
-        seyal alavuKandu() : en {
+        seyal alavuKandu() : en64 {
             thiruppu suya.count;
         }
 
         seyal clear() : inmai {
-            edu maari i : en = 0;
+            edu maari i : en64 = 0;
             @(i < suya.cap) varai {
                 suya.states[i] = 0;
                 i += 1;

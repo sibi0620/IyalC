@@ -15,10 +15,10 @@ Iyal (**இயல்** — *"nature / chapter / treatise"*) is a statically type
 The Iyal standard library uses **camelCase** for functions and methods (e.g., `achiduVari`, `sorgalTrim`, `alavuKandu`), **PascalCase** for types (`Pattiyal`, `Attavanai`, `ValaiThodarbu`), and **UPPER_SNAKE_CASE** for constants (`KANITHAM_PI`, `REACTOR_READ`).
 
 ### 1.3 Literals
-- **Integer literals (`en` / `u_en` / sized integers):** `[0-9]+` (decimal), `0x[0-9a-fA-F]+` (hex), `0b[01]+` (binary).
-- **Floating-point literals (`thasam` / `thasam32`):** `[0-9]+\.[0-9]+([eE][+-]?[0-9]+)?`.
+- **Integer literals (`en64` / `u_en64` / sized integers):** `[0-9]+` (decimal), `0x[0-9a-fA-F]+` (hex), `0b[01]+` (binary).
+- **Floating-point literals (`thasam64` / `thasam32`):** `[0-9]+\.[0-9]+([eE][+-]?[0-9]+)?`.
 - **Character literals (`ezhuthu`):** `'c'` with escapes `\n`, `\t`, `\r`, `\\`, `\'`, `\0`.
-- **String literals (`sorgal`):** `"..."` and `$"..."` with escapes `\n`, `\t`, `\r`, `\\`, `\"`, `\{`, `\}`, `\0`. Both double-quoted and `$"..."` strings support `{expr}` interpolation (see §4).
+- **String literals (`sorgal`):** `"..."` (raw UTF-8 string with escapes `\n`, `\t`, `\r`, `\\`, `\"`, `\0`) and `$"..."` (interpolated UTF-8 string supporting `{expr}` and `\{`/`\}`).
 - **Boolean literals (`boolium`):** `aam` (`true`), `illai` (`false`).
 - **Null pointer (`*T`):** `verumai`.
 
@@ -28,13 +28,13 @@ The Iyal standard library uses **camelCase** for functions and methods (e.g., `a
 | Concept | Keyword | Meaning / Usage |
 |---|---|---|
 | `fn` | `seyal` | Function or method declaration |
-| `main` | `thodakkam` | Entry point: `seyal thodakkam() : en` or `(args : [sorgal]) : en` |
+| `main` | `thodakkam` | Entry point: `seyal thodakkam() : en64` or `(args : [sorgal]) : en64` |
 | `let` | `edu` | Immutable local binding (`edu x := 10;`) |
 | `mut` | `maari` | Mutability modifier (`edu maari x := 10;`) |
 | `const` | `maradha` | Compile-time constant & compile-time function (`maradha seyal`) |
 | `return` | `thiruppu` | Return from function (`thiruppu val;`) |
 | `if` | `enil` | Conditional branch (`@(cond) enil { ... }`) |
-| `else if` | `allathu enil` | Chained conditional branch (`^(cond) allathu enil { ... }`) |
+| `else if` | `allathu enil` | Chained conditional branch (`@(cond) allathu enil { ... }`) |
 | `else` | `illayanil` | Fallback branch |
 | `while` | `varai` | While loop (`@(cond) varai { ... }`) or `sei ... @(cond) varai` |
 | `do` | `sei` | Do-while body (`sei { ... } @(cond) varai`) |
@@ -65,21 +65,21 @@ The Iyal standard library uses **camelCase** for functions and methods (e.g., `a
 | `test` | `sothanai` | Built-in unit test block (`sothanai "desc" { urudhi!(...); }`) |
 
 #### Import Keywords
-- `seku module { sym1, sym2 }` — Selective import from `.iyal` or `.iyaleffi` module.
-- `$module { ... } ithai Alias aga serku` — Legacy/aliased namespace import.
-- `seku module { ... } ithai Alias aga serku` — Aliased selective import (`Alias.sym`).
-- `ser "path/to/file.iyal";` — Direct file path import.
+- `serku module;` — Import all public symbols from `.iyal` or `.iyaleffi` module.
+- `serku module { sym1, alias aaga sym2 };` — Selective / renamed import (`alias` binds to `sym2`).
+- `serku Alias aaga module;` / `serku Alias aaga module { ... };` — Namespaced module import (`Alias.sym`).
+- `serku "path/to/file.iyal";` — Direct file path import.
 
 #### Primitive & SIMD Type Keywords
 | Iyal Type | Meaning | LLVM IR Type |
 |---|---|---|
-| `en`, `en64` | 64-bit signed integer | `i64` |
+| `en64` | 64-bit signed integer | `i64` |
 | `en32`, `en16`, `en8` | 32/16/8-bit signed integers | `i32`, `i16`, `i8` |
-| `u_en`, `u_en64` | 64-bit unsigned integer | `i64` |
+| `u_en64` | 64-bit unsigned integer | `i64` |
 | `u_en32`, `u_en16`, `u_en8` | 32/16/8-bit unsigned integers | `i32`, `i16`, `i8` |
 | `alavu` | Pointer-sized signed integer | `i64` (64-bit targets) |
 | `u_alavu` | Pointer-sized unsigned integer (`size_t`) | `i64` (64-bit targets) |
-| `thasam`, `thasam64` | 64-bit IEEE-754 float | `double` |
+| `thasam64` | 64-bit IEEE-754 float | `double` |
 | `thasam32` | 32-bit IEEE-754 float | `float` |
 | `ezhuthu` | 8-bit character / byte | `i8` |
 | `sorgal` | Fat UTF-8 string `{ ptr, alavu : u_alavu }` | `%iyal.sorgal` |
@@ -91,9 +91,9 @@ The Iyal standard library uses **camelCase** for functions and methods (e.g., `a
 
 ## 2. Bindings, Mutability & Scoping
 
-- **Immutable binding:** `edu x := 42;` or `edu x : en = 42;` (cannot be reassigned).
-- **Mutable binding:** `edu maari x := 0;` or `edu maari x : en = 0;` (reassigned via `=`, `+=`, `-=`, `*=`, `/=`, `%=`).
-- **Compile-time constant:** `maradha BUF_SZ : en = 256;` — folded at compile time and usable in `[T; BUF_SZ]`.
+- **Immutable binding:** `edu x := 42;` or `edu x : en64 = 42;` (cannot be reassigned).
+- **Mutable binding:** `edu maari x := 0;` or `edu maari x : en64 = 0;` (reassigned via `=`, `+=`, `-=`, `*=`, `/=`, `%=`).
+- **Compile-time constant:** `maradha BUF_SZ : en64 = 256;` — folded at compile time and usable in `[T; BUF_SZ]`.
 - **Struct destructuring:**
   - `edu { x, y } := point;` binds immutable `x` and `y`.
   - `edu { maari x: dx, y: dy } := point;` renames fields into mutable locals `dx`, `dy`.
@@ -128,9 +128,9 @@ Inside `vaguppu` or `virivu` blocks, structs/classes can overload binary operato
 `achidu` and `achiduVari` are zero-import compiler builtins supporting **Jai-style positional `%` formatting**, **plain argument printing**, and **`$"..."` expression interpolation**:
 
 ```iyal
-seyal thodakkam() : en {
+seyal thodakkam() : en64 {
     edu name := "Iyal";
-    edu ver : en = 8;
+    edu ver : en64 = 8;
     edu pt := Point { x: 3, y: 4 };
     edu vec := v4i32!(1, 2, 3, 4);
 
@@ -146,19 +146,19 @@ seyal thodakkam() : en {
 
 Compile-time checks validate that the number of unescaped `%` placeholders matches the trailing arguments and that format templates are string literals.
 
-If `seku io { achiduVari }` or `seku io { ... } ithai IO aga serku` is imported, `IO.achiduVari(...)` also resolves to the rich builtin formatter.
+If `serku io { achiduVari };` or `serku IO aaga io { achiduVari };` is imported, `IO.achiduVari(...)` also resolves to the rich builtin formatter.
 
 ---
 
 ## 5. Control Flow & Pattern Matching
 
 ### Conditionals
-Conditional expressions are enclosed in `@(...)` or `^(...)` (`^(...)` is idiomatic for `allathu enil`):
+Conditional expressions are enclosed in `@(...)`:
 
 ```iyal
 @(x == 0) enil {
     achiduVari("zero");
-} ^(x > 0) allathu enil {
+} @(x > 0) allathu enil {
     achiduVari("positive");
 } illayanil {
     achiduVari("negative");
@@ -174,7 +174,7 @@ Conditional expressions are enclosed in `@(...)` or `^(...)` (`^(...)` is idioma
 sei { step(); } @(running) varai
 
 // C-style for
-ovvoru (edu maari i : en = 0; i < 10; i += 1) {
+ovvoru (edu maari i : en64 = 0; i < 10; i += 1) {
     @(i == 5) enil { niruthu; }
     @(i % 2 == 0) enil { thodaru; }
 }
@@ -215,7 +215,7 @@ edu ok := connect("example.com", tls: aam);
 ```
 
 ### Lambdas / Closures
-- Anonymous lambdas `(a : en, b : en) => a + b` can capture surrounding locals into heap/stack closure environments (`TypeKind::FUNCTION`).
+- Anonymous lambdas `(a : en64, b : en64) => a + b` can capture surrounding locals into heap/stack closure environments (`TypeKind::FUNCTION`).
 - Captureless lambdas decay directly to C-ABI function pointers for `veliyil "C"` callbacks.
 
 ### Classes (`vaguppu`), RAII Destructors (`azhi`) & Extensions (`virivu`)
@@ -250,14 +250,14 @@ When a `vaguppu` with `azhi()` goes out of scope (or hits early `thiruppu`), the
 ### Interfaces (`oppu`) & Dynamic Trait Objects
 ```iyal
 vagai Writer oppu {
-    seyal write(s : sorgal) : en;
+    seyal write(s : sorgal) : en64;
 }
 
-seyal writeAll(w : Writer, msg : sorgal) : en {   // Dynamic { data_ptr, vtable_ptr }
+seyal writeAll(w : Writer, msg : sorgal) : en64 {   // Dynamic { data_ptr, vtable_ptr }
     thiruppu w.write(msg);
 }
 
-seyal writeGeneric<T : Writer>(w : *T, msg : sorgal) : en {   // Monomorphized static dispatch
+seyal writeGeneric<T : Writer>(w : *T, msg : sorgal) : en64 {   // Monomorphized static dispatch
     thiruppu w.write(msg);
 }
 ```
@@ -275,14 +275,14 @@ seyal writeGeneric<T : Writer>(w : *T, msg : sorgal) : en {   // Monomorphized s
 Functions marked `maradha seyal` execute inside the compiler interpreter when called in constant contexts (such as `maradha` globals or fixed array lengths):
 
 ```iyal
-maradha seyal ctFib(n : en) : en {
-    edu maari a : en = 0; edu maari b : en = 1; edu maari i : en = 0;
+maradha seyal ctFib(n : en64) : en64 {
+    edu maari a : en64 = 0; edu maari b : en64 = 1; edu maari i : en64 = 0;
     @(i < n) varai { edu t := a + b; a = b; b = t; i += 1; }
     thiruppu a;
 }
 
-maradha N : en = ctFib(6); // 8, computed at compile time
-edu buf : [en; ctFib(5)] = [1, 2, 3, 4, 5];
+maradha N : en64 = ctFib(6); // 8, computed at compile time
+edu buf : [en64; ctFib(5)] = [1, 2, 3, 4, 5];
 ```
 
 ### Attributes (`@...`)
@@ -312,9 +312,9 @@ Program        := { TopLevelDecl } ;
 TopLevelDecl   := { Attribute } ( FuncDecl | ExternDecl | TypeDecl | ExtensionDecl | ConstDecl | ImportDecl | TestDecl ) ;
 Attribute      := "@" ( "packed" | "inline" | "noinline" | "align" "(" INT_LIT ")" ) ;
 
-ImportDecl     := "ser" STRING_LIT ";"
-                | [ "seku" ] [ "$" ] IDENT [ "{" IDENT { "," IDENT } "}" ]
-                  [ "ithai" IDENT ( "aga" | "aaga" ) ( "serku" | "seku" ) ] [ ";" ] ;
+ImportDecl     := "serku" [ IDENT "aaga" ] ( STRING_LIT | ModPath )
+                  [ "{" ImportItem { "," ImportItem } "}" ] ";" ;
+ImportItem     := IDENT [ "aaga" IDENT ] ;
 
 ExternDecl     := "veliyil" [ STRING_LIT ] ( ExternSig | "{" { ExternAliasOrSig } "}" ) ;
 ExternAliasOrSig := [ IDENT "=" ] [ "seyal" ] IDENT "(" [ ExternParams ] ")" [ ":" Type ] ";" ;

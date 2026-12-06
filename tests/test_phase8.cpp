@@ -12,14 +12,14 @@ using namespace iyal;
 
 IYAL_TEST(ffi_extern_c_variadic_and_native_exec) {
     std::string src = R"(
-        veliyil "C" seyal printf(fmt : sorgal, ...) : en;
+        veliyil "C" seyal printf(fmt : sorgal, ...) : en64;
         veliyil "C" seyal strlen(s : sorgal) : u_alavu;
 
-        seyal thodakkam() : en {
+        seyal thodakkam() : en64 {
             edu msg : sorgal = "Vanakkam Iyal";
             edu len := strlen(msg);
             printf("Length: %lld\n", len);
-            thiruppu len aaga en;
+            thiruppu len aaga en64;
         }
     )";
 

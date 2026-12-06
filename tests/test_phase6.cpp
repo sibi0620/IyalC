@@ -10,20 +10,20 @@ IYAL_TEST(oop_class_lowering_to_struct_and_methods) {
     std::string src = R"(
         vagai BankAccount vaguppu {
             thani:
-                balance : en;
+                balance : en64;
             pothu:
-                uruvakku(initial : en) {
+                uruvakku(initial : en64) {
                     suya.balance = initial;
                 }
-                seyal deposit(amount : en) : inmai {
+                seyal deposit(amount : en64) : inmai {
                     suya.balance = suya.balance + amount;
                 }
-                seyal getBalance() : en {
+                seyal getBalance() : en64 {
                     thiruppu suya.balance;
                 }
         }
 
-        seyal thodakkam() : en {
+        seyal thodakkam() : en64 {
             edu maari acc := BankAccount(100);
             acc.deposit(50);
             thiruppu acc.getBalance();
@@ -54,14 +54,14 @@ IYAL_TEST(oop_thani_method_and_field_enforced) {
     std::string src = R"(
         vagai Vault vaguppu {
             thani:
-                code : en;
-                seyal secret() : en { thiruppu suya.code; }
+                code : en64;
+                seyal secret() : en64 { thiruppu suya.code; }
             pothu:
-                uruvakku(c : en) { suya.code = c; }
-                seyal open() : en { thiruppu suya.secret(); }
+                uruvakku(c : en64) { suya.code = c; }
+                seyal open() : en64 { thiruppu suya.secret(); }
         }
 
-        seyal thodakkam() : en {
+        seyal thodakkam() : en64 {
             edu v := Vault(7);
             thiruppu v.secret();
         }

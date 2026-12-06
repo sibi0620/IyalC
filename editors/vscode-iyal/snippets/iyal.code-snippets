@@ -2,9 +2,9 @@
   "Main Entry Point": {
     "prefix": "thodakkam",
     "body": [
-      "seku io { achidu }",
+      "serku io { achiduVari };",
       "",
-      "seyal thodakkam() : en {",
+      "seyal thodakkam() : en64 {",
       "    $0",
       "    thiruppu 0;",
       "}"
@@ -14,7 +14,7 @@
   "Function Declaration": {
     "prefix": "seyal",
     "body": [
-      "seyal ${1:name}(${2:params}) : ${3:en} {",
+      "seyal ${1:name}(${2:params}) : ${3:en64} {",
       "    $0",
       "}"
     ],
@@ -33,7 +33,7 @@
     "prefix": "oppu",
     "body": [
       "vagai ${1:TraitName} oppu {",
-      "    seyal ${2:method}(${3:params}) : ${4:en};",
+      "    seyal ${2:method}(${3:params}) : ${4:en64};",
       "}"
     ],
     "description": "Define an oppu trait/interface"

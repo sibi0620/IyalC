@@ -399,16 +399,16 @@ std::string mapCTypeToIyal(const std::string& qualType,
     }
     if (cur == "long long" || cur == "long long int" || cur == "signed long long" ||
         cur == "signed long long int" || cur == "int64_t") {
-        return wrapPtr("en");
+        return wrapPtr("en64");
     }
     if (cur == "unsigned long long" || cur == "unsigned long long int" || cur == "uint64_t") {
-        return wrapPtr("u_en");
+        return wrapPtr("u_en64");
     }
     if (cur == "long" || cur == "long int" || cur == "signed long" || cur == "signed long int") {
-        return wrapPtr(ctx.longIs32Bit ? "en32" : "en");
+        return wrapPtr(ctx.longIs32Bit ? "en32" : "en64");
     }
     if (cur == "unsigned long" || cur == "unsigned long int") {
-        return wrapPtr(ctx.longIs32Bit ? "u_en32" : "u_en");
+        return wrapPtr(ctx.longIs32Bit ? "u_en32" : "u_en64");
     }
     if (cur == "size_t") return wrapPtr("u_alavu");
     if (cur == "ssize_t" || cur == "ptrdiff_t" || cur == "intptr_t") return wrapPtr("alavu");
@@ -568,7 +568,7 @@ void scanHeaderDefines(const std::string& headerPath,
                                    [](unsigned char c) { return std::isdigit(c); });
         }
         if (validInt) {
-            outConsts.push_back({name, "en", num});
+            outConsts.push_back({name, "en64", num});
         }
     }
 }

@@ -161,16 +161,16 @@ vagai SimdPad kattamaippu {
 }
 
 @inline
-seyal fast_inc(x : en) : en { thiruppu x + 1; }
+seyal fast_inc(x : en64) : en64 { thiruppu x + 1; }
 
 @noinline
-seyal slow_mul(a : en, b : en) : en { thiruppu a * b; }
+seyal slow_mul(a : en64, b : en64) : en64 { thiruppu a * b; }
 
-seyal thodakkam() : en {
-    edu ps : en = alavu_of(PackedHdr) aaga en;   // 5 bytes
-    edu us : en = alavu_of(UnpackedHdr) aaga en; // 8 bytes
-    edu as : en = alavu_of(SimdPad) aaga en;     // 16 bytes
-    edu res : en = fast_inc(slow_mul(3, 4));     // 13
+seyal thodakkam() : en64 {
+    edu ps : en64 = alavu_of(PackedHdr) aaga en64;   // 5 bytes
+    edu us : en64 = alavu_of(UnpackedHdr) aaga en64; // 8 bytes
+    edu as : en64 = alavu_of(SimdPad) aaga en64;     // 16 bytes
+    edu res : en64 = fast_inc(slow_mul(3, 4));     // 13
     // 5 + 8 + 16 + 13 = 42
     thiruppu ps + us + as + res;
 }
@@ -201,8 +201,8 @@ seyal iyal_sum_pair(p : *CPair) : en32 {
     thiruppu p.a + (p.b aaga en32);
 }
 
-seyal thodakkam() : en {
-    thiruppu iyal_add_i32(10 aaga en32, 20 aaga en32) aaga en;
+seyal thodakkam() : en64 {
+    thiruppu iyal_add_i32(10 aaga en32, 20 aaga en32) aaga en64;
 }
 )");
 
@@ -272,12 +272,12 @@ static bool test_virivu_ops_simd_guards_destructure_coalesce_asm()
 {
     int rc = compileSrcAndJitRun(R"(
 vagai Vec2 kattamaippu {
-    x : thasam;
-    y : thasam;
+    x : thasam64;
+    y : thasam64;
 }
 
 virivu Vec2 {
-    seyal dot(other : Vec2) : thasam {
+    seyal dot(other : Vec2) : thasam64 {
         thiruppu suya.x * other.x + suya.y * other.y;
     }
 
@@ -288,48 +288,48 @@ virivu Vec2 {
 
 vagai PacketOpt pattiyal {
     Empty,
-    Val(en)
+    Val(en64)
 }
 
 vagai MaybeRes pattiyal {
-    Ok(en),
-    Err(en)
+    Ok(en64),
+    Err(en64)
 }
 
-seyal thodakkam() : en {
+seyal thodakkam() : en64 {
     // 1. virivu method + __add operator overload
     edu v1 := Vec2 { x: 2.0, y: 3.0 };
     edu v2 := Vec2 { x: 4.0, y: 1.0 };
     edu v3 := v1 + v2; // (6.0, 4.0)
-    edu dot_val : en = v3.dot(Vec2 { x: 1.0, y: 2.0 }) aaga en; // 6 + 8 = 14
+    edu dot_val : en64 = v3.dot(Vec2 { x: 1.0, y: 2.0 }) aaga en64; // 6 + 8 = 14
 
     // 2. Struct destructuring (`edu { x, y } := ...` and renamed mutable `edu { maari x: dx, y: dy }`)
     edu { x, y } := v3; // 6, 4
     edu { maari x: dx, y: dy } := v1;
     dx += 1.0; // 3.0
-    edu destr_sum : en = (x + y + dx + dy) aaga en; // 6+4+3+3 = 16
+    edu destr_sum : en64 = (x + y + dx + dy) aaga en64; // 6+4+3+3 = 16
 
     // 3. Hardware SIMD vectors (v4f32, v4i32, simd_dot4!, simd_hadd!, .x/.y/.z/.w, [i])
     edu sf1 : v4f32 = v4f32!(1.0, 2.0, 3.0, 4.0);
     edu sf2 : v4f32 = v4f32!(2.0); // splat -> (2, 2, 2, 2)
     edu sf3 : v4f32 = sf1 + sf2;   // (3, 4, 5, 6)
-    edu sdot : en = simd_dot4!(sf1, sf3) aaga en; // 1*3 + 2*4 + 3*5 + 4*6 = 3+8+15+24 = 50
+    edu sdot : en64 = simd_dot4!(sf1, sf3) aaga en64; // 1*3 + 2*4 + 3*5 + 4*6 = 3+8+15+24 = 50
     edu vi1 : v4i32 = v4i32!(1, 2, 3, 4);
-    edu vh : en = (simd_hadd!(vi1) + vi1[2] + (sf3.w aaga en32)) aaga en; // 10 + 3 + 6 = 19
+    edu vh : en64 = (simd_hadd!(vi1) + vi1[2] + (sf3.w aaga en32)) aaga en64; // 10 + 3 + 6 = 19
 
     // 4. Null/Result coalescing `??`
     edu ok_res := MaybeRes.Ok(12);
     edu err_res := MaybeRes.Err(-1);
-    edu c1 : en = ok_res ?? 100;  // 12
-    edu c2 : en = err_res ?? 18;  // 18
-    edu maari base_val : en = 7;
-    edu p_null : *en = verumai aaga *en;
-    edu p_picked : *en = p_null ?? &base_val;
-    edu c3 : en = *p_picked;      // 7
+    edu c1 : en64 = ok_res ?? 100;  // 12
+    edu c2 : en64 = err_res ?? 18;  // 18
+    edu maari base_val : en64 = 7;
+    edu p_null : *en64 = verumai aaga *en64;
+    edu p_picked : *en64 = p_null ?? &base_val;
+    edu c3 : en64 = *p_picked;      // 7
 
     // 5. Pattern matching guards `@(cond)`
     edu box := PacketOpt.Val(15);
-    edu maari g_res : en = 0;
+    edu maari g_res : en64 = 0;
     poruthu box {
         nilai PacketOpt.Val(n) @(n > 20) {
             g_res = 100;
@@ -343,7 +343,7 @@ seyal thodakkam() : en {
     }
 
     // 6. Inline asm!
-    edu asm_rc : en = asm!("nop"); // 0
+    edu asm_rc : en64 = asm!("nop"); // 0
 
     // 14 + 16 + 50 + 19 + 12 + 18 + 7 + 20 + 0 = 156
     thiruppu dot_val + destr_sum + sdot + vh + c1 + c2 + c3 + g_res + asm_rc;
@@ -360,17 +360,17 @@ static bool test_mir_comptime_and_incremental_separate_compile()
 
     // 1. maradha seyal compile-time evaluation (fixed array bounds + const folding)
     int rc = compileSrcAndJitRun(R"(
-maradha seyal ct_fact(n : en) : en {
+maradha seyal ct_fact(n : en64) : en64 {
     @(n <= 1) enil { thiruppu 1; }
     thiruppu n * ct_fact(n - 1);
 }
 
-maradha seyal ct_fib(n : en) : en {
-    edu maari a : en = 0;
-    edu maari b : en = 1;
-    edu maari i : en = 0;
+maradha seyal ct_fib(n : en64) : en64 {
+    edu maari a : en64 = 0;
+    edu maari b : en64 = 1;
+    edu maari i : en64 = 0;
     @(i < n) varai {
-        edu tmp : en = a + b;
+        edu tmp : en64 = a + b;
         a = b;
         b = tmp;
         i += 1;
@@ -378,11 +378,11 @@ maradha seyal ct_fib(n : en) : en {
     thiruppu a;
 }
 
-maradha FACT5 : en = ct_fact(5); // 120
-maradha ARR_N : en = ct_fib(5);  // 5
+maradha FACT5 : en64 = ct_fact(5); // 120
+maradha ARR_N : en64 = ct_fib(5);  // 5
 
-seyal thodakkam() : en {
-    edu arr : [en; ct_fib(5)] = [1, 2, 3, 4, 5];
+seyal thodakkam() : en64 {
+    edu arr : [en64; ct_fib(5)] = [1, 2, 3, 4, 5];
     thiruppu FACT5 + arr[4]; // 125
 }
 )");
@@ -391,14 +391,14 @@ seyal thodakkam() : en {
     // 2. MIR CFG builder & missing-return check
     {
         std::string mirSrc = R"(
-seyal good_fn(c : boolium) : en {
+seyal good_fn(c : boolium) : en64 {
     @(c) enil { thiruppu 1; }
     illayanil { thiruppu 2; }
 }
-seyal bad_fn(c : boolium) : en {
+seyal bad_fn(c : boolium) : en64 {
     @(c) enil { thiruppu 1; }
 }
-seyal thodakkam() : en { thiruppu good_fn(aam); }
+seyal thodakkam() : en64 { thiruppu good_fn(aam); }
 )";
         FrontendResult fe = runFrontendPipeline(mirSrc, "<mir_test>", buildDefaultSearchDirs(), nullptr, true);
         IYAL_ASSERT(!fe.hasErrors);
@@ -427,14 +427,14 @@ seyal thodakkam() : en { thiruppu good_fn(aam); }
     fs::create_directories(tmpDir, ec);
 
     writeTextFile(tmpDir / "helper_mod.iyal", R"(
-seyal mul3(x : en) : en {
+seyal mul3(x : en64) : en64 {
     thiruppu x * 3;
 }
 )");
     fs::path mainPath = tmpDir / "main.iyal";
     writeTextFile(mainPath, R"(
-seku helper_mod { mul3 }
-seyal thodakkam() : en {
+serku helper_mod { mul3 };
+seyal thodakkam() : en64 {
     thiruppu mul3(14); // 42
 }
 )");
@@ -463,8 +463,8 @@ seyal thodakkam() : en {
 
     // Edit only main.iyal -> helper_mod stays cached (modules_cached=1, modules_compiled=1)!
     writeTextFile(mainPath, R"(
-seku helper_mod { mul3 }
-seyal thodakkam() : en {
+serku helper_mod { mul3 };
+seyal thodakkam() : en64 {
     thiruppu mul3(15); // 45
 }
 )");
@@ -484,38 +484,38 @@ seyal thodakkam() : en {
 
 static bool test_reactor_allocator_ringbuf_lsp_git_deps()
 {
-    // 1. Allocator contract, aligned arena, BytesView, RingBuf<en>, & multi-fd Reactor
+    // 1. Allocator contract, aligned arena, BytesView, RingBuf<en64>, & multi-fd Reactor
     int rc = compileSrcAndJitRun(R"(
-seku ninaivu { AdukkuNinaivu, NinaivuOthukki, BytesView, malloc, free }
-seku ringbuf { RingBuf }
-seku reactor { Reactor, REACTOR_READ }
-seku net { UdpThodarbu }
-seku nool { Nool }
-seku neram { neramThookamMs }
+serku ninaivu { AdukkuNinaivu, NinaivuOthukki, BytesView, malloc, free };
+serku ringbuf { RingBuf };
+serku reactor { Reactor, REACTOR_READ };
+serku net { UdpThodarbu };
+serku nool { Nool };
+serku neram { neramThookamMs };
 
 seyal alloc_from_trait(a : NinaivuOthukki, n : u_alavu) : *ezhuthu {
     thiruppu a.othukku(n);
 }
 
-seyal thodakkam() : en {
-    edu maari score : en = 0;
+seyal thodakkam() : en64 {
+    edu maari score : en64 = 0;
 
     // Allocator + aligned bump alloc + BytesView
     edu arena := AdukkuNinaivu(256 aaga u_alavu);
     edu p1 : *ezhuthu = alloc_from_trait(arena, 3 aaga u_alavu);
     edu q1 : *ezhuthu = arena.othukku(3 aaga u_alavu);
     edu p2 : *ezhuthu = arena.othukkuAligned(8 aaga u_alavu, 16 aaga u_alavu);
-    @(p1 != verumai && q1 != verumai && p2 != verumai && (arena.payanAlavu() aaga en) >= 24) enil {
+    @(p1 != verumai && q1 != verumai && p2 != verumai && (arena.payanAlavu() aaga en64) >= 24) enil {
         score += 20;
     }
     edu bv := BytesView { ptr: q1, alavu_len: 3 aaga u_alavu };
-    score += bv.alavu_len aaga en; // +3 = 23
+    score += bv.alavu_len aaga en64; // +3 = 23
 
-    // RingBuf<en>
-    edu rb := RingBuf<en>(4);
+    // RingBuf<en64>
+    edu rb := RingBuf<en64>(4);
     rb.push(10);
     rb.push(20);
-    edu maari out_v : en = 0;
+    edu maari out_v : en64 = 0;
     @(rb.pop(&out_v) && out_v == 10 && rb.neelam() == 1) enil {
         score += 17; // +17 = 40
     }
@@ -558,30 +558,20 @@ seyal thodakkam() : en {
         fs::create_directories(tmpDir, ec);
 
         std::string docSrc =
-            "seku kanitham { sqrtThasam } ithai K aga serku\n"
-            "vagai Pt kattamaippu { px : en; py : en; }\n"
-            "seyal thodakkam() : en {\n"
+            "serku K aaga kanitham { sqrtThasam };\n"
+            "vagai Pt kattamaippu { px : en64; py : en64; }\n"
+            "seyal thodakkam() : en64 {\n"
             "    edu p := Pt { px: 1, py: 2 };\n"
             "    edu x := K.\n"
             "    edu y := p.\n"
             "    thiruppu 0;\n"
             "}\n";
-        // Notice above incomplete lines would fail parse; open valid doc & query right after "K." / "p." or use comment/parseable doc:
-        // Wait: test valid doc where line ends after "K."? Better: valid doc:
-        // line 0: seku kanitham { sqrtThasam } ithai K aga serku
-        // line 1: vagai Pt kattamaippu { px : en; py : en; }
-        // line 2: seyal thodakkam() : en {
-        // line 3:     edu p := Pt { px: 1, py: 2 };
-        // line 4:     edu r : thasam = K.sqrtThasam(9.0);
-        // line 5:     thiruppu p.px;
-        // line 6: }
-        // Request completion at line 4, char 31 (right after `K.sqrt` -> prefix is `K`), and line 5, char 16 (`p.px` -> prefix is `p`)!
         std::string validSrc =
-            "seku kanitham { sqrtThasam } ithai K aga serku\n"
-            "vagai Pt kattamaippu { px : en; py : en; }\n"
-            "seyal thodakkam() : en {\n"
+            "serku K aaga kanitham { sqrtThasam };\n"
+            "vagai Pt kattamaippu { px : en64; py : en64; }\n"
+            "seyal thodakkam() : en64 {\n"
             "    edu p := Pt { px: 1, py: 2 };\n"
-            "    edu r : thasam = K.sqrtThasam(9.0);\n"
+            "    edu r : thasam64 = K.sqrtThasam(9.0);\n"
             "    thiruppu p.px;\n"
             "}\n";
         fs::path lspDoc = tmpDir / "app.iyal";
@@ -615,7 +605,7 @@ seyal thodakkam() : en {
         stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
                             esc(uri) + "\",\"languageId\":\"iyal\",\"version\":1,\"text\":\"" + esc(validSrc) + "\"}}}");
         stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" +
-                            esc(uri) + "\"},\"position\":{\"line\":4,\"character\":25}}}");
+                            esc(uri) + "\"},\"position\":{\"line\":4,\"character\":27}}}");
         stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" +
                             esc(uri) + "\"},\"position\":{\"line\":5,\"character\":16}}}");
         stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"shutdown\"}");
@@ -656,7 +646,7 @@ seyal thodakkam() : en {
 
         fs::path repoDir = gitRoot / "remote_pkg";
         writeTextFile(repoDir / "src" / "gmath.iyal", R"(
-seyal git_double(x : en) : en {
+seyal git_double(x : en64) : en64 {
     thiruppu x * 2;
 }
 )");
@@ -676,8 +666,8 @@ seyal git_double(x : en) : en {
                       "[dependencies]\nremotepkg = { git = \"" +
                           repoUrl + "\" }\n");
         writeTextFile(appDir / "src" / "main.iyal", R"(
-seku remotepkg/gmath { git_double }
-seyal thodakkam() : en {
+serku remotepkg/gmath { git_double };
+seyal thodakkam() : en64 {
     thiruppu git_double(21); // 42
 }
 )");
@@ -715,15 +705,14 @@ static bool test_print_system_and_interpolation()
 
     fs::path srcPath = tmpDir / "print_demo.iyal";
     writeTextFile(srcPath, R"(
-seku io { achidu, achiduVari }
-seku io { achiduVari } ithai IO aga serku
+serku IO aaga io { achiduVari };
 
 vagai Vec2 kattamaippu {
-    x : en;
-    y : en;
+    x : en64;
+    y : en64;
 }
 
-seyal thodakkam() : en {
+seyal thodakkam() : en64 {
     edu Name : sorgal = "Iyal";
     edu ver : u_en8 = 11;
     edu ok : boolium = aam;
@@ -733,7 +722,7 @@ seyal thodakkam() : en {
     // 1. achidu (inline, no newline) + achiduVari (line) + blank achiduVari()
     achidu("name: %, ", Name);
     achiduVari("ver: %, ok: %, pct: 100%%", ver, ok);
-    achiduVari($"name: {Name}, sum: {(ver aaga en) + 9}");
+    achiduVari($"name: {Name}, sum: {(ver aaga en64) + 9}");
     achiduVari("pt=%, vec=%", pt, simdv);
     IO.achiduVari("alias=%", 77);
     achiduVari(42);
@@ -766,11 +755,11 @@ veliyil "c" {
     strLen = strlen(s : *ezhuthu) : u_alavu;
     absVal = abs(x : en32) : en32;
 }
-seyal thodakkam() : en {
+seyal thodakkam() : en64 {
     edu Name := "World";
     achiduVari($"Hello, {Name}!");
     achiduVari("val=%", 55);
-    thiruppu (strLen(c_sorgal!(Name)) aaga en) + (absVal(-50 aaga en32) aaga en); // 5 + 50 = 55
+    thiruppu (strLen(c_sorgal!(Name)) aaga en64) + (absVal(-50 aaga en32) aaga en64); // 5 + 50 = 55
 }
 )");
     IYAL_ASSERT_EQ(rcNoImport, 55);
@@ -787,15 +776,15 @@ free(ptr : *ezhuthu) : inmai;
 )");
         fs::path effiCaller = tmpDir / "effi_caller.iyal";
         writeTextFile(effiCaller, R"(
-seku c_bridge { cStrLen, cAbs }
-seku effi { malloc, free }
-seku c_bridge { cAbs } ithai CB aga serku
-seyal thodakkam() : en {
+serku c_bridge { cStrLen, cAbs };
+serku effi { malloc, free };
+serku CB aaga c_bridge { cAbs };
+seyal thodakkam() : en64 {
     edu mem : *ezhuthu = malloc(16);
     free(mem);
-    edu n : en = cStrLen(c_sorgal!("IyalFFI")) aaga en; // 7
-    edu a : en = cAbs(-20 aaga en32) aaga en;          // 20
-    edu b : en = CB.cAbs(-15 aaga en32) aaga en;       // 15
+    edu n : en64 = cStrLen(c_sorgal!("IyalFFI")) aaga en64; // 7
+    edu a : en64 = cAbs(-20 aaga en32) aaga en64;          // 20
+    edu b : en64 = CB.cAbs(-15 aaga en32) aaga en64;       // 15
     thiruppu n + a + b; // 42
 }
 )");
@@ -804,9 +793,9 @@ seyal thodakkam() : en {
 
     // 3. Compile-time errors: wrong `%` count, non-literal format, void argument
     for (const char *badSrc : {
-             "seyal thodakkam() : en { achidu(\"a: %, b: %\", 1); thiruppu 0; }",
-             "seyal thodakkam() : en { edu f := \"a: %\"; achidu(f, 1); thiruppu 0; }",
-             "seyal noop() : inmai {} seyal thodakkam() : en { achiduVari(noop()); thiruppu 0; }",
+             "seyal thodakkam() : en64 { achidu(\"a: %, b: %\", 1); thiruppu 0; }",
+             "seyal thodakkam() : en64 { edu f := \"a: %\"; achidu(f, 1); thiruppu 0; }",
+             "seyal noop() : inmai {} seyal thodakkam() : en64 { achiduVari(noop()); thiruppu 0; }",
          })
     {
         FrontendResult fe = runFrontendPipeline(badSrc, "<bad_print>", buildDefaultSearchDirs(), nullptr, true);
@@ -816,7 +805,7 @@ seyal thodakkam() : en {
     // 4. Formatter preserves `$"..."` cleanly
     fs::path fmtFile = tmpDir / "fmt_interp.iyal";
     writeTextFile(fmtFile,
-                  "seyal thodakkam():en{\n"
+                  "seyal thodakkam():en64{\n"
                   "edu Name:=\"Iyal\";\n"
                   "achiduVari($\"name: {Name}\");\n"
                   "achidu(\"x=%\",Name);\n"
@@ -836,25 +825,25 @@ static bool test_stdlib_improvements()
     //    sorgal utilities, HTTP headers, TCP etruClient/sendAll/recvExact, Reactor modFd/firstReadyFd,
     //    non-blocking Vaaykal tryPeru/peruInto + EnThadai semaphore
     int rc = compileSrcAndJitRun(R"(
-seku attavanai { Attavanai, hashEn, eqEn }
-seku ninaivu { KuttaiNinaivu, BytesView }
-seku pattiyal { Pattiyal, thiraippu, enBsearch, enNerpaduthu }
-seku mudivu { Thervu, Mudivu }
-seku sorgal {
-    sorgalSamam, sorgalSamamIgnoreCase, sorgalKanduSub, sorgalEndsWith,
+serku attavanai { Attavanai, hashEn, eqEn };
+serku ninaivu { KuttaiNinaivu, BytesView };
+serku pattiyal { Pattiyal, thiraippu, enBsearch, enNerpaduthu };
+serku mudivu { Thervu, Mudivu };
+serku sorgal {
+    sorgalSamamIgnoreCase, sorgalKanduSub, sorgalEndsWith,
     sorgalTrim, sorgalLower, sorgalUpper, sorgalToEn, sorgalSplit, sorgalMaattru
-}
-seku http { httpGetHeader, httpParseRequest }
-seku net { ValaiThodarbu }
-seku reactor { Reactor, REACTOR_READ }
-seku nool { Nool, Vaaykal, EnThadai }
+};
+serku http { httpGetHeader, httpParseRequest };
+serku net { ValaiThodarbu };
+serku reactor { Reactor, REACTOR_READ };
+serku nool { Nool, Vaaykal, EnThadai };
 
-seyal thodakkam() : en {
-    edu maari score : en = 0;
+seyal thodakkam() : en64 {
+    edu maari score : en64 = 0;
 
-    // Attavanai<en, en> auto-rehash beyond initial capacity=8 (insert 20 items)
-    edu tbl := Attavanai<en, en>(8, hashEn, eqEn);
-    ovvoru (edu maari i : en = 0; i < 20; i += 1) {
+    // Attavanai<en64, en64> auto-rehash beyond initial capacity=8 (insert 20 items)
+    edu tbl := Attavanai<en64, en64>(8, hashEn, eqEn);
+    ovvoru (edu maari i : en64 = 0; i < 20; i += 1) {
         tbl.podu(i * 3, i * 10);
     }
     @(tbl.alavuKandu() == 20 && tbl.edukkavum(57, -1) == 190) enil {
@@ -878,23 +867,23 @@ seyal thodakkam() : en {
     }
 
     // Safe Pattiyal + neekkuKadaisiOpt + quicksort (>16 elements) + bsearch + thiraippu<T>
-    edu arr := Pattiyal<en>(4);
+    edu arr := Pattiyal<en64>(4);
     edu emptyOpt := arr.neekkuKadaisiOpt();
-    edu maari dummyPop : en = 0;
+    edu maari dummyPop : en64 = 0;
     @(!arr.tryPop(&dummyPop)) enil {
         poruthu emptyOpt {
-            nilai Thervu<en>.Illai { score += 5; } // 40
+            nilai Thervu<en64>.Illai { score += 5; } // 40
             matravai {}
         }
     }
-    ovvoru (edu maari k : en = 20; k >= 1; k -= 1) {
+    ovvoru (edu maari k : en64 = 20; k >= 1; k -= 1) {
         arr.serkkavum(k);
     }
     enNerpaduthu(arr.ulloorPtr(), arr.alavuKandu());
     @(enBsearch(arr.ulloorPtr(), arr.alavuKandu(), 14) == 13) enil {
         score += 10; // 50
     }
-    thiraippu<en>(arr.ulloorPtr(), arr.alavuKandu());
+    thiraippu<en64>(arr.ulloorPtr(), arr.alavuKandu());
     @(arr.edukkavum(0) == 20 && arr.edukkavum(19) == 1) enil {
         score += 5; // 55
     }
@@ -906,25 +895,25 @@ seyal thodakkam() : en {
     edu replaced := sorgalMaattru("a-b-a", "a", "X");
     edu splitParts := sorgalSplit("one,two,three", ',');
     edu parsedNum := sorgalToEn(" -42 ");
-    edu pVal : en = parsedNum ?? 0;
-    edu rawHttp := "GET /api HTTP/1.1\r\nHost: example.com\r\nContent-Type: application/json\r\n\r\n\{\}";
+    edu pVal : en64 = parsedNum ?? 0;
+    edu rawHttp := "GET /api HTTP/1.1\r\nHost: example.com\r\nContent-Type: application/json\r\n\r\n{}";
     edu ct := httpGetHeader(rawHttp, "content-type");
     edu hReq := httpParseRequest(rawHttp);
-    @(sorgalSamam(trimmed, "Hello Iyal") && sorgalSamam(upper, "HELLO IYAL") &&
-      sorgalSamam(lower, "hello iyal") && sorgalSamamIgnoreCase(upper, lower) &&
+    @((trimmed == "Hello Iyal") && (upper == "HELLO IYAL") &&
+      (lower == "hello iyal") && sorgalSamamIgnoreCase(upper, lower) &&
       sorgalEndsWith(trimmed, "Iyal") && sorgalKanduSub(trimmed, "Iyal") == 6 &&
-      sorgalSamam(replaced, "X-b-X") && splitParts.alavuKandu() == 3 && pVal == -42 &&
-      hReq.valid && sorgalSamam(ct, "application/json")) enil {
+      (replaced == "X-b-X") && splitParts.alavuKandu() == 3 && pVal == -42 &&
+      hReq.valid && (ct == "application/json")) enil {
         score += 20; // 75
     }
 
     // Vaaykal non-blocking tryAnuppu/tryPeru + EnThadai counting semaphore
-    edu ch := Vaaykal<en>(2);
+    edu ch := Vaaykal<en64>(2);
     edu sem := EnThadai(1);
     edu okSem1 := sem.tryPudi();
     edu okSem2 := sem.tryPudi();
     sem.vidu(2);
-    edu maari poppedCh : en = 0;
+    edu maari poppedCh : en64 = 0;
     @(okSem1 && !okSem2 && ch.tryAnuppu(99) && ch.tryPeru(&poppedCh) && poppedCh == 99) enil {
         score += 10; // 85
     }
@@ -961,30 +950,30 @@ seyal thodakkam() : en {
 static bool test_compiler_language_and_libs_v11()
 {
     int rc = compileSrcAndJitRun(R"(
-seku pattiyal { Pattiyal, enContains }
-seku attavanai { Attavanai, hashSorgal, eqSorgal }
-seku sorgal { sorgalSamam, sorgalJoin, sorgalRepeat, sorgalLines, sorgalIsDigit, sorgalIsAlpha }
-seku ninaivu { BytesView, sorgalToBytes, bytesViewToSorgal }
-seku path { pathStem, pathHasExt }
-seku kanitham { Vec2, Vec3, Xorshift64, vec2Norm, vec2Dist, vec3Dist, vec3Lerp }
-seku mudivu { Thervu, Mudivu }
+serku pattiyal { Pattiyal, enContains };
+serku attavanai { Attavanai, hashSorgal, eqSorgal };
+serku sorgal { sorgalJoin, sorgalRepeat, sorgalLines, sorgalIsDigit, sorgalIsAlpha };
+serku ninaivu { BytesView, sorgalToBytes, bytesViewToSorgal };
+serku path { pathStem, pathHasExt };
+serku kanitham { Vec2, Vec3, Xorshift64, vec2Norm, vec2Dist, vec3Dist, vec3Lerp };
+serku mudivu { Thervu, Mudivu };
 
 vagai Color pattiyal { Red, Green, Blue }
 
 vagai Box vaguppu {
     pothu:
-        a : en;
-        b : en;
+        a : en64;
+        b : en64;
 
         uruvakku() {
             suya.a = 1;
             suya.b = 2;
         }
-        uruvakku(v : en) {
+        uruvakku(v : en64) {
             suya.a = v;
             suya.b = v * 2;
         }
-        uruvakku(x : en, y : en) {
+        uruvakku(x : en64, y : en64) {
             suya.a = x;
             suya.b = y;
         }
@@ -993,11 +982,11 @@ vagai Box vaguppu {
         seyal __le(rhs : Box) : boolium { thiruppu (suya.a + suya.b) <= (rhs.a + rhs.b); }
         seyal __gt(rhs : Box) : boolium { thiruppu (suya.a + suya.b) > (rhs.a + rhs.b); }
         seyal __ge(rhs : Box) : boolium { thiruppu (suya.a + suya.b) >= (rhs.a + rhs.b); }
-        seyal __mod(m : en) : en { thiruppu (suya.a + suya.b) % m; }
+        seyal __mod(m : en64) : en64 { thiruppu (suya.a + suya.b) % m; }
 }
 
-seyal thodakkam() : en {
-    edu maari score : en = 0;
+seyal thodakkam() : en64 {
+    edu maari score : en64 = 0;
 
     // 1. Overloaded constructors + relational/mod operator overloads
     edu b0 := Box();
@@ -1009,8 +998,8 @@ seyal thodakkam() : en {
     }
 
     // 2. Shorthand poruthu arms: unqualified, untyped generic Mudivu.Ok / Thervu.Illai, plain enum
-    edu r1 : Mudivu<en, en> = Mudivu<en, en>.Ok(30);
-    edu r2 : Thervu<en> = Thervu<en>.Illai;
+    edu r1 : Mudivu<en64, en64> = Mudivu<en64, en64>.Ok(30);
+    edu r2 : Thervu<en64> = Thervu<en64>.Illai;
     edu clr : Color = Color.Green;
     poruthu r1 {
         nilai Mudivu.Ok(v) @(v > 10) { score += 10; } // 35
@@ -1027,17 +1016,17 @@ seyal thodakkam() : en {
     }
 
     // 3. Stdlib helpers: eqSorgal, Pattiyal firstOpt/lastOpt/enContains
-    edu tbl := Attavanai<sorgal, en>(8, hashSorgal, eqSorgal);
+    edu tbl := Attavanai<sorgal, en64>(8, hashSorgal, eqSorgal);
     tbl.podu("alpha", 11);
     tbl.podu("beta", 22);
-    edu p := Pattiyal<en>(4);
+    edu p := Pattiyal<en64>(4);
     p.serkkavum(3);
     p.serkkavum(7);
     p.serkkavum(11);
     edu fOpt := p.firstOpt();
     edu lOpt := p.lastOpt();
-    edu maari fVal : en = 0;
-    edu maari lVal : en = 0;
+    edu maari fVal : en64 = 0;
+    edu maari lVal : en64 = 0;
     poruthu fOpt { nilai Ulladhu(v) { fVal = v; } nilai Illai {} }
     poruthu lOpt { nilai Ulladhu(v) { lVal = v; } nilai Illai {} }
     @(tbl.edukkavum("beta", 0) == 22 && fVal == 3 && lVal == 11 &&
@@ -1053,8 +1042,8 @@ seyal thodakkam() : en {
     edu joined := sorgalJoin(&parts, "-");
     edu rep := sorgalRepeat("ha", 3);
     edu lines := sorgalLines("one\r\ntwo\nthree");
-    @(sorgalSamam(joined, "a-b-c") && sorgalSamam(rep, "hahaha") &&
-      lines.alavuKandu() == 3 && sorgalSamam(lines.edukkavum(0), "one") &&
+    @((joined == "a-b-c") && (rep == "hahaha") &&
+      lines.alavuKandu() == 3 && (lines.edukkavum(0) == "one") &&
       sorgalIsDigit('7') && !sorgalIsDigit('x') && sorgalIsAlpha('I')) enil {
         score += 15; // 85
     }
@@ -1070,7 +1059,7 @@ seyal thodakkam() : en {
     edu rng := Xorshift64(12345);
     edu rVal := rng.nextRange(10, 20);
     @(bv1.startsWith(bvPre) && bvPre.equals(sorgalToBytes(bvStr)) &&
-      sorgalSamam(pathStem("/dir/main.iyal"), "main") && pathHasExt("app.iyaleffi", ".iyaleffi") &&
+      (pathStem("/dir/main.iyal") == "main") && pathHasExt("app.iyaleffi", ".iyaleffi") &&
       (d2 > 4.9 && d2 < 5.1) && (d3 > 4.9 && d3 < 5.1) && (n2.x > 0.59 && m3.y > 9.9) &&
       (rVal >= 10 && rVal <= 20)) enil {
         score += 15; // 100
@@ -1093,34 +1082,33 @@ static bool test_wave2_ergonomics_and_json_fs_http()
     std::string dstFile = (tmpDir / "dst.txt").generic_string();
 
     std::string code = std::string(R"IYAL(
-seku pattiyal { Pattiyal }
-seku sorgal { sorgalSamam }
-seku json { jsonPorul, jsonPattiyal, jsonEn, jsonBool, jsonSorgal, jsonVerumai, jsonEzhuthu, jsonPadi, jsonAzhikkavum }
-seku http { httpStatusText, httpGetQueryParam }
-seku fs { fsEzhuthuSorgal, fsCopyFile, fsFileSize, fsPadiSorgal, fsAzhikkavumSorgal }
+serku pattiyal { Pattiyal };
+serku json { jsonPorul, jsonPattiyal, jsonEn, jsonBool, jsonSorgal, jsonVerumai, jsonEzhuthu, jsonPadi, jsonAzhikkavum };
+serku http { httpStatusText, httpGetQueryParam };
+serku fs { fsEzhuthuSorgal, fsCopyFile, fsFileSize, fsPadiSorgal, fsAzhikkavumSorgal };
 
 vagai Acc kattamaippu {
-    v : en;
+    v : en64;
 }
 
 virivu Acc {
     seyal __add(rhs : Acc) : Acc { thiruppu Acc { v: suya.v + rhs.v }; }
-    seyal __mul(k : en) : Acc { thiruppu Acc { v: suya.v * k }; }
-    seyal __mod(m : en) : Acc { thiruppu Acc { v: suya.v % m }; }
+    seyal __mul(k : en64) : Acc { thiruppu Acc { v: suya.v * k }; }
+    seyal __mod(m : en64) : Acc { thiruppu Acc { v: suya.v % m }; }
 }
 
-seyal thodakkam() : en {
-    edu maari score : en = 0;
+seyal thodakkam() : en64 {
+    edu maari score : en64 = 0;
 
-    // 1. ovvondraga over 0..5, 0..=4, and Pattiyal<en>
-    edu maari rSum : en = 0;
+    // 1. ovvondraga over 0..5, 0..=4, and Pattiyal<en64>
+    edu maari rSum : en64 = 0;
     ovvondraga i ul 0..5 {
         rSum += i; // 0+1+2+3+4 = 10
     }
     ovvondraga j ul 1..=4 {
         rSum += j; // +10 = 20
     }
-    edu maari list := Pattiyal<en>(4);
+    edu maari list := Pattiyal<en64>(4);
     list.serkkavum(5);
     list.serkkavum(15);
     list.serkkavum(25);
@@ -1137,7 +1125,7 @@ seyal thodakkam() : en {
     edu maari sv : v4f32 = v4f32!(1.0, 2.0, 3.0, 4.0);
     sv += v4f32!(2.0); // (3, 4, 5, 6)
     sv *= v4f32!(2.0); // (6, 8, 10, 12)
-    @(a.v == 13 && ((simd_hadd!(sv) aaga en) == 36)) enil {
+    @(a.v == 13 && ((simd_hadd!(sv) aaga en64) == 36)) enil {
         score += 25; // 50
     }
 
@@ -1154,7 +1142,7 @@ seyal thodakkam() : en {
     edu serialized := jsonEzhuthu(root);
     edu parsed := jsonPadi(serialized);
     @(parsed != verumai &&
-      sorgalSamam(parsed.saaviPeru("lang").sorgalPeru(), "Iyal\n\"v11\"") &&
+      (parsed.saaviPeru("lang").sorgalPeru() == "Iyal\n\"v11\"") &&
       parsed.saaviPeru("ok").boolPeru() &&
       parsed.saaviPeru("num").intPeru() == 42 &&
       parsed.saaviPeru("arr").uruPeru(1).intPeru() == 9) enil {
@@ -1171,8 +1159,8 @@ seyal thodakkam() : en {
     edu wOk := fsEzhuthuSorgal(srcPath, "hello-iyalc") ?? illai;
     edu cOk := fsCopyFile(srcPath, dstPath) ?? illai;
     edu sz : u_alavu = fsFileSize(dstPath) ?? (0 aaga u_alavu);
-    @(sorgalSamam(httpStatusText(404), "Not Found") &&
-      sorgalSamam(q, "iyal") && sorgalSamam(p, "2") &&
+    @((httpStatusText(404) == "Not Found") &&
+      (q == "iyal") && (p == "2") &&
       wOk && cOk && sz == (11 aaga u_alavu)) enil {
         score += 25; // 100
     }
@@ -1189,16 +1177,15 @@ seyal thodakkam() : en {
 static bool test_major_v12_features()
 {
     int rc = compileSrcAndJitRun(R"IYAL(
-seku pattiyal { Pattiyal, thiraippu }
-seku sorgal { sorgalSer }
-seku kuriyeedu { hexEncode, hexDecode, base64Encode, base64Decode, crc32Sorgal, sha256Hex }
-seku log { LogConfig, LOG_WARN }
+serku pattiyal { Pattiyal, thiraippu };
+serku kuriyeedu { hexEncode, hexDecode, base64Encode, base64Decode, crc32Sorgal, sha256Hex };
+serku log { LogConfig, LOG_WARN };
 
 seyal id<T>(x : T) : T { thiruppu x; }
 
 vagai SignedVec kattamaippu {
-    x : en;
-    y : en;
+    x : en64;
+    y : en64;
 }
 
 virivu SignedVec {
@@ -1206,20 +1193,20 @@ virivu SignedVec {
     seyal __not() : boolium { thiruppu suya.x == 0 && suya.y == 0; }
 }
 
-seyal thodakkam() : en {
-    edu maari score : en = 0;
+seyal thodakkam() : en64 {
+    edu maari score : en64 = 0;
 
     // 1. Byte-content sorgal == / != (on runtime-concatenated heap strings) + poruthu on sorgal & multi/range arms
-    edu s1 := sorgalSer("Iy", "al");
-    edu s2 := sorgalSer("I", "yal");
+    edu s1 := ("Iy" + "al");
+    edu s2 := ("I" + "yal");
     edu s3 := "Rust";
-    edu maari mScore : en = 0;
+    edu maari mScore : en64 = 0;
     edu method := "HEAD";
     poruthu method {
         nilai "GET", "HEAD" { mScore += 10; }
         matravai { mScore = -100; }
     }
-    edu code : en = 204;
+    edu code : en64 = 204;
     poruthu code {
         nilai 100..200 { mScore -= 100; }
         nilai 200..=299 { mScore += 10; }
@@ -1232,7 +1219,7 @@ seyal thodakkam() : en {
     // 2. Generic function type-argument inference (no <...> needed!)
     edu infInt := id(42);
     edu infStr := id("ok");
-    edu maari arr := Pattiyal<en>(4);
+    edu maari arr := Pattiyal<en64>(4);
     arr.serkkavum(10);
     arr.serkkavum(20);
     arr.serkkavum(30);
@@ -1249,7 +1236,7 @@ seyal thodakkam() : en {
     edu nv := -v1;
     edu sv : v4f32 = v4f32!(1.0, 2.0, 3.0, 4.0);
     edu nsv := -sv;
-    @(!v0 && !(!v1) && nv.x == -3 && nv.y == 7 && ((simd_hadd!(nsv) aaga en) == -10)) enil {
+    @(!v0 && !(!v1) && nv.x == -3 && nv.y == 7 && ((simd_hadd!(nsv) aaga en64) == -10)) enil {
         score += 20; // 60
     }
 
@@ -1292,11 +1279,11 @@ static bool test_minor_v121_polish()
     fs::create_directories(tmpDir, ec);
     fs::path fmtFile = tmpDir / "fmt_range.iyal";
     writeTextFile(fmtFile,
-                  "seku mudivu { Thervu }\n"
-                  "seyal thodakkam():en{\n"
-                  "edu maari s:en=0;\n"
+                  "serku mudivu { Thervu };\n"
+                  "seyal thodakkam():en64{\n"
+                  "edu maari s:en64=0;\n"
                   "ovvondraga i ul 1..=5{s+=i;}\n"
-                  "edu t:=Thervu<en>.Illai;\n"
+                  "edu t:=Thervu<en64>.Illai;\n"
                   "edu v:=t??10;\n"
                   "thiruppu s+v;\n"
                   "}\n");
@@ -1307,13 +1294,13 @@ static bool test_minor_v121_polish()
 
     // 2. Stdlib polish: sorgalLastIndexOf/Substr/Pad*, pathNormalize, Attavanai.getOrPut, CliArgs
     int rc = compileSrcAndJitRun(R"IYAL(
-seku sorgal { sorgalLastIndexOf, sorgalSubstr, sorgalPadLeft, sorgalPadRight }
-seku path { pathNormalize }
-seku attavanai { Attavanai, hashSorgal, eqSorgal }
-seku cli { CliArgs }
+serku sorgal { sorgalLastIndexOf, sorgalSubstr, sorgalPadLeft, sorgalPadRight };
+serku path { pathNormalize };
+serku attavanai { Attavanai, hashSorgal, eqSorgal };
+serku cli { CliArgs };
 
-seyal thodakkam() : en {
-    edu maari score : en = 0;
+seyal thodakkam() : en64 {
+    edu maari score : en64 = 0;
 
     // sorgal polish
     edu idx := sorgalLastIndexOf("a/b/c.txt", '/');
@@ -1333,7 +1320,7 @@ seyal thodakkam() : en {
     }
 
     // Attavanai.getOrPut
-    edu tbl := Attavanai<sorgal, en>(8, hashSorgal, eqSorgal);
+    edu tbl := Attavanai<sorgal, en64>(8, hashSorgal, eqSorgal);
     edu g1 := tbl.getOrPut("count", 42);
     edu g2 := tbl.getOrPut("count", 99);
     @(g1 == 42 && g2 == 42 && tbl.alavuKandu() == 1) enil {
@@ -1366,10 +1353,10 @@ static bool test_lsp_hover_and_import_completion()
     fs::create_directories(tmpDir, ec);
 
     std::string validSrc =
-        "seku io { achiduVari }\n"
-        "seku kanitham { clampEn }\n"
-        "seyal thodakkam() : en {\n"
-        "    edu x : en = clampEn(10, 20, 30);\n"
+        "serku io { achiduVari };\n"
+        "serku kanitham { clampEn };\n"
+        "seyal thodakkam() : en64 {\n"
+        "    edu x : en64 = clampEn(10, 20, 30);\n"
         "    achiduVari(\"%\", x);\n"
         "    thiruppu 0;\n"
         "}\n";
@@ -1402,11 +1389,11 @@ static bool test_lsp_hover_and_import_completion()
 
     // Edited buffer with incomplete import & incomplete assignment
     std::string editingSrc =
-        "seku io { achiduVari }\n"
-        "seku kanitham { clampEn, }\n"
-        "seku \n"
-        "seyal thodakkam() : en {\n"
-        "    edu x : en = clampEn(10, 20, 30);\n"
+        "serku io { achiduVari };\n"
+        "serku kanitham { clampEn, }\n"
+        "serku \n"
+        "seyal thodakkam() : en64 {\n"
+        "    edu x : en64 = clampEn(10, 20, 30);\n"
         "    edu y := \n"
         "    thiruppu 0;\n"
         "}\n";
@@ -1415,22 +1402,22 @@ static bool test_lsp_hover_and_import_completion()
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}");
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
                         esc(uri) + "\",\"languageId\":\"iyal\",\"version\":1,\"text\":\"" + esc(validSrc) + "\"}}}");
-    // Hover on `clampEn` (line 3, col 19), `en` (line 3, col 12), `kanitham` (line 1, col 6)
+    // Hover on `clampEn` (line 3, col 21), `en64` (line 3, col 12), `kanitham` (line 1, col 7)
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
-                        esc(uri) + "\"},\"position\":{\"line\":3,\"character\":19}}}");
+                        esc(uri) + "\"},\"position\":{\"line\":3,\"character\":21}}}");
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
                         esc(uri) + "\"},\"position\":{\"line\":3,\"character\":12}}}");
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
-                        esc(uri) + "\"},\"position\":{\"line\":1,\"character\":6}}}");
+                        esc(uri) + "\"},\"position\":{\"line\":1,\"character\":7}}}");
     // Apply incomplete didChange, then test import symbol completion, module name completion, and preserved hover
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didChange\",\"params\":{\"textDocument\":{\"uri\":\"" +
                         esc(uri) + "\",\"version\":2},\"contentChanges\":[{\"text\":\"" + esc(editingSrc) + "\"}]}}");
-    // Completion inside `seku kanitham { clampEn, ` (line 1, col 25)
+    // Completion inside `serku kanitham { clampEn, ` (line 1, col 26)
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" +
-                        esc(uri) + "\"},\"position\":{\"line\":1,\"character\":25}}}");
-    // Completion after `seku ` (line 2, col 5)
+                        esc(uri) + "\"},\"position\":{\"line\":1,\"character\":26}}}");
+    // Completion after `serku ` (line 2, col 6)
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" +
-                        esc(uri) + "\"},\"position\":{\"line\":2,\"character\":5}}}");
+                        esc(uri) + "\"},\"position\":{\"line\":2,\"character\":6}}}");
     // Hover on `x` after broken edit (line 4, col 8)
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
                         esc(uri) + "\"},\"position\":{\"line\":4,\"character\":8}}}");
@@ -1455,7 +1442,7 @@ static bool test_lsp_hover_and_import_completion()
     IYAL_ASSERT(lspOut.find("\"label\":\"kuriyeedu\"") != std::string::npos);
     IYAL_ASSERT(lspOut.find("\"label\":\"sorgal\"") != std::string::npos);
     // Hover still preserved after mid-edit syntax error
-    IYAL_ASSERT(lspOut.find("\"id\":7,\"result\":{\"contents\":{\"kind\":\"markdown\",\"value\":\"```iyal\\nx : en\\n```\"}}") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("\"id\":7,\"result\":{\"contents\":{\"kind\":\"markdown\",\"value\":\"```iyal\\nx : en64\\n```\"}}") != std::string::npos);
     return true;
 }
 
@@ -1507,9 +1494,9 @@ static bool test_bindgen_header_only_and_icon()
 
     fs::path mainPath = tmpDir / "main.iyal";
     writeTextFile(mainPath,
-        "seku mini_hdr { Pair, MAGIC_FACTOR, ERR_FAIL, hdrImplMul, pairSum }\n"
-        "seku io { achiduVari }\n\n"
-        "seyal thodakkam() : en {\n"
+        "serku mini_hdr { Pair, MAGIC_FACTOR, ERR_FAIL, hdrImplMul, pairSum };\n"
+        "serku io { achiduVari }\n;\n"
+        "seyal thodakkam() : en64 {\n"
         "    edu p := Pair { x: 3, y: 4 };\n"
         "    edu s : en32 = pairSum(&p, 5);\n"
         "    edu m : en32 = hdrImplMul(6, 7);\n"
@@ -1550,23 +1537,23 @@ static bool test_v13_tuples_pipeline_shortfn_safety_and_lsp()
     // 1. Language features: first-class tuples, tuple destructuring, generic tuple inference,
     //    `=>` short expression functions, and `|>` pipeline chaining
     int rc = compileSrcAndJitRun(R"IYAL(
-seku sorgal { sorgalTrim }
+serku sorgal { sorgalTrim };
 
-seyal sq(x : en) : en => x * x;
-seyal addOffset(x : en, k : en) : en => x + k;
-seyal makePair(x : en, name : sorgal) : (en, sorgal) => (sq(x), name);
+seyal sq(x : en64) : en64 => x * x;
+seyal addOffset(x : en64, k : en64) : en64 => x + k;
+seyal makePair(x : en64, name : sorgal) : (en64, sorgal) => (sq(x), name);
 seyal swapPair<A, B>(p : (A, B)) : (B, A) => (p.1, p.0);
 
 vagai Counter kattamaippu {
-    v : en;
+    v : en64;
 }
 
 virivu Counter {
-    seyal bumped(delta : en) : en => suya.v + delta;
+    seyal bumped(delta : en64) : en64 => suya.v + delta;
 }
 
-seyal thodakkam() : en {
-    edu maari score : en = 0;
+seyal thodakkam() : en64 {
+    edu maari score : en64 = 0;
 
     // Tuples + positional destructuring + rvalue & mutable element access
     edu p := makePair(5, "Iyal");
@@ -1599,8 +1586,8 @@ seyal thodakkam() : en {
     // 2. Compile-time fixed array bounds check + constant div-by-zero warning
     {
         std::string oobSrc =
-            "seyal thodakkam() : en {\n"
-            "    edu arr : [en; 3] = [10, 20, 30];\n"
+            "seyal thodakkam() : en64 {\n"
+            "    edu arr : [en64; 3] = [10, 20, 30];\n"
             "    thiruppu arr[5];\n"
             "}\n";
         Lexer lex(oobSrc, "oob.iyal");
@@ -1618,8 +1605,8 @@ seyal thodakkam() : en {
     }
     {
         std::string divZeroSrc =
-            "seyal f(x : en) : en { thiruppu x / 0; }\n"
-            "seyal thodakkam() : en => f(10);\n";
+            "seyal f(x : en64) : en64 { thiruppu x / 0; }\n"
+            "seyal thodakkam() : en64 => f(10);\n";
         Lexer lex(divZeroSrc, "div0.iyal");
         Parser parser(lex.tokenizeAll());
         auto prog = parser.parseProgram();
@@ -1646,8 +1633,8 @@ seyal thodakkam() : en {
 
     fs::path fmtFile = tmpDir / "pipe_fmt.iyal";
     writeTextFile(fmtFile,
-                  "seyal dbl(x:en):en=>x*2;\n"
-                  "seyal thodakkam():en{\n"
+                  "seyal dbl(x:en64):en64=>x*2;\n"
+                  "seyal thodakkam():en64{\n"
                   "edu p:=(10,20);\n"
                   "edu v:=p.0|>dbl;\n"
                   "thiruppu v;\n"
@@ -1656,10 +1643,10 @@ seyal thodakkam() : en {
     IYAL_ASSERT_EQ(runShellCmd("\"" + fmtBin + "\" --check \"" + fmtFile.string() + "\""), 0);
 
     std::string lspSrc =
-        "seku kanitham { clampEn }\n"
-        "vagai Box kattamaippu { w : en; }\n"
-        "seyal addPair(a : en, b : en) : en => a + b;\n"
-        "seyal thodakkam() : en {\n"
+        "serku kanitham { clampEn };\n"
+        "vagai Box kattamaippu { w : en64; }\n"
+        "seyal addPair(a : en64, b : en64) : en64 => a + b;\n"
+        "seyal thodakkam() : en64 {\n"
         "    edu r := addPair(10, \n"
         "    thiruppu r;\n"
         "}\n";
@@ -1693,9 +1680,9 @@ seyal thodakkam() : en {
     // documentSymbol -> Box + addPair + thodakkam
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/documentSymbol\",\"params\":{\"textDocument\":{\"uri\":\"" +
                         esc(uri) + "\"}}}");
-    // cross-module definition on `clampEn` inside `seku kanitham { clampEn }` -> line 0, char 17
+    // cross-module definition on `clampEn` inside `serku kanitham { clampEn };` -> line 0, char 18
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":\"" +
-                        esc(uri) + "\"},\"position\":{\"line\":0,\"character\":17}}}");
+                        esc(uri) + "\"},\"position\":{\"line\":0,\"character\":18}}}");
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"shutdown\"}");
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
 
@@ -1708,7 +1695,7 @@ seyal thodakkam() : en {
     IYAL_ASSERT_EQ(lspRc, 0);
     IYAL_ASSERT(lspOut.find("\"signatureHelpProvider\"") != std::string::npos);
     IYAL_ASSERT(lspOut.find("\"documentSymbolProvider\":true") != std::string::npos);
-    IYAL_ASSERT(lspOut.find("addPair(a : en, b : en) : en") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("addPair(a : en64, b : en64) : en64") != std::string::npos);
     IYAL_ASSERT(lspOut.find("\"activeParameter\":1") != std::string::npos);
     IYAL_ASSERT(lspOut.find("\"name\":\"Box\"") != std::string::npos);
     IYAL_ASSERT(lspOut.find("\"name\":\"addPair\"") != std::string::npos);

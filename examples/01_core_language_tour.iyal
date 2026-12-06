@@ -10,26 +10,25 @@
 // ============================================================================
 
 // Selective imports: `achidu` & `achiduVari` also work directly as built-ins,
-// or via `seku io { achidu, achiduVari }`.
-seku io { achidu, achiduVari }
-seku sorgal { sorgalSamam }
+// or via `serku io { achidu, achiduVari };`.
+serku io { achidu, achiduVari };
 
 // ----------------------------------------------------------------------------
 // 1. Compile-Time Function Evaluation (CTFE) with `maradha seyal`
 // ----------------------------------------------------------------------------
 // Functions marked `maradha seyal` can be evaluated by the semantic analyzer at
 // compile time whenever called in `maradha` constants or fixed array sizes `[T; N]`.
-maradha seyal ct_factorial(n : en) : en {
+maradha seyal ct_factorial(n : en64) : en64 {
     @(n <= 1) enil { thiruppu 1; }
     thiruppu n * ct_factorial(n - 1);
 }
 
-maradha seyal ct_fib(n : en) : en {
-    edu maari a : en = 0;
-    edu maari b : en = 1;
-    edu maari i : en = 0;
+maradha seyal ct_fib(n : en64) : en64 {
+    edu maari a : en64 = 0;
+    edu maari b : en64 = 1;
+    edu maari i : en64 = 0;
     @(i < n) varai {
-        edu tmp : en = a + b;
+        edu tmp : en64 = a + b;
         a = b;
         b = tmp;
         i += 1;
@@ -38,7 +37,7 @@ maradha seyal ct_fib(n : en) : en {
 }
 
 // Compile-time constant folded at build time (zero runtime cost).
-maradha FACT_5 : en = ct_factorial(5); // 120
+maradha FACT_5 : en64 = ct_factorial(5); // 120
 
 // Integer literals coerce automatically to sized integer constants (`en8`..`en64`, `u_en8`..`u_en64`, `u_alavu`)
 // without needing redundant `aaga` casts.
@@ -48,19 +47,19 @@ maradha DEFAULT_PORT : u_en16 = 8080;
 // ----------------------------------------------------------------------------
 // 2. Default Parameters, Named Arguments & Type Annotations
 // ----------------------------------------------------------------------------
-// Signed integers:   en (i64), en8, en16, en32, en64, alavu (isize)
-// Unsigned integers: u_en (u64), u_en8, u_en16, u_en32, u_en64, u_alavu (usize)
-// Floats / chars:    thasam (f64), thasam32 (f32), thasam64 (f64), ezhuthu (i8)
+// Signed integers:   en64 (i64), en8, en16, en32, en64, alavu (isize)
+// Unsigned integers: u_en64 (u64), u_en8, u_en16, u_en32, u_en64, u_alavu (usize)
+// Floats / chars:    thasam64 (f64), thasam32 (f32), thasam64 (f64), ezhuthu (i8)
 // Booleans / text:   boolium (`aam` / `illai`), sorgal (`{ data, u_alavu alavu }`)
-seyal compute_score(base : en, bonus : en = 10, multiplier : u_en32 = 2) : en {
-    thiruppu (base + bonus) * (multiplier aaga en);
+seyal compute_score(base : en64, bonus : en64 = 10, multiplier : u_en32 = 2) : en64 {
+    thiruppu (base + bonus) * (multiplier aaga en64);
 }
 
 // ----------------------------------------------------------------------------
 // 3. Closures & Scope-Exit Cleanup (`mudivil`)
 // ----------------------------------------------------------------------------
-seyal demo_defer_and_closure(scale : en) : en {
-    edu maari total : en = 0;
+seyal demo_defer_and_closure(scale : en64) : en64 {
+    edu maari total : en64 = 0;
 
     // `mudivil` (defer) executes right before the enclosing scope/function returns.
     mudivil {
@@ -68,7 +67,7 @@ seyal demo_defer_and_closure(scale : en) : en {
     }
 
     // Anonymous lambda capturing `scale` by value.
-    edu mul_by_scale := seyal(x : en) : en {
+    edu mul_by_scale := seyal(x : en64) : en64 {
         thiruppu x * scale;
     };
     total += mul_by_scale(4); // 4 * 3 = 12
@@ -86,23 +85,23 @@ sothanai "core language arithmetic & CTFE" {
 }
 
 // ----------------------------------------------------------------------------
-// 5. Entry Point: `seyal thodakkam() : en`
+// 5. Entry Point: `seyal thodakkam() : en64`
 // ----------------------------------------------------------------------------
-seyal thodakkam() : en {
+seyal thodakkam() : en64 {
     achiduVari("=== 01. Iyal Core Language Tour ===");
 
     // Immutable (`edu`) vs mutable (`edu maari`) bindings & type inference (`:=`)
     edu version : u_en8 = 1;
-    edu maari acc : en = 0;
+    edu maari acc : en64 = 0;
 
     // Fixed-size array whose length is computed at compile time by `ct_fib(5)` == 5!
-    edu table : [en; ct_fib(5)] = [2, 4, 6, 8, 10];
+    edu table : [en64; ct_fib(5)] = [2, 4, 6, 8, 10];
     ovvondraga item ul table {
         acc += item; // 2 + 4 + 6 + 8 + 10 = 30
     }
 
     // Standard `ovvoru` (C-style loop) with `thodaru` (continue) & `niruthu` (break)
-    ovvoru (edu maari i : en = 0; i < 6; i += 1) {
+    ovvoru (edu maari i : en64 = 0; i < 6; i += 1) {
         @(i == 1) enil { thodaru; } // skip 1
         @(i == 4) enil { niruthu; } // stop at 4
         acc += i;                   // +0 +2 +3 = +5 -> 35
@@ -112,7 +111,7 @@ seyal thodakkam() : en {
     edu flag : en32 = FLAG_READ;
     @(flag == 0) enil {
         acc -= 100;
-    } ^(flag == 1 && DEFAULT_PORT == 8080) allathu enil {
+    } @(flag == 1 && DEFAULT_PORT == 8080) allathu enil {
         acc += 5; // 40
     } illayanil {
         acc -= 50;
@@ -122,20 +121,20 @@ seyal thodakkam() : en {
     // here `1` adopts `u_alavu` to match `raw_len` without requiring `aaga u_alavu`.
     edu raw_len : u_alavu = 0;
     edu safe_len : u_alavu = (raw_len == 0) ? 1 : raw_len;
-    acc += safe_len aaga en; // 41
+    acc += safe_len aaga en64; // 41
 
     // String interpolation `$"..."` & Jai-style formatted `achidu` / `achiduVari`
     edu lang := "Iyal";
-    edu banner := $"Lang={lang}, v={version aaga en}, FACT_5={FACT_5}";
+    edu banner := $"Lang={lang}, v={version aaga en64}, FACT_5={FACT_5}";
     achiduVari(banner);
     achidu("Inline print -> ");
     achiduVari($"lang={lang}, next={1 + 1}");
-    @(sorgalSamam(lang, "Iyal")) enil {
-        acc += lang.alavu aaga en; // +4 = 45
+    @(lang == "Iyal") enil {
+        acc += lang.alavu aaga en64; // +4 = 45
     }
 
     // Positional, default, and named arguments
-    edu named_val : en = compute_score(multiplier: 3, base: 5); // (5 + 10) * 3 = 45
+    edu named_val : en64 = compute_score(multiplier: 3, base: 5); // (5 + 10) * 3 = 45
     acc += named_val;                                         // 90
 
     // Closure + `mudivil` defer

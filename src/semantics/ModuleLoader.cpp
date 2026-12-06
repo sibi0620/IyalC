@@ -92,7 +92,7 @@ std::string ModuleLoader::findModuleFile(const ImportDecl& imp, const std::strin
     std::string cacheKey;
     if (cache_) {
         cacheKey = baseDir + '\n' +
-                   (!imp.path.empty() ? ("P:" + imp.path) : ("L:" + std::string(imp.isDollarLib ? "$" : "") + imp.libName));
+                   (!imp.path.empty() ? ("P:" + imp.path) : ("L:" + imp.libName));
         if (auto it = cache_->resolvedPaths.find(cacheKey); it != cache_->resolvedPaths.end()) {
             return it->second;
         }
@@ -117,7 +117,7 @@ std::string ModuleLoader::findModuleFile(const ImportDecl& imp, const std::strin
         std::string libStr = libFs.generic_string();
 
         // Check declared package roots first (`pkg/submod` or `pkg`)
-        if (!imp.isDollarLib && !packageRoots_.empty()) {
+        if (!packageRoots_.empty()) {
             size_t slashPos = libStr.find('/');
             std::string pkgName = (slashPos == std::string::npos) ? libStr : libStr.substr(0, slashPos);
             auto pkgIt = packageRoots_.find(pkgName);
@@ -136,15 +136,9 @@ std::string ModuleLoader::findModuleFile(const ImportDecl& imp, const std::strin
             }
         }
 
-        if (imp.isDollarLib) {
-            pushModuleCandidates(candidates, fs::path(baseDir) / "std", libStr, false);
-            pushModuleCandidates(candidates, fs::path(baseDir).parent_path() / "std", libStr, false);
-            pushModuleCandidates(candidates, fs::path("std"), libStr, false);
-        } else {
-            pushModuleCandidates(candidates, fs::path(baseDir), libStr, true);
-            pushModuleCandidates(candidates, fs::path(baseDir).parent_path(), libStr, true);
-            pushModuleCandidates(candidates, fs::path("."), libStr, true);
-        }
+        pushModuleCandidates(candidates, fs::path(baseDir), libStr, true);
+        pushModuleCandidates(candidates, fs::path(baseDir).parent_path(), libStr, true);
+        pushModuleCandidates(candidates, fs::path("."), libStr, true);
 
         auto addSearchDir = [&](const char* dirStr) {
             if (!dirStr || !*dirStr) return;
@@ -294,6 +288,10 @@ bool ModuleLoader::loadModuleRecursive(const std::string& filePath,
     if (unit.logicalName == "sorgal" || fs::path(filePath).filename() == "sorgal.iyal") {
         unit.exports["c_sorgal"] = ExportedSymbol{"c_sorgal", true, {}, filePath};
         unit.exports["sorgal"] = ExportedSymbol{"sorgal", true, {}, filePath};
+    }
+    if (unit.logicalName == "io" || fs::path(filePath).filename() == "io.iyal") {
+        unit.exports["achidu"] = ExportedSymbol{"achidu", true, {}, filePath};
+        unit.exports["achiduVari"] = ExportedSymbol{"achiduVari", true, {}, filePath};
     }
 
     // Collect local exports before resolving child imports

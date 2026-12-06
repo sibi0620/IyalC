@@ -6,8 +6,8 @@ using namespace iyal;
 
 IYAL_TEST(lexer_keywords_and_literals) {
     std::string src = R"(
-        seyal thodakkam() : en {
-            edu maari x : en = 32;
+        seyal thodakkam() : en64 {
+            edu maari x : en64 = 32;
             edu y := 2.0;
             maradha flag : boolium = aam;
             edu c : ezhuthu = 'A';
@@ -23,18 +23,18 @@ IYAL_TEST(lexer_keywords_and_literals) {
     IYAL_ASSERT_EQ(tokens[2].kind, TokenKind::LPAREN);
     IYAL_ASSERT_EQ(tokens[3].kind, TokenKind::RPAREN);
     IYAL_ASSERT_EQ(tokens[4].kind, TokenKind::COLON);
-    IYAL_ASSERT_EQ(tokens[5].kind, TokenKind::KW_EN);
+    IYAL_ASSERT_EQ(tokens[5].kind, TokenKind::KW_EN64);
 }
 
 IYAL_TEST(parser_target_program) {
     std::string src = R"(
-        seyal thodakkam() : en {
-            edu maari x : en = 32;
+        seyal thodakkam() : en64 {
+            edu maari x : en64 = 32;
             edu y := 2.0;
             edu cond : boolium = aam;
             @(cond) enil {
                 x = 1;
-            } ^(cond) allathu enil {
+            } @(cond) allathu enil {
                 x = 2;
             } illayanil {
                 x = 3;
@@ -46,8 +46,8 @@ IYAL_TEST(parser_target_program) {
                 x = x + 1;
             } @(x < 2) varai
             vagai Point kattamaippu {
-                px : en;
-                py : thasam;
+                px : en64;
+                py : thasam64;
             }
             thiruppu x;
         }
@@ -84,7 +84,7 @@ IYAL_TEST(parser_target_program) {
 
 IYAL_TEST(parser_dowhile_missing_varai_recovers) {
     std::string src = R"(
-        seyal thodakkam() : en {
+        seyal thodakkam() : en64 {
             sei {
                 edu x := 1;
             } @(aam)
@@ -102,8 +102,8 @@ IYAL_TEST(parser_dowhile_missing_varai_recovers) {
 
 IYAL_TEST(parser_rejects_reserved_keyword_as_import_alias) {
     std::string src = R"(
-        $sorgal { sorgalAlavu } ithai varai aga serku
-        seyal thodakkam() : en { thiruppu 0; }
+        serku varai aaga sorgal;
+        seyal thodakkam() : en64 { thiruppu 0; }
     )";
     Lexer lex(src, "alias_err.iyal");
     Parser parser(lex.tokenizeAll());
@@ -116,12 +116,12 @@ IYAL_TEST(parser_class_enum_match) {
         vagai Color pattiyal { Red, Green, Blue }
         vagai Counter vaguppu {
             thani:
-                val : en;
+                val : en64;
             pothu:
-                uruvakku(v : en) { suya.val = v; }
-                seyal get() : en { thiruppu suya.val; }
+                uruvakku(v : en64) { suya.val = v; }
+                seyal get() : en64 { thiruppu suya.val; }
         }
-        seyal test(c : Color) : en {
+        seyal test(c : Color) : en64 {
             poruthu c {
                 nilai Color.Red { thiruppu 1; }
                 matravai { thiruppu 0; }

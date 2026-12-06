@@ -65,7 +65,7 @@
       }
     },
     "types": {
-      "match": "\\b(en|en8|en16|en32|en64|u_en|u_en8|u_en16|u_en32|u_en64|thasam|thasam32|thasam64|ezhuthu|sorgal|alavu|u_alavu|boolium|inmai|v4f32|v4f64|v4i32)\\b",
+      "match": "\\b(en8|en16|en32|en64|u_en8|u_en16|u_en32|u_en64|thasam32|thasam64|ezhuthu|sorgal|alavu|u_alavu|boolium|inmai|v4f32|v4f64|v4i32)\\b",
       "name": "storage.type.primitive.iyal"
     },
     "keywords": {

@@ -1,21 +1,21 @@
 // Iyal Standard Library: Concurrency (std/nool.iyal)
 // Threads ("Nool"), Mutexes ("Thadai"), and Bounded Channels ("Vaaykal<T>").
 
-seku effi {
+serku effi {
     malloc, free,
     iyal_thread_spawn_raw, iyal_thread_join, iyal_sleep_ms,
     iyal_mutex_new, iyal_mutex_lock, iyal_mutex_unlock, iyal_mutex_free,
     iyal_cond_new, iyal_cond_wait, iyal_cond_signal, iyal_cond_broadcast, iyal_cond_free
-}
+};
 
-seyal noolThoongu(ms : en) : inmai {
+seyal noolThoongu(ms : en64) : inmai {
     iyal_sleep_ms(ms);
 }
 
 // OS Thread wrapper with automatic join on destruction
 vagai Nool vaguppu {
     thani:
-        handle : en;
+        handle : en64;
         joined : boolium;
 
     pothu:
@@ -72,18 +72,18 @@ vagai Thadai vaguppu {
 vagai Vaaykal<T> vaguppu {
     thani:
         buf : *T;
-        cap : en;
-        head : en;
-        tail : en;
-        count : en;
+        cap : en64;
+        head : en64;
+        tail : en64;
+        count : en64;
         closed : boolium;
         mu : *ezhuthu;
         not_empty : *ezhuthu;
         not_full : *ezhuthu;
 
     pothu:
-        uruvakku(capacity : en = 16) {
-            edu maari c : en = capacity;
+        uruvakku(capacity : en64 = 16) {
+            edu maari c : en64 = capacity;
             @(c <= 0) enil { c = 1; }
             suya.cap = c;
             suya.head = 0;
@@ -189,9 +189,9 @@ vagai Vaaykal<T> vaguppu {
             thiruppu aam;
         }
 
-        seyal alavuKandu() : en {
+        seyal alavuKandu() : en64 {
             iyal_mutex_lock(suya.mu);
-            edu n : en = suya.count;
+            edu n : en64 = suya.count;
             iyal_mutex_unlock(suya.mu);
             thiruppu n;
         }
@@ -208,12 +208,12 @@ vagai Vaaykal<T> vaguppu {
 // Counting semaphore ("EnThadai") built on mutex + condition variable
 vagai EnThadai vaguppu {
     thani:
-        count : en;
+        count : en64;
         mu : *ezhuthu;
         cv : *ezhuthu;
 
     pothu:
-        uruvakku(initial : en = 0) {
+        uruvakku(initial : en64 = 0) {
             suya.count = (initial < 0) ? 0 : initial;
             suya.mu = iyal_mutex_new();
             suya.cv = iyal_cond_new();
@@ -250,7 +250,7 @@ vagai EnThadai vaguppu {
             thiruppu aam;
         }
 
-        seyal vidu(permits : en = 1) : inmai {
+        seyal vidu(permits : en64 = 1) : inmai {
             @(permits <= 0) enil { thiruppu; }
             iyal_mutex_lock(suya.mu);
             suya.count += permits;

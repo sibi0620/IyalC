@@ -68,51 +68,51 @@ static int compileAndRun(const std::string& src, const std::string& cmdArgs = ""
 
 IYAL_TEST(m1_generic_pattiyal_and_try_propagation) {
     int rc = compileAndRun(R"(
-        seku mudivu { Thervu, Mudivu }
+        serku mudivu { Thervu, Mudivu };
 
-        seyal safe_div(a : en, b : en) : Mudivu<en, en> {
+        seyal safe_div(a : en64, b : en64) : Mudivu<en64, en64> {
             @(b == 0) enil {
-                thiruppu Mudivu<en, en>.Err(99);
+                thiruppu Mudivu<en64, en64>.Err(99);
             }
-            thiruppu Mudivu<en, en>.Ok(a / b);
+            thiruppu Mudivu<en64, en64>.Ok(a / b);
         }
 
-        seyal compute_double(a : en, b : en) : Mudivu<en, en> {
+        seyal compute_double(a : en64, b : en64) : Mudivu<en64, en64> {
             edu q := safe_div(a, b)?;
-            thiruppu Mudivu<en, en>.Ok(q * 2);
+            thiruppu Mudivu<en64, en64>.Ok(q * 2);
         }
 
-        seyal maybe_positive(x : en) : Thervu<en> {
+        seyal maybe_positive(x : en64) : Thervu<en64> {
             @(x > 0) enil {
-                thiruppu Thervu<en>.Ulladhu(x);
+                thiruppu Thervu<en64>.Ulladhu(x);
             }
-            thiruppu Thervu<en>.Illai;
+            thiruppu Thervu<en64>.Illai;
         }
 
-        seyal add_if_pos(a : en, b : en) : Thervu<en> {
+        seyal add_if_pos(a : en64, b : en64) : Thervu<en64> {
             edu va := maybe_positive(a)?;
             edu vb := maybe_positive(b)?;
-            thiruppu Thervu<en>.Ulladhu(va + vb);
+            thiruppu Thervu<en64>.Ulladhu(va + vb);
         }
 
-        seyal thodakkam() : en {
-            edu maari score : en = 0;
+        seyal thodakkam() : en64 {
+            edu maari score : en64 = 0;
 
             poruthu compute_double(20, 2) {
-                nilai Mudivu<en, en>.Ok(v) { score += v; } // +20
-                nilai Mudivu<en, en>.Err(e) { score += e; }
+                nilai Mudivu<en64, en64>.Ok(v) { score += v; } // +20
+                nilai Mudivu<en64, en64>.Err(e) { score += e; }
             }
             poruthu compute_double(20, 0) {
-                nilai Mudivu<en, en>.Ok(v) { score += v; }
-                nilai Mudivu<en, en>.Err(e) { score += e; } // +99 -> 119
+                nilai Mudivu<en64, en64>.Ok(v) { score += v; }
+                nilai Mudivu<en64, en64>.Err(e) { score += e; } // +99 -> 119
             }
             poruthu add_if_pos(5, 6) {
-                nilai Thervu<en>.Ulladhu(v) { score += v; } // +11 -> 130
-                nilai Thervu<en>.Illai { score += 1; }
+                nilai Thervu<en64>.Ulladhu(v) { score += v; } // +11 -> 130
+                nilai Thervu<en64>.Illai { score += 1; }
             }
             poruthu add_if_pos(5, -1) {
-                nilai Thervu<en>.Ulladhu(v) { score += v; }
-                nilai Thervu<en>.Illai { score += 2; } // +2 -> 132
+                nilai Thervu<en64>.Ulladhu(v) { score += v; }
+                nilai Thervu<en64>.Illai { score += 2; } // +2 -> 132
             }
             thiruppu score;
         }
@@ -124,10 +124,10 @@ IYAL_TEST(m2_raii_azhi_destructor) {
     int rc = compileAndRun(R"(
         vagai ScopedCounter vaguppu {
             thani:
-                ptr : *en;
-                delta : en;
+                ptr : *en64;
+                delta : en64;
             pothu:
-                uruvakku(p : *en, d : en) {
+                uruvakku(p : *en64, d : en64) {
                     suya.ptr = p;
                     suya.delta = d;
                     *suya.ptr += 1;
@@ -137,7 +137,7 @@ IYAL_TEST(m2_raii_azhi_destructor) {
                 }
         }
 
-        seyal helper(out : *en) : en {
+        seyal helper(out : *en64) : en64 {
             edu c1 := ScopedCounter(out, 10);
             {
                 edu c2 := ScopedCounter(out, 20);
@@ -147,8 +147,8 @@ IYAL_TEST(m2_raii_azhi_destructor) {
             thiruppu *out; // Wait: *out is evaluated BEFORE c1's azhi() runs!
         }
 
-        seyal thodakkam() : en {
-            edu maari val : en = 0;
+        seyal thodakkam() : en64 {
+            edu maari val : en64 = 0;
             edu mid := helper(&val); // 1 + 1 + 20 = 22
             thiruppu mid + val;      // 22 + 32 = 54
         }
@@ -158,24 +158,24 @@ IYAL_TEST(m2_raii_azhi_destructor) {
 
 IYAL_TEST(m3_slices_and_bounds) {
     int rc = compileAndRun(R"(
-        seyal sum_slice(xs : [en]) : en {
-            edu maari acc : en = 0;
+        seyal sum_slice(xs : [en64]) : en64 {
+            edu maari acc : en64 = 0;
             ovvondraga x ul xs {
                 acc += x;
             }
             thiruppu acc;
         }
 
-        seyal thodakkam() : en {
-            edu maari arr : [en; 5] = [10, 20, 30, 40, 50];
-            edu whole : [en] = arr;
-            edu mid : [en] = arr[1..4];   // [20, 30, 40]
-            edu tail : [en] = mid[1..];   // [30, 40]
-            edu head : [en] = arr[..2];   // [10, 20]
+        seyal thodakkam() : en64 {
+            edu maari arr : [en64; 5] = [10, 20, 30, 40, 50];
+            edu whole : [en64] = arr;
+            edu mid : [en64] = arr[1..4];   // [20, 30, 40]
+            edu tail : [en64] = mid[1..];   // [30, 40]
+            edu head : [en64] = arr[..2];   // [10, 20]
 
-            edu maari total : en = sum_slice(arr); // 150
-            total += whole.alavu aaga en;          // +5 -> 155
-            total += arr.alavu aaga en;            // +5 -> 160
+            edu maari total : en64 = sum_slice(arr); // 150
+            total += whole.alavu aaga en64;          // +5 -> 155
+            total += arr.alavu aaga en64;            // +5 -> 160
             total += sum_slice(mid);               // +90 -> 250
             total += sum_slice(tail);              // +70 -> 320
             total += sum_slice(head);              // +30 -> 350
@@ -185,14 +185,14 @@ IYAL_TEST(m3_slices_and_bounds) {
             total += arr[2]; // +35 -> 385
 
             // Pointer slice
-            edu p : *en = &arr[0];
-            edu pslice : [en] = p[0..2];
+            edu p : *en64 = &arr[0];
+            edu pslice : [en64] = p[0..2];
             total += pslice[1]; // +20 -> 405
 
             // String slice
             edu s : sorgal = "iyal";
             edu sub_s : sorgal = s[1..3]; // "ya"
-            total += sub_s.alavu aaga en; // +2 -> 407
+            total += sub_s.alavu aaga en64; // +2 -> 407
             @(sub_s[0] == 'y') enil {
                 total += 1;               // +1 -> 408
             }
@@ -205,21 +205,21 @@ IYAL_TEST(m3_slices_and_bounds) {
 
 IYAL_TEST(m4_closures_with_captures) {
     int rc = compileAndRun(R"(
-        seyal apply_fn(f : seyal(en) : en, x : en) : en {
+        seyal apply_fn(f : seyal(en64) : en64, x : en64) : en64 {
             thiruppu f(x);
         }
 
-        seyal double_it(x : en) : en {
+        seyal double_it(x : en64) : en64 {
             thiruppu x * 2;
         }
 
-        seyal make_adder(k : en) : seyal(en) : en {
-            thiruppu seyal(x : en) : en => x + k;
+        seyal make_adder(k : en64) : seyal(en64) : en64 {
+            thiruppu seyal(x : en64) : en64 => x + k;
         }
 
-        seyal make_counter(start : en) : seyal() : en {
-            edu maari count : en = start;
-            thiruppu seyal() : en {
+        seyal make_counter(start : en64) : seyal() : en64 {
+            edu maari count : en64 = start;
+            thiruppu seyal() : en64 {
                 count += 1;
                 thiruppu count;
             };
@@ -227,16 +227,16 @@ IYAL_TEST(m4_closures_with_captures) {
 
         vagai Box vaguppu {
             pothu:
-                val : en;
-                uruvakku(v : en) { suya.val = v; }
-                seyal make_getter() : seyal(en) : en {
-                    thiruppu seyal(delta : en) : en => suya.val + delta;
+                val : en64;
+                uruvakku(v : en64) { suya.val = v; }
+                seyal make_getter() : seyal(en64) : en64 {
+                    thiruppu seyal(delta : en64) : en64 => suya.val + delta;
                 }
         }
 
-        seyal thodakkam() : en {
-            edu factor : en = 10;
-            edu maari score : en = apply_fn(seyal(x : en) : en => x + factor, 5); // 15
+        seyal thodakkam() : en64 {
+            edu factor : en64 = 10;
+            edu maari score : en64 = apply_fn(seyal(x : en64) : en64 => x + factor, 5); // 15
             score += apply_fn(double_it, 4);                                       // +8 = 23
 
             edu add20 := make_adder(20);
@@ -260,9 +260,9 @@ IYAL_TEST(m4_closures_with_captures) {
 
 IYAL_TEST(m5_sorgal_concat_interp_and_builder) {
     int rc = compileAndRun(R"(
-        seku sorgal { sorgalSamam, sorgalSer, SorgalValar }
+        serku sorgal { SorgalValar };
 
-        seyal build_label(tag : sorgal, code : en) : sorgal {
+        seyal build_label(tag : sorgal, code : en64) : sorgal {
             edu maari sb := SorgalValar();
             sb.serkkavum(tag);
             sb.serkkavumEzhuthu(':');
@@ -270,25 +270,25 @@ IYAL_TEST(m5_sorgal_concat_interp_and_builder) {
             thiruppu sb.sorgalAakku();
         }
 
-        seyal thodakkam() : en {
-            edu maari score : en = 0;
+        seyal thodakkam() : en64 {
+            edu maari score : en64 = 0;
 
             edu a : sorgal = "Iyal";
             edu maari b : sorgal = a + "Lang";
             b += "!";
-            @(sorgalSamam(b, "IyalLang!")) enil { score += 10; } // 10
+            @((b == "IyalLang!")) enil { score += 10; } // 10
 
-            edu c := sorgalSer("hi ", "there");
-            @(sorgalSamam(c, "hi there")) enil { score += 10; }  // 20
+            edu c := "hi " + "there";
+            @(c == "hi there") enil { score += 10; }  // 20
 
-            edu n : en = 42;
+            edu n : en64 = 42;
             edu ok : boolium = aam;
             edu ch : ezhuthu = 'Z';
-            edu msg : sorgal = "n={n}, ok={ok}, ch={ch}, next={n + 1} \{lit\}";
-            @(sorgalSamam(msg, "n=42, ok=aam, ch=Z, next=43 \{lit\}")) enil { score += 25; } // 45
+            edu msg : sorgal = $"n={n}, ok={ok}, ch={ch}, next={n + 1} \{lit\}";
+            @(msg == "n=42, ok=aam, ch=Z, next=43 {lit}") enil { score += 25; } // 45
 
             edu lbl := build_label("ERR", -7);
-            @(sorgalSamam(lbl, "ERR:-7")) enil { score += 20; } // 65
+            @((lbl == "ERR:-7")) enil { score += 20; } // 65
 
             thiruppu score;
         }
@@ -299,45 +299,45 @@ IYAL_TEST(m5_sorgal_concat_interp_and_builder) {
 IYAL_TEST(m6_oppu_interfaces_defaults_named_args) {
     int rc = compileAndRun(R"(
         vagai Scorable oppu {
-            seyal score_val() : en;
+            seyal score_val() : en64;
         }
 
         vagai Player vaguppu : Scorable {
             thani:
-                pts : en;
+                pts : en64;
             pothu:
-                uruvakku(pts : en = 10) {
+                uruvakku(pts : en64 = 10) {
                     suya.pts = pts;
                 }
-                seyal score_val() : en {
+                seyal score_val() : en64 {
                     thiruppu suya.pts;
                 }
         }
 
         vagai Cfg vaguppu {
             pothu:
-                a : en;
-                b : en;
-                c : en;
-                uruvakku(a : en = 1, b : en = 2, c : en = 3) {
+                a : en64;
+                b : en64;
+                c : en64;
+                uruvakku(a : en64 = 1, b : en64 = 2, c : en64 = 3) {
                     suya.a = a;
                     suya.b = b;
                     suya.c = c;
                 }
         }
 
-        seyal bonus<T : Scorable>(item : T, mult : en = 2, extra : en = 5) : en {
+        seyal bonus<T : Scorable>(item : T, mult : en64 = 2, extra : en64 = 5) : en64 {
             thiruppu item.score_val() * mult + extra;
         }
 
-        seyal weighted(x : en, y : en = 10, z : en = 1) : en {
+        seyal weighted(x : en64, y : en64 = 10, z : en64 = 1) : en64 {
             thiruppu x * 10 + y - z;
         }
 
-        seyal thodakkam() : en {
+        seyal thodakkam() : en64 {
             edu p1 := Player();                 // default pts = 10
             edu p2 := Player(pts: 7);           // named ctor arg
-            edu maari res : en = 0;
+            edu maari res : en64 = 0;
             res += bonus<Player>(p1);           // 10 * 2 + 5 = 25
             res += bonus<Player>(p2, extra: 1); // 7 * 2 + 1 = 15 -> 40
 
@@ -354,10 +354,10 @@ IYAL_TEST(m6_oppu_interfaces_defaults_named_args) {
     // Negative semantic checks: missing interface method & constraint violation
     {
         std::string badSrc = R"(
-            vagai Printable oppu { seyal fmt() : en; }
+            vagai Printable oppu { seyal fmt() : en64; }
             vagai NoImpl vaguppu { pothu: uruvakku() {} }
-            seyal show<T : Printable>(x : T) : en { thiruppu x.fmt(); }
-            seyal thodakkam() : en {
+            seyal show<T : Printable>(x : T) : en64 { thiruppu x.fmt(); }
+            seyal thodakkam() : en64 {
                 edu n := NoImpl();
                 thiruppu show<NoImpl>(n);
             }
@@ -375,30 +375,29 @@ IYAL_TEST(m6_oppu_interfaces_defaults_named_args) {
 
 IYAL_TEST(m7_concurrency_cli_args_and_json) {
     int rc = compileAndRun(R"(
-        seku sorgal { sorgalSamam }
-        seku nool { Nool, Thadai, Vaaykal }
-        seku json { jsonPadi, jsonAzhikkavum, JsonVagai }
+        serku nool { Nool, Thadai, Vaaykal };
+        serku json { jsonPadi, jsonAzhikkavum, JsonVagai };
 
-        seyal thodakkam(args : [sorgal]) : en {
-            edu maari score : en = 0;
+        seyal thodakkam(args : [sorgal]) : en64 {
+            edu maari score : en64 = 0;
 
             // 1. CLI args
-            @(args.alavu == 3 && sorgalSamam(args[1], "alpha") && sorgalSamam(args[2], "beta")) enil {
+            @(args.alavu == 3 && (args[1] == "alpha") && (args[2] == "beta")) enil {
                 score += 20;
             }
 
             // 2. Thread + Mutex + Bounded Channel
-            edu maari shared_sum : en = 0;
+            edu maari shared_sum : en64 = 0;
             edu maari mu := Thadai();
-            edu maari ch := Vaaykal<en>(4);
+            edu maari ch := Vaaykal<en64>(4);
 
             edu mu_ptr : *Thadai = &mu;
-            edu ch_ptr : *Vaaykal<en> = &ch;
-            edu sum_ptr : *en = &shared_sum;
+            edu ch_ptr : *Vaaykal<en64> = &ch;
+            edu sum_ptr : *en64 = &shared_sum;
 
             {
                 edu t1 := Nool(seyal() : inmai {
-                    edu maari i : en = 1;
+                    edu maari i : en64 = 1;
                     @(i <= 4) varai {
                         ch_ptr.anuppu(i * 10);
                         mu_ptr.poottu();
@@ -410,8 +409,8 @@ IYAL_TEST(m7_concurrency_cli_args_and_json) {
                 // t1 auto-joined by azhi() at block exit (adds 1+2+3+4=10 to shared_sum, pushes 10,20,30,40)
             }
 
-            edu maari chan_total : en = 0;
-            edu maari k : en = 0;
+            edu maari chan_total : en64 = 0;
+            edu maari k : en64 = 0;
             @(k < 4) varai {
                 chan_total += ch.peru();
                 k += 1;
@@ -421,9 +420,9 @@ IYAL_TEST(m7_concurrency_cli_args_and_json) {
             }
 
             // 3. Pure-Iyal JSON parser & DOM
-            edu root := jsonPadi("\{ \"name\": \"Iyal\", \"ver\": 7, \"ok\": true, \"nums\": [5, 10, 15] \}");
+            edu root := jsonPadi("{ \"name\": \"Iyal\", \"ver\": 7, \"ok\": true, \"nums\": [5, 10, 15] }");
             @(root != verumai && root.vagaiKandu() == JsonVagai.J_PORUL) enil {
-                @(sorgalSamam(root.saaviPeru("name").sorgalPeru(), "Iyal")) enil { score += 10; }
+                @((root.saaviPeru("name").sorgalPeru() == "Iyal")) enil { score += 10; }
                 @(root.saaviPeru("ver").intPeru() == 7) enil { score += 10; }
                 @(root.saaviPeru("ok").boolPeru()) enil { score += 10; }
                 edu nums := root.saaviPeru("nums");
@@ -442,11 +441,10 @@ IYAL_TEST(m7_concurrency_cli_args_and_json) {
 IYAL_TEST(m8_jit_dwarf_cache_and_lsp) {
     auto tmpDir = std::filesystem::temp_directory_path();
     std::string jitSrc = R"(
-        seku sorgal { sorgalSamam }
-        seyal add(a : en, b : en = 10) : en { thiruppu a + b; }
-        seyal thodakkam(args : [sorgal]) : en {
-            edu maari res : en = add(30); // 40
-            @(args.alavu >= 2 && sorgalSamam(args[1], "jit_ok")) enil {
+        seyal add(a : en64, b : en64 = 10) : en64 { thiruppu a + b; }
+        seyal thodakkam(args : [sorgal]) : en64 {
+            edu maari res : en64 = add(30); // 40
+            @(args.alavu >= 2 && (args[1] == "jit_ok")) enil {
                 res += 2;
             }
             thiruppu res;
@@ -516,7 +514,7 @@ IYAL_TEST(m8_jit_dwarf_cache_and_lsp) {
         {
             FILE* f = std::fopen(fPath.c_str(), "wb");
             IYAL_ASSERT(f != nullptr);
-            std::string prog = "seyal thodakkam() : en { thiruppu 77; }\n";
+            std::string prog = "seyal thodakkam() : en64 { thiruppu 77; }\n";
             std::fwrite(prog.data(), 1, prog.size(), f);
             std::fclose(f);
         }
@@ -548,7 +546,7 @@ IYAL_TEST(m8_jit_dwarf_cache_and_lsp) {
             return "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
         };
         std::string m1 = "{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}";
-        std::string m2 = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"file:///tmp/test.iyal\",\"languageId\":\"iyal\",\"version\":1,\"text\":\"seyal my_fn(x : en) : en { thiruppu x + 1; }\"}}}";
+        std::string m2 = "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"file:///tmp/test.iyal\",\"languageId\":\"iyal\",\"version\":1,\"text\":\"seyal my_fn(x : en64) : en64 { thiruppu x + 1; }\"}}}";
         std::string m3 = "{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"file:///tmp/test.iyal\"},\"position\":{\"line\":0,\"character\":7}}}";
         std::string m4 = "{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"shutdown\",\"params\":null}";
         std::string m5 = "{\"jsonrpc\":\"2.0\",\"method\":\"exit\",\"params\":null}";
@@ -570,7 +568,7 @@ IYAL_TEST(m8_jit_dwarf_cache_and_lsp) {
         std::fclose(rf);
         IYAL_ASSERT(out.find("hoverProvider") != std::string::npos);
         IYAL_ASSERT(out.find("publishDiagnostics") != std::string::npos);
-        IYAL_ASSERT(out.find("my_fn : seyal(en) : en") != std::string::npos);
+        IYAL_ASSERT(out.find("my_fn : seyal(en64) : en64") != std::string::npos);
         std::filesystem::remove(inFile);
         std::filesystem::remove(outFile);
     }

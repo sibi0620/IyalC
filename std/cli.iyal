@@ -1,7 +1,7 @@
 // Iyal Standard Library: CLI Argument Parser (std/cli.iyal)
 // Pure-Iyal flag, key=value option, & positional argument parser over `args : [sorgal]`.
 
-seku sorgal { sorgalSamam, sorgalThodakkamUlladha, sorgalToEn }
+serku sorgal { sorgalThodakkamUlladha, sorgalToEn };
 
 vagai CliArgs vaguppu {
     thani:
@@ -16,7 +16,7 @@ vagai CliArgs vaguppu {
         seyal hasFlag(flag : sorgal) : boolium {
             edu maari i : u_alavu = 1;
             @(i < suya.argv.alavu) varai {
-                @(sorgalSamam(suya.argv[i], flag)) enil {
+                @((suya.argv[i] == flag)) enil {
                     thiruppu aam;
                 }
                 i += 1;
@@ -30,7 +30,7 @@ vagai CliArgs vaguppu {
             edu maari i : u_alavu = 1;
             @(i < suya.argv.alavu) varai {
                 edu arg : sorgal = suya.argv[i];
-                @(sorgalSamam(arg, key) && (i + 1 < suya.argv.alavu)) enil {
+                @((arg == key) && (i + 1 < suya.argv.alavu)) enil {
                     thiruppu suya.argv[i + 1];
                 }
                 @(sorgalThodakkamUlladha(arg, prefix)) enil {
@@ -45,7 +45,7 @@ vagai CliArgs vaguppu {
             thiruppu fallback;
         }
 
-        seyal getOptInt(key : sorgal, fallback : en = 0) : en {
+        seyal getOptInt(key : sorgal, fallback : en64 = 0) : en64 {
             edu raw : sorgal = suya.getOpt(key, "");
             @(raw.alavu == 0) enil { thiruppu fallback; }
             thiruppu sorgalToEn(raw) ?? fallback;
@@ -55,8 +55,8 @@ vagai CliArgs vaguppu {
             thiruppu suya.posAt(0);
         }
 
-        seyal posCount() : en {
-            edu maari cnt : en = 0;
+        seyal posCount() : en64 {
+            edu maari cnt : en64 = 0;
             edu maari i : u_alavu = 1;
             @(i < suya.argv.alavu) varai {
                 edu arg : sorgal = suya.argv[i];
@@ -73,8 +73,8 @@ vagai CliArgs vaguppu {
             thiruppu cnt;
         }
 
-        seyal posAt(target_idx : en) : sorgal {
-            edu maari cnt : en = 0;
+        seyal posAt(target_idx : en64) : sorgal {
+            edu maari cnt : en64 = 0;
             edu maari i : u_alavu = 1;
             @(i < suya.argv.alavu) varai {
                 edu arg : sorgal = suya.argv[i];

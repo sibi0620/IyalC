@@ -1,29 +1,29 @@
 // Iyal Standard Library: High-Resolution Timing (std/neram.iyal)
 // Monotonic nanosecond clock, wall clock, sleep, and delta-time stopwatch for game loops & profiling.
 
-seku effi { iyal_time_now_ns, iyal_time_unix_ms, iyal_sleep_ms }
+serku effi { iyal_time_now_ns, iyal_time_unix_ms, iyal_sleep_ms };
 
-seyal neramNs() : en {
+seyal neramNs() : en64 {
     thiruppu iyal_time_now_ns();
 }
 
-seyal neramMs() : thasam {
-    thiruppu (iyal_time_now_ns() aaga thasam) / 1000000.0;
+seyal neramMs() : thasam64 {
+    thiruppu (iyal_time_now_ns() aaga thasam64) / 1000000.0;
 }
 
-seyal neramUnixMs() : en {
+seyal neramUnixMs() : en64 {
     thiruppu iyal_time_unix_ms();
 }
 
-seyal neramThookamMs(ms : en) : inmai {
+seyal neramThookamMs(ms : en64) : inmai {
     iyal_sleep_ms(ms);
 }
 
 // Monotonic stopwatch & frame delta tracker ("NeramAlavai")
 vagai NeramAlavai vaguppu {
     thani:
-        start_ns : en;
-        last_ns  : en;
+        start_ns : en64;
+        last_ns  : en64;
 
     pothu:
         uruvakku() {
@@ -38,19 +38,19 @@ vagai NeramAlavai vaguppu {
             suya.last_ns = now;
         }
 
-        seyal kadandhaNs() : en {
+        seyal kadandhaNs() : en64 {
             thiruppu iyal_time_now_ns() - suya.start_ns;
         }
 
-        seyal kadandhaMs() : thasam {
-            thiruppu ((iyal_time_now_ns() - suya.start_ns) aaga thasam) / 1000000.0;
+        seyal kadandhaMs() : thasam64 {
+            thiruppu ((iyal_time_now_ns() - suya.start_ns) aaga thasam64) / 1000000.0;
         }
 
         // Returns delta seconds since previous call to td() / constructor
-        seyal td() : thasam {
+        seyal td() : thasam64 {
             edu now := iyal_time_now_ns();
             edu diff := now - suya.last_ns;
             suya.last_ns = now;
-            thiruppu (diff aaga thasam) / 1000000000.0;
+            thiruppu (diff aaga thasam64) / 1000000000.0;
         }
 }

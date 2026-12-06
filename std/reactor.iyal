@@ -1,7 +1,7 @@
 // Iyal Standard Library: Non-Blocking Event-Loop Reactor (std/reactor.iyal)
 // Multiplexes multiple TCP/UDP sockets in a single thread using poll/WSAPoll.
 
-seku effi { malloc, free, iyal_net_poll_multi }
+serku effi { malloc, free, iyal_net_poll_multi };
 
 maradha REACTOR_READ : en32 = 1;
 maradha REACTOR_WRITE : en32 = 2;
@@ -9,18 +9,18 @@ maradha REACTOR_ERR : en32 = 4;
 
 vagai Reactor vaguppu {
     thani:
-        fds : *en;
+        fds : *en64;
         req_events : *en32;
         out_events : *en32;
-        len : en;
-        cap : en;
+        len : en64;
+        cap : en64;
 
         seyal grow() : inmai {
-            edu new_cap : en = suya.cap * 2;
-            edu nfds : *en = malloc((new_cap aaga u_alavu) * alavu_of(en)) aaga *en;
+            edu new_cap : en64 = suya.cap * 2;
+            edu nfds : *en64 = malloc((new_cap aaga u_alavu) * alavu_of(en64)) aaga *en64;
             edu nreq : *en32 = malloc((new_cap aaga u_alavu) * alavu_of(en32)) aaga *en32;
             edu nout : *en32 = malloc((new_cap aaga u_alavu) * alavu_of(en32)) aaga *en32;
-            edu maari i : en = 0;
+            edu maari i : en64 = 0;
             @(i < suya.len) varai {
                 nfds[i] = suya.fds[i];
                 nreq[i] = suya.req_events[i];
@@ -37,20 +37,20 @@ vagai Reactor vaguppu {
         }
 
     pothu:
-        uruvakku(initial_cap : en = 16) {
+        uruvakku(initial_cap : en64 = 16) {
             @(initial_cap <= 0) enil {
                 suya.cap = 16;
             } illayanil {
                 suya.cap = initial_cap;
             }
             suya.len = 0;
-            suya.fds = malloc((suya.cap aaga u_alavu) * alavu_of(en)) aaga *en;
+            suya.fds = malloc((suya.cap aaga u_alavu) * alavu_of(en64)) aaga *en64;
             suya.req_events = malloc((suya.cap aaga u_alavu) * alavu_of(en32)) aaga *en32;
             suya.out_events = malloc((suya.cap aaga u_alavu) * alavu_of(en32)) aaga *en32;
         }
 
-        seyal addFd(fd : en, events : en32) : inmai {
-            edu maari i : en = 0;
+        seyal addFd(fd : en64, events : en32) : inmai {
+            edu maari i : en64 = 0;
             @(i < suya.len) varai {
                 @(suya.fds[i] == fd) enil {
                     suya.req_events[i] = events;
@@ -67,11 +67,11 @@ vagai Reactor vaguppu {
             suya.len += 1;
         }
 
-        seyal removeFd(fd : en) : boolium {
-            edu maari i : en = 0;
+        seyal removeFd(fd : en64) : boolium {
+            edu maari i : en64 = 0;
             @(i < suya.len) varai {
                 @(suya.fds[i] == fd) enil {
-                    edu last : en = suya.len - 1;
+                    edu last : en64 = suya.len - 1;
                     suya.fds[i] = suya.fds[last];
                     suya.req_events[i] = suya.req_events[last];
                     suya.out_events[i] = suya.out_events[last];
@@ -83,8 +83,8 @@ vagai Reactor vaguppu {
             thiruppu illai;
         }
 
-        seyal modFd(fd : en, events : en32) : boolium {
-            edu maari i : en = 0;
+        seyal modFd(fd : en64, events : en32) : boolium {
+            edu maari i : en64 = 0;
             @(i < suya.len) varai {
                 @(suya.fds[i] == fd) enil {
                     suya.req_events[i] = events;
@@ -104,25 +104,25 @@ vagai Reactor vaguppu {
             );
         }
 
-        seyal count() : en { thiruppu suya.len; }
+        seyal count() : en64 { thiruppu suya.len; }
 
-        seyal fdAt(idx : en) : en {
+        seyal fdAt(idx : en64) : en64 {
             @(idx < 0 || idx >= suya.len) enil { thiruppu -1; }
             thiruppu suya.fds[idx];
         }
 
-        seyal eventsAt(idx : en) : en32 {
+        seyal eventsAt(idx : en64) : en32 {
             @(idx < 0 || idx >= suya.len) enil { thiruppu 0; }
             thiruppu suya.out_events[idx];
         }
 
-        seyal isReady(idx : en, mask : en32) : boolium {
+        seyal isReady(idx : en64, mask : en32) : boolium {
             @(idx < 0 || idx >= suya.len) enil { thiruppu illai; }
             thiruppu (suya.out_events[idx] & mask) != 0;
         }
 
-        seyal firstReadyFd(mask : en32) : en {
-            edu maari i : en = 0;
+        seyal firstReadyFd(mask : en32) : en64 {
+            edu maari i : en64 = 0;
             @(i < suya.len) varai {
                 @((suya.out_events[i] & mask) != 0) enil {
                     thiruppu suya.fds[i];

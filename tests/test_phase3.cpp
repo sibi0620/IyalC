@@ -16,13 +16,13 @@ static std::unique_ptr<Program> parseSource(const std::string& src) {
 
 IYAL_TEST(sema_target_program_valid) {
     auto prog = parseSource(R"(
-        seyal thodakkam() : en {
-            edu maari x : en = 32;
+        seyal thodakkam() : en64 {
+            edu maari x : en64 = 32;
             edu y := 2.0;
             edu cond : boolium = aam;
             @(cond) enil {
                 x = 10;
-            } ^(x > 5) allathu enil {
+            } @(x > 5) allathu enil {
                 x = 20;
             } illayanil {
                 x = 30;
@@ -34,8 +34,8 @@ IYAL_TEST(sema_target_program_valid) {
                 x = x + 1;
             } @(x < 2) varai
             vagai Point kattamaippu {
-                px : en;
-                py : thasam;
+                px : en64;
+                py : thasam64;
             }
             edu p := Point { px: x, py: y };
             thiruppu p.px;
@@ -48,9 +48,9 @@ IYAL_TEST(sema_target_program_valid) {
 
 IYAL_TEST(sema_mutability_and_const_enforcement) {
     auto prog = parseSource(R"(
-        seyal thodakkam() : en {
+        seyal thodakkam() : en64 {
             edu a := 10;
-            maradha b : en = 20;
+            maradha b : en64 = 20;
             a = 15;
             b = 25;
             thiruppu a;
@@ -64,8 +64,8 @@ IYAL_TEST(sema_mutability_and_const_enforcement) {
 
 IYAL_TEST(sema_type_mismatch_and_condition_check) {
     auto prog = parseSource(R"(
-        seyal thodakkam() : en {
-            edu x : en = 2.5;
+        seyal thodakkam() : en64 {
+            edu x : en64 = 2.5;
             @(42) enil {
                 niruthu;
             }
@@ -82,12 +82,12 @@ IYAL_TEST(sema_private_class_access_rejected) {
     auto prog = parseSource(R"(
         vagai Secret vaguppu {
             thani:
-                pin : en;
+                pin : en64;
             pothu:
-                uruvakku(p : en) { suya.pin = p; }
-                seyal getPin() : en { thiruppu suya.pin; }
+                uruvakku(p : en64) { suya.pin = p; }
+                seyal getPin() : en64 { thiruppu suya.pin; }
         }
-        seyal thodakkam() : en {
+        seyal thodakkam() : en64 {
             edu s := Secret(1234);
             thiruppu s.pin;
         }
@@ -99,9 +99,9 @@ IYAL_TEST(sema_private_class_access_rejected) {
 
 IYAL_TEST(sema_ternary_expression_types_and_const_eval) {
     auto okProg = parseSource(R"(
-        maradha PICK : en = (3 > 1) ? 4 : 8;
-        seyal choose(flag : boolium, a : en, b : en) : en {
-            edu arr : [en; PICK] = [1, 2, 3, 4];
+        maradha PICK : en64 = (3 > 1) ? 4 : 8;
+        seyal choose(flag : boolium, a : en64, b : en64) : en64 {
+            edu arr : [en64; PICK] = [1, 2, 3, 4];
             thiruppu flag ? a + arr[0] : (b > 0 ? b : -1);
         }
     )");
@@ -110,7 +110,7 @@ IYAL_TEST(sema_ternary_expression_types_and_const_eval) {
     IYAL_ASSERT(!okSema.hasErrors());
 
     auto badProg = parseSource(R"(
-        seyal bad(n : en) : en {
+        seyal bad(n : en64) : en64 {
             edu a := n ? 1 : 2;
             edu b := (n > 0) ? 1 : "nope";
             thiruppu a;

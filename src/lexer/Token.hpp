@@ -30,17 +30,14 @@ enum class TokenKind {
     // Keywords (Exact Tanglish Mappings)
     KW_SEYAL,       // fn
     KW_THODAKKAM,   // main
-    KW_EN,          // int (64-bit signed)
     KW_EN8,         // int8
     KW_EN16,        // int16
     KW_EN32,        // int32
     KW_EN64,        // int64
-    KW_UEN,         // uint (64-bit unsigned)
     KW_UEN8,        // uint8
     KW_UEN16,       // uint16
     KW_UEN32,       // uint32
     KW_UEN64,       // uint64
-    KW_THASAM,      // float (64-bit)
     KW_THASAM32,    // float32
     KW_THASAM64,    // float64
     KW_EZHUTHU,     // char
@@ -82,11 +79,7 @@ enum class TokenKind {
     KW_UL,          // in
     KW_AAGA,        // as (cast)
     KW_VERUMAI,     // null
-    KW_SER,         // import (legacy)
-    KW_SEKU,        // selective import: seku lib { ... }
-    KW_SERKU,       // aliased import end: ... ithai name aga serku
-    KW_ITHAI,       // "this" in import alias
-    KW_AGA,         // "as" in import alias
+    KW_SERKU,       // import: serku mod { ... };
     KW_MUDIVIL,     // defer ("at the end")
     KW_ALAVU_OF,    // sizeof
     KW_AZHI,        // destructor ("destroy")

@@ -10,17 +10,14 @@ struct ParsePanic : public std::runtime_error {
 
 bool isPrimitiveTypeToken(TokenKind k) {
     switch (k) {
-        case TokenKind::KW_EN:
         case TokenKind::KW_EN8:
         case TokenKind::KW_EN16:
         case TokenKind::KW_EN32:
         case TokenKind::KW_EN64:
-        case TokenKind::KW_UEN:
         case TokenKind::KW_UEN8:
         case TokenKind::KW_UEN16:
         case TokenKind::KW_UEN32:
         case TokenKind::KW_UEN64:
-        case TokenKind::KW_THASAM:
         case TokenKind::KW_THASAM32:
         case TokenKind::KW_THASAM64:
         case TokenKind::KW_EZHUTHU:
@@ -104,7 +101,6 @@ void Parser::synchronize() {
             case TokenKind::KW_NIRUTHU:
             case TokenKind::KW_THODARU:
             case TokenKind::AT:
-            case TokenKind::CARET:
                 return;
             default:
                 advance();
@@ -124,9 +120,7 @@ void Parser::synchronizeTopLevel() {
             case TokenKind::KW_MARADHA:
             case TokenKind::KW_SOTHANAI:
             case TokenKind::KW_VELIYIL:
-            case TokenKind::KW_SER:
-            case TokenKind::KW_SEKU:
-            case TokenKind::DOLLAR:
+            case TokenKind::KW_SERKU:
             case TokenKind::AT:
                 return;
             default:
@@ -160,8 +154,7 @@ std::unique_ptr<Program> Parser::parseEffiProgram() {
                 isPublic = false;
             }
             if (check(TokenKind::AT) || check(TokenKind::KW_VAGAI) ||
-                check(TokenKind::KW_MARADHA) || check(TokenKind::KW_SER) ||
-                check(TokenKind::KW_SEKU)) {
+                check(TokenKind::KW_MARADHA) || check(TokenKind::KW_SERKU)) {
                 pos_ = savedPos;
                 parseTopLevelInto(prog->declarations);
             } else if (check(TokenKind::KW_VELIYIL)) {
@@ -235,7 +228,7 @@ std::unique_ptr<Stmt> Parser::parseTopLevelDecl() {
         isPublic = false;
     }
 
-    if (check(TokenKind::KW_SER) || check(TokenKind::KW_SEKU) || check(TokenKind::DOLLAR)) {
+    if (check(TokenKind::KW_SERKU)) {
         auto imp = parseImportDecl();
         imp->isPublic = isPublic;
         if (isPothuMod) imp->isReexport = true;
@@ -294,8 +287,8 @@ std::unique_ptr<Stmt> Parser::parseTopLevelDecl() {
     }
 
     reportError(peek().loc,
-                "Expected top-level declaration ('seyal', 'vagai', 'maradha', 'veliyil', 'ser', 'seku', or '$lib')",
-                "Wrap executable statements inside 'seyal thodakkam() : en { ... }'");
+                "Expected top-level declaration ('seyal', 'vagai', 'maradha', 'veliyil', or 'serku')",
+                "Wrap executable statements inside 'seyal thodakkam() : en64 { ... }'");
     throw ParsePanic();
 }
 
@@ -304,40 +297,15 @@ std::unique_ptr<ImportDecl> Parser::parseImportDecl() {
     auto decl = std::make_unique<ImportDecl>();
     decl->loc = loc;
 
-    auto parseAliasClause = [&]() {
-        if (match(TokenKind::KW_ITHAI)) {
-            if (peek().kind != TokenKind::IDENT) {
-                reportError(peek().loc,
-                            "Cannot use reserved keyword '" + peek().lexeme + "' as an import alias",
-                            "Choose a non-reserved identifier after 'ithai'");
-                throw ParsePanic();
-            }
-            decl->alias = advance().lexeme;
-            if (!match(TokenKind::KW_AGA) && !match(TokenKind::KW_AAGA)) {
-                reportError(peek().loc, "Expected 'aga' after alias name in import");
-                throw ParsePanic();
-            }
-            if (!match(TokenKind::KW_SERKU) && !match(TokenKind::KW_SEKU)) {
-                reportError(peek().loc, "Expected 'serku' at end of aliased import");
-                throw ParsePanic();
-            }
-        }
-    };
+    expect(TokenKind::KW_SERKU, "Expected 'serku'");
 
-    if (match(TokenKind::KW_SER)) {
-        const Token& pathTok = expect(TokenKind::STRING_LIT, "Expected module path string after 'ser'");
-        decl->path = pathTok.strVal;
-        parseAliasClause();
-        expect(TokenKind::SEMICOLON, "Expected ';' after 'ser' declaration");
-        return decl;
+    // Canonical aliased form: `serku Alias aaga module [{ ... }];` or `serku Alias aaga "path";`
+    if (check(TokenKind::IDENT) && peek(1).kind == TokenKind::KW_AAGA) {
+        decl->alias = advance().lexeme;
+        advance(); // 'aaga'
     }
 
-    match(TokenKind::KW_SEKU); // optional 'seku' if starting with '$'
-    if (match(TokenKind::DOLLAR)) {
-        decl->isDollarLib = true;
-    }
-
-    if (!decl->isDollarLib && check(TokenKind::STRING_LIT)) {
+    if (check(TokenKind::STRING_LIT)) {
         decl->path = advance().strVal;
     } else if (check(TokenKind::IDENT) || check(TokenKind::KW_SORGAL) || check(TokenKind::KW_PATTIYAL)) {
         std::string modPath = advance().lexeme;
@@ -349,19 +317,22 @@ std::unique_ptr<ImportDecl> Parser::parseImportDecl() {
         }
         decl->libName = std::move(modPath);
     } else {
-        reportError(peek().loc, "Expected library name or path in import (found '" + peek().lexeme + "')");
+        reportError(peek().loc, "Expected library name or path after 'serku' (found '" + peek().lexeme + "')");
         throw ParsePanic();
     }
 
     if (match(TokenKind::LBRACE)) {
         while (!check(TokenKind::RBRACE) && !isAtEnd()) {
-            const Token& itemTok = expect(TokenKind::IDENT, "Expected symbol name inside import '{ ... }'");
+            const Token& firstTok = expect(TokenKind::IDENT, "Expected symbol or alias inside import '{ ... }'");
             ImportItem spec;
-            spec.name = itemTok.lexeme;
-            spec.loc = itemTok.loc;
-            if (match(TokenKind::KW_AAGA) || match(TokenKind::KW_AGA)) {
-                const Token& aliasTok = expect(TokenKind::IDENT, "Expected alias identifier after 'aaga'");
-                spec.alias = aliasTok.lexeme;
+            spec.loc = firstTok.loc;
+            if (match(TokenKind::KW_AAGA)) {
+                const Token& origTok = expect(TokenKind::IDENT, "Expected original symbol name after 'aaga'");
+                spec.alias = firstTok.lexeme;
+                spec.name = origTok.lexeme;
+                spec.loc = origTok.loc;
+            } else {
+                spec.name = firstTok.lexeme;
             }
             decl->items.push_back(spec.name);
             decl->itemSpecs.push_back(std::move(spec));
@@ -370,8 +341,7 @@ std::unique_ptr<ImportDecl> Parser::parseImportDecl() {
         expect(TokenKind::RBRACE, "Expected '}' after imported symbol list");
     }
 
-    parseAliasClause();
-    match(TokenKind::SEMICOLON); // optional trailing ';'
+    expect(TokenKind::SEMICOLON, "Expected ';' after 'serku' import declaration");
     return decl;
 }
 
@@ -416,11 +386,6 @@ std::unique_ptr<ExternDecl> Parser::parseExternSignature(
     expect(TokenKind::RPAREN, "Expected ')'");
     if (match(TokenKind::COLON)) {
         decl->returnType = parseType();
-    }
-    if (decl->linkName.empty() && match(TokenKind::EQ)) {
-        // Trailing alias form: `desiredName(params...) [: ret] = cSymbol;`
-        const Token& linkTok = expect(TokenKind::IDENT, "Expected C function name after '='");
-        decl->linkName = linkTok.lexeme;
     }
     expect(TokenKind::SEMICOLON, "Expected ';' after 'veliyil' function declaration");
     return decl;
@@ -893,7 +858,7 @@ std::unique_ptr<Stmt> Parser::parseStmt() {
     if (check(TokenKind::KW_EDU)) return parseVarDecl(false);
     if (check(TokenKind::KW_MARADHA)) return parseVarDecl(true);
     if (check(TokenKind::KW_VAGAI)) return parseTypeDecl();
-    if (check(TokenKind::AT) || check(TokenKind::CARET)) return parseCondStartStmt();
+    if (check(TokenKind::AT)) return parseCondStartStmt();
     if (check(TokenKind::KW_SEI)) return parseDoWhileStmt();
     if (check(TokenKind::KW_SUTRI)) return parseLoopStmt();
     if (check(TokenKind::KW_OVVORU)) return parseForStmt();
@@ -978,7 +943,7 @@ std::unique_ptr<VarDeclStmt> Parser::parseVarDecl(bool isConst) {
     } else {
         reportError(peek().loc,
                     "Expected ': Type =' or ':=' in variable declaration",
-                    "Use 'edu y := 2.0;' for type inference or 'edu maari x : en = 32;' for explicit type");
+                    "Use 'edu y := 2.0;' for type inference or 'edu maari x : en64 = 32;' for explicit type");
         throw ParsePanic();
     }
 
@@ -987,8 +952,8 @@ std::unique_ptr<VarDeclStmt> Parser::parseVarDecl(bool isConst) {
 }
 
 std::unique_ptr<Expr> Parser::parseCondMarker() {
-    if (!match(TokenKind::AT) && !match(TokenKind::CARET)) {
-        reportError(peek().loc, "Expected '@' or '^' before condition '(...)'");
+    if (!match(TokenKind::AT)) {
+        reportError(peek().loc, "Expected '@' before condition '(...)'");
         throw ParsePanic();
     }
     expect(TokenKind::LPAREN, "Expected '(' after condition marker");
@@ -1021,7 +986,7 @@ std::unique_ptr<IfStmt> Parser::parseIfStmt(std::unique_ptr<Expr> firstCond, con
     stmt->ifBranch.condition = std::move(firstCond);
     stmt->ifBranch.body = parseBlock();
 
-    while (check(TokenKind::AT) || check(TokenKind::CARET)) {
+    while (check(TokenKind::AT)) {
         size_t savedPos = pos_;
         size_t savedErrs = errors_.size();
         SourceLocation branchLoc = peek().loc;
@@ -1165,7 +1130,7 @@ std::unique_ptr<MatchStmt> Parser::parseMatchStmt() {
             }
             suppressStructLit_ = prevSuppress;
             std::unique_ptr<Expr> guard;
-            if (check(TokenKind::AT) || check(TokenKind::CARET)) {
+            if (check(TokenKind::AT)) {
                 guard = parseCondMarker();
             }
             auto body = parseBlock();

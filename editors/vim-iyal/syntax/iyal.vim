@@ -7,10 +7,11 @@ endif
 syn match   iyalComment "//.*$" contains=@Spell
 syn region  iyalComment start="/\*" end="\*/" contains=@Spell
 
-" Strings & Characters (`$"..."` and `"..."`)
+" Strings & Characters (`$"..."` interpolated and `"..."` raw)
 syn match   iyalEscape  display contained "\\."
 syn region  iyalInterp  contained matchgroup=iyalInterpDelim start="{" end="}" contains=TOP
-syn region  iyalString  start=+\$\="+ skip=+\\\\\|\\"+ end=+"+ contains=iyalEscape,iyalInterp
+syn region  iyalInterpString start=+\$"+ skip=+\\\\\|\\"+ end=+"+ contains=iyalEscape,iyalInterp
+syn region  iyalString  start=+"+ skip=+\\\\\|\\"+ end=+"+ contains=iyalEscape
 syn region  iyalChar    start=+'+ skip=+\\\\\|\\'+ end=+'+ contains=iyalEscape
 
 " Numbers
@@ -22,7 +23,7 @@ syn match   iyalFloat   "\<\d\+\.\d\+\([eE][+-]\?\d\+\)\?\>"
 " Keywords
 syn keyword iyalControl     enil allathu illayanil varai sei sutri ovvoru ovvondraga ul thodaru niruthu poruthu nilai matravai thiruppu mudivil
 syn keyword iyalDecl        seyal edu maradha maari vagai pattiyal kattamaippu vaguppu oppu virivu uruvakku azhi sothanai
-syn keyword iyalImport      ser seku serku ithai aga aaga veliyil alavu_of
+syn keyword iyalImport      serku aaga veliyil alavu_of
 syn keyword iyalModifier    pothu thani
 syn keyword iyalThis        suya
 syn keyword iyalMain        thodakkam
@@ -30,18 +31,18 @@ syn keyword iyalBool        aam illai verumai
 syn keyword iyalBuiltin     achidu achiduVari
 
 " Types
-syn keyword iyalType        en en8 en16 en32 en64 u_en u_en8 u_en16 u_en32 u_en64 thasam thasam32 thasam64 ezhuthu sorgal alavu u_alavu boolium inmai v4f32 v4f64 v4i32
+syn keyword iyalType        en8 en16 en32 en64 u_en8 u_en16 u_en32 u_en64 thasam32 thasam64 ezhuthu sorgal alavu u_alavu boolium inmai v4f32 v4f64 v4i32
 
 " Special Iyal Markers, Attributes & Namespaces
 syn match   iyalAttribute   "@\(packed\|inline\|noinline\|export_c\|align\)\>"
-syn match   iyalCondMarker  "\(@\|\^\)\ze("
-syn match   iyalDollarLib   "\$[a-zA-Z_][a-zA-Z0-9_]*"
+syn match   iyalCondMarker  "@\ze("
 syn match   iyalMacro       "\<\(urudhi\|sorgal\|c_sorgal\|bit_ctpop\|bit_clz\|bit_ctz\|bit_bswap32\|bit_bswap64\|atomic_load\|atomic_store\|atomic_add\|atomic_cas\|v4f32\|v4f64\|v4i32\|simd_dot4\|simd_hadd\|asm\)!"
 syn match   iyalFunction    "\<[a-zA-Z_][a-zA-Z0-9_]*\>\ze\s*("
 syn match   iyalOperator    "\(:=\|=>\|??\|+=\|-=\|\*=\|/=\|%=\|==\|!=\|<=\|>=\|<<\|>>\|&&\|||\|[+\-*/%=!<>&|^~?]\)"
 
 hi def link iyalComment     Comment
 hi def link iyalEscape      SpecialChar
+hi def link iyalInterpString String
 hi def link iyalString      String
 hi def link iyalChar        Character
 hi def link iyalNumber      Number

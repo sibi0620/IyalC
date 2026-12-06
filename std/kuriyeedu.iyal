@@ -1,23 +1,23 @@
 // Iyal Standard Library: Pure-Iyal Encoding & Hashing (std/kuriyeedu.iyal)
 // "kuriyeedu" = encoding/cipher: Hex, Base64, CRC32, and SHA-256 (FIPS 180-4)
 
-seku effi { malloc, free }
-seku mudivu { Mudivu }
-seku sorgal { SorgalValar }
+serku effi { malloc, free };
+serku mudivu { Mudivu };
+serku sorgal { SorgalValar };
 
 // ----------------------------------------------------------------------------
 // Hexadecimal Encoding / Decoding
 // ----------------------------------------------------------------------------
 
-seyal hexNibbleChar(v : en) : ezhuthu {
+seyal hexNibbleChar(v : en64) : ezhuthu {
     @(v < 10) enil { thiruppu (48 + v) aaga ezhuthu; }
     thiruppu (87 + v) aaga ezhuthu; // 'a'..'f'
 }
 
-seyal hexCharVal(c : ezhuthu) : en {
-    @(c >= '0' && c <= '9') enil { thiruppu (c aaga en) - 48; }
-    @(c >= 'a' && c <= 'f') enil { thiruppu (c aaga en) - 87; }
-    @(c >= 'A' && c <= 'F') enil { thiruppu (c aaga en) - 55; }
+seyal hexCharVal(c : ezhuthu) : en64 {
+    @(c >= '0' && c <= '9') enil { thiruppu (c aaga en64) - 48; }
+    @(c >= 'a' && c <= 'f') enil { thiruppu (c aaga en64) - 87; }
+    @(c >= 'A' && c <= 'F') enil { thiruppu (c aaga en64) - 55; }
     thiruppu -1;
 }
 
@@ -26,7 +26,7 @@ seyal hexEncodeBytes(ptr : *u_en8, len : u_alavu) : sorgal {
     edu out : *ezhuthu = malloc(len * 2 + 1);
     edu maari i : u_alavu = 0;
     @(i < len) varai {
-        edu b : en = ptr[i] aaga en;
+        edu b : en64 = ptr[i] aaga en64;
         out[i * 2] = hexNibbleChar((b >> 4) & 15);
         out[i * 2 + 1] = hexNibbleChar(b & 15);
         i += 1;
@@ -39,39 +39,39 @@ seyal hexEncode(data : sorgal) : sorgal {
     thiruppu hexEncodeBytes(c_sorgal!(data) aaga *u_en8, data.alavu);
 }
 
-seyal hexDecode(hex : sorgal) : Mudivu<sorgal, en> {
-    @((hex.alavu % 2) != 0) enil { thiruppu Mudivu<sorgal, en>.Err(-1); }
+seyal hexDecode(hex : sorgal) : Mudivu<sorgal, en64> {
+    @((hex.alavu % 2) != 0) enil { thiruppu Mudivu<sorgal, en64>.Err(-1); }
     edu outLen : u_alavu = hex.alavu / 2;
     edu out : *ezhuthu = malloc(outLen + 1);
     edu maari i : u_alavu = 0;
     @(i < outLen) varai {
-        edu hi : en = hexCharVal(hex[i * 2]);
-        edu lo : en = hexCharVal(hex[i * 2 + 1]);
+        edu hi : en64 = hexCharVal(hex[i * 2]);
+        edu lo : en64 = hexCharVal(hex[i * 2 + 1]);
         @(hi < 0 || lo < 0) enil {
             free(out);
-            thiruppu Mudivu<sorgal, en>.Err(-2);
+            thiruppu Mudivu<sorgal, en64>.Err(-2);
         }
         out[i] = ((hi << 4) | lo) aaga ezhuthu;
         i += 1;
     }
     out[outLen] = '\0';
-    thiruppu Mudivu<sorgal, en>.Ok(sorgal!(out));
+    thiruppu Mudivu<sorgal, en64>.Ok(sorgal!(out));
 }
 
 // ----------------------------------------------------------------------------
 // Base64 Encoding / Decoding (RFC 4648)
 // ----------------------------------------------------------------------------
 
-seyal b64AlphabetChar(idx : en) : ezhuthu {
+seyal b64AlphabetChar(idx : en64) : ezhuthu {
     edu table : sorgal = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     @(idx < 0 || idx >= 64) enil { thiruppu '='; }
     thiruppu table[idx aaga u_alavu];
 }
 
-seyal b64CharVal(c : ezhuthu) : en {
-    @(c >= 'A' && c <= 'Z') enil { thiruppu (c aaga en) - 65; }
-    @(c >= 'a' && c <= 'z') enil { thiruppu (c aaga en) - 97 + 26; }
-    @(c >= '0' && c <= '9') enil { thiruppu (c aaga en) - 48 + 52; }
+seyal b64CharVal(c : ezhuthu) : en64 {
+    @(c >= 'A' && c <= 'Z') enil { thiruppu (c aaga en64) - 65; }
+    @(c >= 'a' && c <= 'z') enil { thiruppu (c aaga en64) - 97 + 26; }
+    @(c >= '0' && c <= '9') enil { thiruppu (c aaga en64) - 48 + 52; }
     @(c == '+') enil { thiruppu 62; }
     @(c == '/') enil { thiruppu 63; }
     thiruppu -1;
@@ -82,12 +82,12 @@ seyal base64Encode(data : sorgal) : sorgal {
     edu maari sb := SorgalValar();
     edu maari i : u_alavu = 0;
     @(i < data.alavu) varai {
-        edu b0 : en = (data[i] aaga en) & 255;
+        edu b0 : en64 = (data[i] aaga en64) & 255;
         edu has1 : boolium = (i + 1) < data.alavu;
         edu has2 : boolium = (i + 2) < data.alavu;
-        edu b1 : en = has1 ? ((data[i + 1] aaga en) & 255) : 0;
-        edu b2 : en = has2 ? ((data[i + 2] aaga en) & 255) : 0;
-        edu triple : en = (b0 << 16) | (b1 << 8) | b2;
+        edu b1 : en64 = has1 ? ((data[i + 1] aaga en64) & 255) : 0;
+        edu b2 : en64 = has2 ? ((data[i + 2] aaga en64) & 255) : 0;
+        edu triple : en64 = (b0 << 16) | (b1 << 8) | b2;
 
         sb.serkkavumEzhuthu(b64AlphabetChar((triple >> 18) & 63));
         sb.serkkavumEzhuthu(b64AlphabetChar((triple >> 12) & 63));
@@ -98,9 +98,9 @@ seyal base64Encode(data : sorgal) : sorgal {
     thiruppu sb.sorgalAakku();
 }
 
-seyal base64Decode(b64 : sorgal) : Mudivu<sorgal, en> {
-    @(b64.alavu == 0) enil { thiruppu Mudivu<sorgal, en>.Ok(""); }
-    @((b64.alavu % 4) != 0) enil { thiruppu Mudivu<sorgal, en>.Err(-1); }
+seyal base64Decode(b64 : sorgal) : Mudivu<sorgal, en64> {
+    @(b64.alavu == 0) enil { thiruppu Mudivu<sorgal, en64>.Ok(""); }
+    @((b64.alavu % 4) != 0) enil { thiruppu Mudivu<sorgal, en64>.Err(-1); }
     edu maari sb := SorgalValar();
     edu maari i : u_alavu = 0;
     @(i < b64.alavu) varai {
@@ -108,15 +108,15 @@ seyal base64Decode(b64 : sorgal) : Mudivu<sorgal, en> {
         edu c1 : ezhuthu = b64[i + 1];
         edu c2 : ezhuthu = b64[i + 2];
         edu c3 : ezhuthu = b64[i + 3];
-        edu v0 : en = b64CharVal(c0);
-        edu v1 : en = b64CharVal(c1);
-        @(v0 < 0 || v1 < 0) enil { thiruppu Mudivu<sorgal, en>.Err(-2); }
-        edu v2 : en = (c2 == '=') ? 0 : b64CharVal(c2);
-        edu v3 : en = (c3 == '=') ? 0 : b64CharVal(c3);
+        edu v0 : en64 = b64CharVal(c0);
+        edu v1 : en64 = b64CharVal(c1);
+        @(v0 < 0 || v1 < 0) enil { thiruppu Mudivu<sorgal, en64>.Err(-2); }
+        edu v2 : en64 = (c2 == '=') ? 0 : b64CharVal(c2);
+        edu v3 : en64 = (c3 == '=') ? 0 : b64CharVal(c3);
         @((c2 != '=' && v2 < 0) || (c3 != '=' && v3 < 0)) enil {
-            thiruppu Mudivu<sorgal, en>.Err(-2);
+            thiruppu Mudivu<sorgal, en64>.Err(-2);
         }
-        edu triple : en = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
+        edu triple : en64 = (v0 << 18) | (v1 << 12) | (v2 << 6) | v3;
         sb.serkkavumEzhuthu(((triple >> 16) & 255) aaga ezhuthu);
         @(c2 != '=') enil {
             sb.serkkavumEzhuthu(((triple >> 8) & 255) aaga ezhuthu);
@@ -126,7 +126,7 @@ seyal base64Decode(b64 : sorgal) : Mudivu<sorgal, en> {
         }
         i += 4;
     }
-    thiruppu Mudivu<sorgal, en>.Ok(sb.sorgalAakku());
+    thiruppu Mudivu<sorgal, en64>.Ok(sb.sorgalAakku());
 }
 
 // ----------------------------------------------------------------------------
@@ -138,7 +138,7 @@ seyal crc32Bytes(ptr : *u_en8, len : u_alavu) : u_en32 {
     edu maari i : u_alavu = 0;
     @(i < len) varai {
         crc = crc ^ (ptr[i] aaga u_en32);
-        edu maari bit : en = 0;
+        edu maari bit : en64 = 0;
         @(bit < 8) varai {
             edu lsb : u_en32 = crc & (1 aaga u_en32);
             crc = crc >> (1 aaga u_en32);
@@ -183,9 +183,9 @@ seyal sha256CompressBlock(state : *u_en32, block : *u_en8) : inmai {
         0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0
     ];
 
-    edu maari i : en = 0;
+    edu maari i : en64 = 0;
     @(i < 16) varai {
-        edu bi : en = i * 4;
+        edu bi : en64 = i * 4;
         edu b0 : u_en32 = block[bi] aaga u_en32;
         edu b1 : u_en32 = block[bi + 1] aaga u_en32;
         edu b2 : u_en32 = block[bi + 2] aaga u_en32;
@@ -280,7 +280,7 @@ seyal sha256Bytes(ptr : *u_en8, len : u_alavu, outDigest : *u_en8) : inmai {
 
     // Big-endian 64-bit bit-length
     edu bitLen : u_en64 = (len aaga u_en64) * (8 aaga u_en64);
-    edu maari p : en = 0;
+    edu maari p : en64 = 0;
     @(p < 8) varai {
         edu shift : u_en64 = ((7 - p) * 8) aaga u_en64;
         buf[56 + p] = ((bitLen >> shift) & (0xff aaga u_en64)) aaga u_en8;
@@ -288,7 +288,7 @@ seyal sha256Bytes(ptr : *u_en8, len : u_alavu, outDigest : *u_en8) : inmai {
     }
     sha256CompressBlock(&state[0], &buf[0]);
 
-    edu maari wi : en = 0;
+    edu maari wi : en64 = 0;
     @(wi < 8) varai {
         edu wv : u_en32 = state[wi];
         outDigest[wi * 4]     = ((wv >> (24 aaga u_en32)) & (0xff aaga u_en32)) aaga u_en8;

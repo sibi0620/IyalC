@@ -1,14 +1,14 @@
 // Iyal Standard Library: File System (std/fs.iyal)
 // Cross-platform file read/write, directory creation, listing, and metadata queries.
 
-seku mudivu { Mudivu }
-seku pattiyal { Pattiyal }
-seku sorgal { sorgalSplit }
+serku mudivu { Mudivu };
+serku pattiyal { Pattiyal };
+serku sorgal { sorgalSplit };
 
-seku effi {
+serku effi {
     free, iyal_fs_exists, iyal_fs_is_dir, iyal_fs_mkdir,
     iyal_fs_remove, iyal_fs_read_file, iyal_fs_write_file, iyal_fs_list_dir
-}
+};
 
 seyal fsUlladha(path : sorgal) : boolium {
     thiruppu iyal_fs_exists(path) != 0;
@@ -26,29 +26,29 @@ seyal fsAzhi(path : sorgal) : boolium {
     thiruppu iyal_fs_remove(path) == 0;
 }
 
-seyal fsPadiSorgal(path : sorgal) : Mudivu<sorgal, en> {
-    edu maari out_len : en = 0;
+seyal fsPadiSorgal(path : sorgal) : Mudivu<sorgal, en64> {
+    edu maari out_len : en64 = 0;
     edu buf : *ezhuthu = iyal_fs_read_file(path, &out_len);
     @(buf == verumai) enil {
-        thiruppu Mudivu<sorgal, en>.Err(-1);
+        thiruppu Mudivu<sorgal, en64>.Err(-1);
     }
-    thiruppu Mudivu<sorgal, en>.Ok(sorgal!(buf));
+    thiruppu Mudivu<sorgal, en64>.Ok(sorgal!(buf));
 }
 
-seyal fsEzhuthuSorgal(path : sorgal, content : sorgal) : Mudivu<boolium, en> {
-    edu rc : en32 = iyal_fs_write_file(path, c_sorgal!(content), content.alavu aaga en, 0);
+seyal fsEzhuthuSorgal(path : sorgal, content : sorgal) : Mudivu<boolium, en64> {
+    edu rc : en32 = iyal_fs_write_file(path, c_sorgal!(content), content.alavu aaga en64, 0);
     @(rc != 0) enil {
-        thiruppu Mudivu<boolium, en>.Err(-1);
+        thiruppu Mudivu<boolium, en64>.Err(-1);
     }
-    thiruppu Mudivu<boolium, en>.Ok(aam);
+    thiruppu Mudivu<boolium, en64>.Ok(aam);
 }
 
-seyal fsSerSorgal(path : sorgal, content : sorgal) : Mudivu<boolium, en> {
-    edu rc : en32 = iyal_fs_write_file(path, c_sorgal!(content), content.alavu aaga en, 1);
+seyal fsSerSorgal(path : sorgal, content : sorgal) : Mudivu<boolium, en64> {
+    edu rc : en32 = iyal_fs_write_file(path, c_sorgal!(content), content.alavu aaga en64, 1);
     @(rc != 0) enil {
-        thiruppu Mudivu<boolium, en>.Err(-1);
+        thiruppu Mudivu<boolium, en64>.Err(-1);
     }
-    thiruppu Mudivu<boolium, en>.Ok(aam);
+    thiruppu Mudivu<boolium, en64>.Ok(aam);
 }
 
 seyal fsAzhikkavumSorgal(s : sorgal) : inmai {
@@ -58,13 +58,13 @@ seyal fsAzhikkavumSorgal(s : sorgal) : inmai {
     }
 }
 
-seyal fsPadiVarigal(path : sorgal) : Mudivu<Pattiyal<sorgal>, en> {
+seyal fsPadiVarigal(path : sorgal) : Mudivu<Pattiyal<sorgal>, en64> {
     edu res := fsPadiSorgal(path);
     poruthu res {
-        nilai Mudivu<sorgal, en>.Ok(raw) {
+        nilai Mudivu<sorgal, en64>.Ok(raw) {
             edu lines := sorgalSplit(raw, '\n');
             edu maari out := Pattiyal<sorgal>(lines.alavuKandu());
-            edu maari i : en = 0;
+            edu maari i : en64 = 0;
             @(i < lines.alavuKandu()) varai {
                 edu line : sorgal = lines.edukkavum(i);
                 @(line.alavu > 0 && line[line.alavu - 1] == '\r') enil {
@@ -74,34 +74,34 @@ seyal fsPadiVarigal(path : sorgal) : Mudivu<Pattiyal<sorgal>, en> {
                 }
                 i += 1;
             }
-            thiruppu Mudivu<Pattiyal<sorgal>, en>.Ok(out);
+            thiruppu Mudivu<Pattiyal<sorgal>, en64>.Ok(out);
         }
-        nilai Mudivu<sorgal, en>.Err(e) {
-            thiruppu Mudivu<Pattiyal<sorgal>, en>.Err(e);
+        nilai Mudivu<sorgal, en64>.Err(e) {
+            thiruppu Mudivu<Pattiyal<sorgal>, en64>.Err(e);
         }
     }
-    thiruppu Mudivu<Pattiyal<sorgal>, en>.Err(-1);
+    thiruppu Mudivu<Pattiyal<sorgal>, en64>.Err(-1);
 }
 
-seyal fsListDir(path : sorgal) : Mudivu<sorgal, en> {
+seyal fsListDir(path : sorgal) : Mudivu<sorgal, en64> {
     edu buf : *ezhuthu = iyal_fs_list_dir(path);
     @(buf == verumai) enil {
-        thiruppu Mudivu<sorgal, en>.Err(-1);
+        thiruppu Mudivu<sorgal, en64>.Err(-1);
     }
-    thiruppu Mudivu<sorgal, en>.Ok(sorgal!(buf));
+    thiruppu Mudivu<sorgal, en64>.Ok(sorgal!(buf));
 }
 
-seyal fsFileSize(path : sorgal) : Mudivu<u_alavu, en> {
-    edu maari out_len : en = 0;
+seyal fsFileSize(path : sorgal) : Mudivu<u_alavu, en64> {
+    edu maari out_len : en64 = 0;
     edu buf : *ezhuthu = iyal_fs_read_file(path, &out_len);
     @(buf == verumai) enil {
-        thiruppu Mudivu<u_alavu, en>.Err(-1);
+        thiruppu Mudivu<u_alavu, en64>.Err(-1);
     }
     free(buf);
-    thiruppu Mudivu<u_alavu, en>.Ok(out_len aaga u_alavu);
+    thiruppu Mudivu<u_alavu, en64>.Ok(out_len aaga u_alavu);
 }
 
-seyal fsCopyFile(src : sorgal, dst : sorgal) : Mudivu<boolium, en> {
+seyal fsCopyFile(src : sorgal, dst : sorgal) : Mudivu<boolium, en64> {
     edu res := fsPadiSorgal(src);
     poruthu res {
         nilai Ok(data) {
@@ -110,8 +110,8 @@ seyal fsCopyFile(src : sorgal, dst : sorgal) : Mudivu<boolium, en> {
             thiruppu wRes;
         }
         nilai Err(e) {
-            thiruppu Mudivu<boolium, en>.Err(e);
+            thiruppu Mudivu<boolium, en64>.Err(e);
         }
     }
-    thiruppu Mudivu<boolium, en>.Err(-1);
+    thiruppu Mudivu<boolium, en64>.Err(-1);
 }

@@ -107,30 +107,30 @@ static int compileAndRun(const std::string& src, const std::string& cmdArgs = ""
 IYAL_TEST(v09_ffi_c_callbacks_and_cli_flags) {
     // 1. Named Iyal function + inline captureless lambda passed directly as C callback pointers to qsort
     int rc = compileAndRun(R"(
-        veliyil "C" seyal qsort(base : *en, nmemb : u_alavu, size : u_alavu,
-                                compar : seyal(*en, *en) : en32) : inmai;
+        veliyil "C" seyal qsort(base : *en64, nmemb : u_alavu, size : u_alavu,
+                                compar : seyal(*en64, *en64) : en32) : inmai;
 
-        seyal cmp_asc(a : *en, b : *en) : en32 {
-            edu va : en = *a;
-            edu vb : en = *b;
+        seyal cmp_asc(a : *en64, b : *en64) : en32 {
+            edu va : en64 = *a;
+            edu vb : en64 = *b;
             @(va < vb) enil { thiruppu -1 aaga en32; }
             @(va > vb) enil { thiruppu 1 aaga en32; }
             thiruppu 0 aaga en32;
         }
 
-        seyal thodakkam() : en {
-            edu maari score : en = 0;
+        seyal thodakkam() : en64 {
+            edu maari score : en64 = 0;
 
-            edu maari arr : [en; 5] = [42, 7, 99, 1, 18];
-            qsort(&arr[0], 5, alavu_of(en), cmp_asc);
+            edu maari arr : [en64; 5] = [42, 7, 99, 1, 18];
+            qsort(&arr[0], 5, alavu_of(en64), cmp_asc);
             @(arr[0] == 1 && arr[1] == 7 && arr[2] == 18 && arr[3] == 42 && arr[4] == 99) enil {
                 score += 20;
             }
 
-            edu maari desc : [en; 4] = [10, 40, 20, 30];
-            qsort(&desc[0], 4, alavu_of(en), seyal(a : *en, b : *en) : en32 {
-                edu va : en = *a;
-                edu vb : en = *b;
+            edu maari desc : [en64; 4] = [10, 40, 20, 30];
+            qsort(&desc[0], 4, alavu_of(en64), seyal(a : *en64, b : *en64) : en32 {
+                edu va : en64 = *a;
+                edu vb : en64 = *b;
                 @(va > vb) enil { thiruppu -1 aaga en32; }
                 @(va < vb) enil { thiruppu 1 aaga en32; }
                 thiruppu 0 aaga en32;
@@ -168,7 +168,7 @@ libs = []
 lib_dirs = ["."]
 )");
     writeText(tmpDir / "src" / "main.iyal",
-              "seyal thodakkam() : en {\n"
+              "seyal thodakkam() : en64 {\n"
               "    thiruppu 12;\n"
               "}\n");
 
@@ -208,17 +208,17 @@ lib_dirs = ["."]
 
 IYAL_TEST(v09_game_timer_math_atomics_and_intrinsics) {
     int rc = compileAndRun(R"(
-        seku neram { neramNs, neramUnixMs, neramThookamMs, NeramAlavai }
-        seku kanitham {
+        serku neram { neramNs, neramUnixMs, neramThookamMs, NeramAlavai };
+        serku kanitham {
             Vec2, Vec3, Vec4, Mat4, vec2Len, vec3Cross, vec3Norm,
             mat4Translate, mat4MulVec4, atan2Thasam, lerpThasam,
             absThasam, bitCount, bitClz, bitCtz, bswap32, bswap64
-        }
-        seku atomics { AtomicEn }
-        seku nool { Nool }
+        };
+        serku atomics { AtomicEn };
+        serku nool { Nool };
 
-        seyal thodakkam() : en {
-            edu maari score : en = 0;
+        seyal thodakkam() : en64 {
+            edu maari score : en64 = 0;
 
             // 1. Monotonic clock & stopwatch
             edu timer := NeramAlavai();
@@ -255,16 +255,16 @@ IYAL_TEST(v09_game_timer_math_atomics_and_intrinsics) {
 
             // 4. Multi-threaded hardware atomics (fetchAdd & cas)
             edu maari counter := AtomicEn(0);
-            edu raw_p : *en = counter.rawPtr();
+            edu raw_p : *en64 = counter.rawPtr();
             edu tA := Nool(seyal() {
-                edu maari i : en = 0;
+                edu maari i : en64 = 0;
                 @(i < 500) varai {
                     atomic_add!(raw_p, 1);
                     i += 1;
                 }
             });
             edu tB := Nool(seyal() {
-                edu maari i : en = 0;
+                edu maari i : en64 = 0;
                 @(i < 500) varai {
                     atomic_add!(raw_p, 1);
                     i += 1;
@@ -287,13 +287,12 @@ IYAL_TEST(v09_game_timer_math_atomics_and_intrinsics) {
 
 IYAL_TEST(v09_networking_udp_dns_poll_and_packet) {
     int rc = compileAndRun(R"(
-        seku net { UdpThodarbu, netResolveIpv4, ipv4Parse }
-        seku packet { PacketBuf }
-        seku ninaivu { malloc, free }
-        seku sorgal { sorgalSamam }
+        serku net { UdpThodarbu, netResolveIpv4, ipv4Parse };
+        serku packet { PacketBuf };
+        serku ninaivu { malloc, free };
 
-        seyal thodakkam() : en {
-            edu maari score : en = 0;
+        seyal thodakkam() : en64 {
+            edu maari score : en64 = 0;
 
             // 1. DNS resolve ("127.0.0.1" / "localhost")
             edu ip1 := netResolveIpv4("127.0.0.1");
@@ -329,13 +328,13 @@ IYAL_TEST(v09_networking_udp_dns_poll_and_packet) {
                     edu recvd := srv.peruFrom(rx, 256, &peer_ip, &peer_port);
                     @(recvd == sent && peer_port > 0) enil {
                         edu in_pkt := PacketBuf(128);
-                        in_pkt.fromBytes(rx, recvd aaga en);
+                        in_pkt.fromBytes(rx, recvd aaga en64);
                         edu magic := in_pkt.readU16Be();
                         edu id := in_pkt.readU32Be();
                         edu seq := in_pkt.readU64Be();
                         edu tag := in_pkt.readSorgal();
                         @(in_pkt.seriyadhaa() && magic == 0xCAFE && id == 987654321 &&
-                          seq == 0x0102030405060708 && sorgalSamam(tag, "IyalNet") &&
+                          seq == 0x0102030405060708 && (tag == "IyalNet") &&
                           in_pkt.meedham() == 0) enil {
                             score += 30;
                         }
@@ -351,13 +350,13 @@ IYAL_TEST(v09_networking_udp_dns_poll_and_packet) {
 
 IYAL_TEST(v09_app_os_mmap_cli_and_lsp_completion) {
     int rc = compileAndRun(R"(
-        seku os { soozhalAmaippu, soozhalMadhippu, nadappuIdam, kattalaiVeliyidu }
-        seku syscalls { ninaivuMap, ninaivuUnmap }
-        seku cli { CliArgs }
-        seku sorgal { sorgalSamam, sorgalUlladha }
+        serku os { soozhalAmaippu, soozhalMadhippu, nadappuIdam, kattalaiVeliyidu };
+        serku syscalls { ninaivuMap, ninaivuUnmap };
+        serku cli { CliArgs };
+        serku sorgal { sorgalUlladha };
 
-        seyal thodakkam(args : [sorgal]) : en {
-            edu maari score : en = 0;
+        seyal thodakkam(args : [sorgal]) : en64 {
+            edu maari score : en64 = 0;
 
             // 1. Virtual memory mmap / VirtualAlloc
             edu page := ninaivuMap(4096);
@@ -370,7 +369,7 @@ IYAL_TEST(v09_app_os_mmap_cli_and_lsp_completion) {
 
             // 2. Environment write/read, cwd, & captured subprocess stdout
             @(soozhalAmaippu("IYAL_V09_ENV", "VanakkamEnv") &&
-              sorgalSamam(soozhalMadhippu("IYAL_V09_ENV"), "VanakkamEnv") &&
+              (soozhalMadhippu("IYAL_V09_ENV") == "VanakkamEnv") &&
               nadappuIdam().alavu > 0) enil {
                 score += 20;
             }
@@ -383,11 +382,11 @@ IYAL_TEST(v09_app_os_mmap_cli_and_lsp_completion) {
             // 3. CLI flag & positional parser
             edu parser := CliArgs(args);
             @(parser.hasFlag("--verbose") &&
-              sorgalSamam(parser.getOpt("--mode", "none"), "release") &&
-              sorgalSamam(parser.getOpt("--port", "8080"), "9090") &&
+              (parser.getOpt("--mode", "none") == "release") &&
+              (parser.getOpt("--port", "8080") == "9090") &&
               parser.posCount() == 2 &&
-              sorgalSamam(parser.posAt(0), "input.iyal") &&
-              sorgalSamam(parser.posAt(1), "out.bin")) enil {
+              (parser.posAt(0) == "input.iyal") &&
+              (parser.posAt(1) == "out.bin")) enil {
                 score += 25;
             }
 
@@ -407,7 +406,7 @@ IYAL_TEST(v09_app_os_mmap_cli_and_lsp_completion) {
     };
     std::string payload =
         frame(R"({"jsonrpc":"2.0","id":1,"method":"initialize","params":{}})") +
-        frame(R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/comp.iyal","languageId":"iyal","version":1,"text":"seyal helper_fn(n : en) : boolium { thiruppu n > 0; }"}}})") +
+        frame(R"({"jsonrpc":"2.0","method":"textDocument/didOpen","params":{"textDocument":{"uri":"file:///tmp/comp.iyal","languageId":"iyal","version":1,"text":"seyal helper_fn(n : en64) : boolium { thiruppu n > 0; }"}}})") +
         frame(R"({"jsonrpc":"2.0","id":2,"method":"textDocument/completion","params":{"textDocument":{"uri":"file:///tmp/comp.iyal"},"position":{"line":0,"character":0}}})") +
         frame(R"({"jsonrpc":"2.0","id":3,"method":"shutdown","params":null})") +
         frame(R"({"jsonrpc":"2.0","method":"exit","params":null})");
@@ -426,7 +425,7 @@ IYAL_TEST(v09_app_os_mmap_cli_and_lsp_completion) {
     while ((n = std::fread(buf, 1, sizeof(buf), rf)) > 0) out.append(buf, n);
     std::fclose(rf);
     IYAL_ASSERT(out.find("helper_fn") != std::string::npos);
-    IYAL_ASSERT(out.find("seyal(en) : boolium") != std::string::npos);
+    IYAL_ASSERT(out.find("seyal(en64) : boolium") != std::string::npos);
     std::filesystem::remove(inFile);
     std::filesystem::remove(outFile);
 }

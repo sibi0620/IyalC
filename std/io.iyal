@@ -2,8 +2,8 @@
 // Uses ONLY raw OS/libc byte & file handle primitives (`putchar`, `getchar`, `fopen`, `fread`, `fwrite`, `fclose`).
 // All integer, unsigned, hex, float, boolean, and string formatting is written in pure Iyal (no `printf`).
 
-seku effi { putchar, getchar, fopen, fread, fwrite, fclose }
-seku sorgal { SorgalValar }
+serku effi { putchar, getchar, fopen, fread, fwrite, fclose };
+serku sorgal { SorgalValar };
 
 seyal achiduEzhuthu(c : ezhuthu) : inmai {
     putchar(c aaga en32);
@@ -17,59 +17,7 @@ seyal achiduInline(msg : sorgal) : inmai {
     }
 }
 
-seyal achidu(msg : sorgal) : inmai {
-    achiduInline(msg);
-}
-
-seyal achiduVari(msg : sorgal) : inmai {
-    achiduInline(msg);
-    putchar(10); // '\n'
-}
-
-seyal achiduUenInline(val : u_en) : inmai {
-    @(val == 0) enil {
-        putchar(48);
-        thiruppu;
-    }
-    edu maari digits : [ezhuthu; 24] = [
-        '0', '0', '0', '0', '0', '0', '0', '0',
-        '0', '0', '0', '0', '0', '0', '0', '0',
-        '0', '0', '0', '0', '0', '0', '0', '0'
-    ];
-    edu maari n : u_en = val;
-    edu maari idx : en = 0;
-    @(n > 0) varai {
-        edu d : u_en = n % 10;
-        digits[idx] = (48 + (d aaga en)) aaga ezhuthu;
-        idx += 1;
-        n = n / 10;
-    }
-    @(idx > 0) varai {
-        idx -= 1;
-        putchar(digits[idx] aaga en32);
-    }
-}
-
-seyal achiduEnInline(val : en) : inmai {
-    @(val < 0) enil {
-        putchar(45); // '-'
-        achiduUenInline((0 - val) aaga u_en);
-    } illayanil {
-        achiduUenInline(val aaga u_en);
-    }
-}
-
-seyal achiduEn(val : en) : inmai {
-    achiduEnInline(val);
-    putchar(10);
-}
-
-seyal achiduUen(val : u_en) : inmai {
-    achiduUenInline(val);
-    putchar(10);
-}
-
-seyal achiduHex(val : u_en) : inmai {
+seyal achiduHex(val : u_en64) : inmai {
     achiduInline("0x");
     @(val == 0) enil {
         putchar(48);
@@ -81,8 +29,8 @@ seyal achiduHex(val : u_en) : inmai {
         '0', '0', '0', '0', '0', '0', '0', '0',
         '0', '0', '0', '0', '0', '0', '0', '0'
     ];
-    edu maari n : u_en = val;
-    edu maari idx : en = 0;
+    edu maari n : u_en64 = val;
+    edu maari idx : en64 = 0;
     @(n > 0) varai {
         edu nib : u_alavu = (n & 15) aaga u_alavu;
         digits[idx] = hex_chars[nib];
@@ -96,14 +44,6 @@ seyal achiduHex(val : u_en) : inmai {
     putchar(10);
 }
 
-seyal achiduBool(b : boolium) : inmai {
-    @(b) enil {
-        achiduVari("aam");
-    } illayanil {
-        achiduVari("illai");
-    }
-}
-
 seyal padiVari() : sorgal {
     edu maari sb := SorgalValar();
     @(aam) varai {
@@ -114,38 +54,6 @@ seyal padiVari() : sorgal {
         }
     }
     thiruppu sb.sorgalAakku();
-}
-
-seyal achiduThasam(val : thasam) : inmai {
-    @(val != val) enil {
-        achiduVari("NaN");
-        thiruppu;
-    }
-    edu maari v : thasam = val;
-    @(v < 0.0) enil {
-        putchar(45);
-        v = -v;
-    }
-    @(v >= 1000000000000000.0) enil {
-        achiduVari("inf");
-        thiruppu;
-    }
-    edu maari whole : en = v aaga en;
-    edu maari frac : thasam = v - (whole aaga thasam);
-    edu maari scaled : en = (frac * 1000000.0 + 0.5) aaga en;
-    @(scaled >= 1000000) enil {
-        whole += 1;
-        scaled -= 1000000;
-    }
-    achiduEnInline(whole);
-    putchar(46); // '.'
-    edu maari div : en = 100000;
-    @(div > 0) varai {
-        edu d : en = (scaled / div) % 10;
-        putchar((48 + d) aaga en32);
-        div = div / 10;
-    }
-    putchar(10);
 }
 
 // File wrapper ("Koappu")

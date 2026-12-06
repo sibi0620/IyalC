@@ -8,7 +8,7 @@ using namespace iyal;
 
 IYAL_TEST(diag_formats_snippet_caret_and_hint) {
     std::string src =
-        "seyal thodakkam() : en {\n"
+        "seyal thodakkam() : en64 {\n"
         "    edu x := 10;\n"
         "    x = 20;\n"
         "    thiruppu x;\n"

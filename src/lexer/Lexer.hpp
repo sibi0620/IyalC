@@ -39,7 +39,8 @@ private:
     Token makeToken(TokenKind kind, size_t startOffset, uint32_t startLine, uint32_t startCol);
     Token lexIdentifierOrKeyword(size_t startOffset, uint32_t startLine, uint32_t startCol);
     Token lexNumber(size_t startOffset, uint32_t startLine, uint32_t startCol);
-    Token lexString(size_t startOffset, uint32_t startLine, uint32_t startCol, bool isContinuation = false);
+    Token lexString(size_t startOffset, uint32_t startLine, uint32_t startCol,
+                    bool isContinuation = false, bool allowInterpolation = false);
     Token lexChar(size_t startOffset, uint32_t startLine, uint32_t startCol);
 
     char parseEscape(uint32_t startLine, uint32_t startCol);

@@ -22,7 +22,7 @@ static std::string compileAndOpt(const std::string& src, OptLevel lvl, bool iyal
 
 IYAL_TEST(opt_o2_folds_constants_and_mem2reg) {
     std::string src = R"(
-        seyal compute() : en {
+        seyal compute() : en64 {
             edu a := 10;
             edu b := 20;
             thiruppu a + b;
@@ -36,8 +36,8 @@ IYAL_TEST(opt_o2_folds_constants_and_mem2reg) {
 
 IYAL_TEST(opt_iyal_while_loop_pass_runs) {
     std::string src = R"(
-        seyal loop_only(n : en) : en {
-            edu maari i : en = 0;
+        seyal loop_only(n : en64) : en64 {
+            edu maari i : en64 = 0;
             @(i < n) varai {
                 i = i + 1;
             }

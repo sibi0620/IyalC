@@ -483,14 +483,13 @@ struct TypeAliasDecl : Decl {
 
 struct ImportItem {
     std::string name;
-    std::string alias; // optional local alias via `name aaga alias`
+    std::string alias; // optional local alias via `alias aaga name`
     SourceLocation loc;
 };
 
 struct ImportDecl : Decl {
     std::string path;
     std::string libName;
-    bool isDollarLib = false;
     bool isReexport = false;           // true when prefixed with `pothu`
     std::vector<std::string> items;    // empty = import all
     std::vector<ImportItem> itemSpecs; // full item list with optional aliases

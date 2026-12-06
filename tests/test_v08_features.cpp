@@ -80,53 +80,52 @@ static int compileAndRun(const std::string& src, const std::string& cmdArgs = ""
 
 IYAL_TEST(mA_stdlib_math_path_fs_http) {
     int rc = compileAndRun(R"(
-        seku sorgal { sorgalSamam }
-        seku kanitham { absEn, clampEn, powEn, sqrtThasam, cosThasam, Xorshift64 }
-        seku path { pathJoin, pathFilename, pathParent, pathExt }
-        seku fs { fsEzhuthuSorgal, fsPadiSorgal, fsUlladha, fsAzhi }
-        seku mudivu { Mudivu }
-        seku http { httpParseRequest, httpFormatResponse, httpParseResponse }
+        serku kanitham { absEn, clampEn, powEn, sqrtThasam, cosThasam, Xorshift64 };
+        serku path { pathJoin, pathFilename, pathParent, pathExt };
+        serku fs { fsEzhuthuSorgal, fsPadiSorgal, fsUlladha, fsAzhi };
+        serku mudivu { Mudivu };
+        serku http { httpParseRequest, httpFormatResponse, httpParseResponse };
 
-        seyal thodakkam() : en {
-            edu maari score : en = 0;
+        seyal thodakkam() : en64 {
+            edu maari score : en64 = 0;
 
             // 1. std/kanitham
             @(absEn(-12) == 12 && clampEn(50, 0, 10) == 10 && powEn(2, 5) == 32) enil {
                 score += 15;
             }
-            edu sq : thasam = sqrtThasam(25.0);
-            edu cs : thasam = cosThasam(0.0);
+            edu sq : thasam64 = sqrtThasam(25.0);
+            edu cs : thasam64 = cosThasam(0.0);
             @(sq > 4.99 && sq < 5.01 && cs > 0.99 && cs < 1.01) enil {
                 score += 15;
             }
             edu maari rng := Xorshift64(12345);
-            edu r1 : en = rng.varambu(100);
+            edu r1 : en64 = rng.varambu(100);
             @(r1 >= 0 && r1 < 100) enil {
                 score += 5;
             }
 
             // 2. std/path
             edu p : sorgal = pathJoin("a/b", "file.iyal");
-            @(sorgalSamam(p, "a/b/file.iyal") &&
-              sorgalSamam(pathFilename(p), "file.iyal") &&
-              sorgalSamam(pathParent(p), "a/b") &&
-              sorgalSamam(pathExt(p), ".iyal")) enil {
+            @((p == "a/b/file.iyal") &&
+              (pathFilename(p) == "file.iyal") &&
+              (pathParent(p) == "a/b") &&
+              (pathExt(p) == ".iyal")) enil {
                 score += 20;
             }
 
             // 3. std/fs (write, read, exists, remove)
             edu tmpf : sorgal = "iyal_fs_probe.txt";
             poruthu fsEzhuthuSorgal(tmpf, "vanakkam") {
-                nilai Mudivu<boolium, en>.Ok(ok) {
+                nilai Mudivu<boolium, en64>.Ok(ok) {
                     @(ok && fsUlladha(tmpf)) enil { score += 10; }
                 }
-                nilai Mudivu<boolium, en>.Err(e) {}
+                nilai Mudivu<boolium, en64>.Err(e) {}
             }
             poruthu fsPadiSorgal(tmpf) {
-                nilai Mudivu<sorgal, en>.Ok(txt) {
-                    @(sorgalSamam(txt, "vanakkam")) enil { score += 10; }
+                nilai Mudivu<sorgal, en64>.Ok(txt) {
+                    @((txt == "vanakkam")) enil { score += 10; }
                 }
-                nilai Mudivu<sorgal, en>.Err(e) {}
+                nilai Mudivu<sorgal, en64>.Err(e) {}
             }
             @(fsAzhi(tmpf) && !fsUlladha(tmpf)) enil {
                 score += 5;
@@ -134,13 +133,13 @@ IYAL_TEST(mA_stdlib_math_path_fs_http) {
 
             // 4. std/http
             edu req := httpParseRequest("GET /api/v1 HTTP/1.1\r\nHost: localhost\r\n\r\nhi");
-            @(req.valid && sorgalSamam(req.method, "GET") &&
-              sorgalSamam(req.path, "/api/v1") && sorgalSamam(req.body, "hi")) enil {
+            @(req.valid && (req.method == "GET") &&
+              (req.path == "/api/v1") && (req.body == "hi")) enil {
                 score += 10;
             }
             edu raw_resp : sorgal = httpFormatResponse(200, "OK", "text/plain", "pong");
             edu resp := httpParseResponse(raw_resp);
-            @(resp.valid && resp.status == 200 && sorgalSamam(resp.body, "pong")) enil {
+            @(resp.valid && resp.status == 200 && (resp.body == "pong")) enil {
                 score += 10;
             }
 
@@ -154,44 +153,44 @@ IYAL_TEST(mB_warnings_const_eval_and_trait_objects) {
     // 1. Dynamic trait objects (oppu vtables) + compile-time maradha const-eval array sizes
     int rc = compileAndRun(R"(
         vagai Scorable oppu {
-            seyal score_val(bonus : en) : en;
+            seyal score_val(bonus : en64) : en64;
         }
 
         vagai Alpha vaguppu : Scorable {
             thani:
-                v : en;
+                v : en64;
             pothu:
-                uruvakku(v : en) { suya.v = v; }
-                seyal score_val(bonus : en) : en { thiruppu suya.v + bonus; }
+                uruvakku(v : en64) { suya.v = v; }
+                seyal score_val(bonus : en64) : en64 { thiruppu suya.v + bonus; }
         }
 
         vagai Beta vaguppu : Scorable {
             thani:
-                v : en;
+                v : en64;
             pothu:
-                uruvakku(v : en) { suya.v = v; }
-                seyal score_val(bonus : en) : en { thiruppu suya.v * 2 + bonus; }
+                uruvakku(v : en64) { suya.v = v; }
+                seyal score_val(bonus : en64) : en64 { thiruppu suya.v * 2 + bonus; }
         }
 
-        maradha BASE_N : en = 2 * 2;
+        maradha BASE_N : en64 = 2 * 2;
 
-        seyal eval_one(s : Scorable, b : en) : en {
+        seyal eval_one(s : Scorable, b : en64) : en64 {
             thiruppu s.score_val(b);
         }
 
-        seyal sum_all(items : [Scorable]) : en {
-            edu maari acc : en = 0;
+        seyal sum_all(items : [Scorable]) : en64 {
+            edu maari acc : en64 = 0;
             ovvondraga it ul items {
                 acc += it.score_val(1);
             }
             thiruppu acc;
         }
 
-        seyal thodakkam() : en {
-            maradha ARR_SZ : en = BASE_N + 1;
-            edu arr : [en; ARR_SZ] = [1, 2, 3, 4, 5];
+        seyal thodakkam() : en64 {
+            maradha ARR_SZ : en64 = BASE_N + 1;
+            edu arr : [en64; ARR_SZ] = [1, 2, 3, 4, 5];
 
-            edu maari total : en = arr[4];                 // 5
+            edu maari total : en64 = arr[4];                 // 5
             total += eval_one(Alpha(10), 2);               // +12 = 17
             total += eval_one(Beta(10), 3);                // +23 = 40
 
@@ -205,14 +204,14 @@ IYAL_TEST(mB_warnings_const_eval_and_trait_objects) {
     // 2. Exhaustiveness, unused-variable, and unreachable-statement warnings
     std::string warnSrc = R"(
         vagai Color pattiyal { Red, Green, Blue }
-        seyal test_warn(c : Color) : en {
-            edu unused_x : en = 99;
+        seyal test_warn(c : Color) : en64 {
+            edu unused_x : en64 = 99;
             poruthu c {
                 nilai Color.Red { thiruppu 1; }
                 nilai Color.Green { thiruppu 2; }
             }
             thiruppu 0;
-            edu dead_after_ret : en = 123;
+            edu dead_after_ret : en64 = 123;
         }
     )";
     Lexer lex(warnSrc, "warn_probe.iyal");
@@ -273,7 +272,7 @@ IYAL_TEST(mC_sothanai_test_runner_and_fmt) {
 
     // 1. Passing unit tests discovered across subdirectories
     writeText(tmpDir / "sub" / "math_spec.iyal", R"(
-seku kanitham { absEn, powEn }
+serku kanitham { absEn, powEn };
 
 sothanai "kanitham abs & pow" {
     urudhi!(absEn(-12) == 12);
@@ -281,17 +280,17 @@ sothanai "kanitham abs & pow" {
 }
 
 sothanai "thodakkam alongside sothanai" {
-    edu x : en = 9;
+    edu x : en64 = 9;
     urudhi!(x * x == 81);
 }
 )");
 
     writeText(tmpDir / "app_spec.iyal", R"(
-seyal add(a : en, b : en) : en {
+seyal add(a : en64, b : en64) : en64 {
     thiruppu a + b;
 }
 
-seyal thodakkam() : en {
+seyal thodakkam() : en64 {
     thiruppu add(20, 22);
 }
 
@@ -323,15 +322,15 @@ sothanai "failing assertion" {
     writeText(uglyFile,
               "\n\n"
               "// keep header comment\n"
-              "seyal helper( a:en,b:en ):en{\n"
-              "\t   edu  _name:sorgal=\"{a} \\{braces\\}\";\n"
-              "^(a==b)enil{\n"
+              "seyal helper( a:en64,b:en64 ):en64{\n"
+              "\t   edu  _name:sorgal=\"{a} {braces}\";\n"
+              "@(a==b)enil{\n"
               "thiruppu 7;\n"
               "}illayanil{\n"
               "thiruppu a+b; // inline comment\n"
               "}\n"
               "}\n\n\n"
-              "seyal thodakkam():en{\n"
+              "seyal thodakkam():en64{\n"
               "thiruppu helper( 3,4 );\n"
               "}\n\n");
 
@@ -362,7 +361,7 @@ IYAL_TEST(mD_project_manifest_tool) {
     };
 
     writeText(tmpRoot / "mydep" / "src" / "mydep.iyal", R"(
-seyal triple(x : en) : en {
+seyal triple(x : en64) : en64 {
     thiruppu x * 3;
 }
 )");
@@ -395,9 +394,9 @@ mydep = { path = "../mydep" }
 )");
 
     writeText(tmpRoot / "myapp" / "src" / "main.iyal", R"(
-seku mydep { triple }
+serku mydep { triple };
 
-seyal thodakkam() : en {
+seyal thodakkam() : en64 {
     thiruppu triple(14);
 }
 
@@ -428,32 +427,31 @@ sothanai "dependency test" {
 
 IYAL_TEST(mE_ternary_if) {
     int rc = compileAndRun(R"(
-        seku sorgal { sorgalSamam }
 
         vagai EvalResult pattiyal {
-            Ok(en),
-            Err(en)
+            Ok(en64),
+            Err(en64)
         }
 
         vagai Pet oppu {
-            seyal speak() : en;
+            seyal speak() : en64;
         }
 
         vagai Dog vaguppu : Pet {
             pothu:
                 uruvakku() {}
-                seyal speak() : en { thiruppu 11; }
+                seyal speak() : en64 { thiruppu 11; }
         }
 
         vagai Cat vaguppu : Pet {
             pothu:
                 uruvakku() {}
-                seyal speak() : en { thiruppu 19; }
+                seyal speak() : en64 { thiruppu 19; }
         }
 
-        maradha ARR_SZ : en = (10 > 3) ? 3 : 7;
+        maradha ARR_SZ : en64 = (10 > 3) ? 3 : 7;
 
-        seyal bump(cnt : *en, val : en) : en {
+        seyal bump(cnt : *en64, val : en64) : en64 {
             *cnt = *cnt + 1;
             thiruppu val;
         }
@@ -461,33 +459,33 @@ IYAL_TEST(mE_ternary_if) {
         seyal test_try_plus_ternary(okFlag : boolium) : EvalResult {
             edu base := okFlag ? EvalResult.Ok(5) : EvalResult.Err(99);
             // Postfix '?' mixed with ternary expressions & '-' operator
-            edu v1 : en = base? - 2; // 3
-            edu v2 : en = (v1 == 3) ? base? : 0; // 5
-            edu v3 : en = base? > 4 ? 10 : 20; // 10
+            edu v1 : en64 = base? - 2; // 3
+            edu v2 : en64 = (v1 == 3) ? base? : 0; // 5
+            edu v3 : en64 = base? > 4 ? 10 : 20; // 10
             thiruppu EvalResult.Ok(v1 + v2 + v3); // 18
         }
 
-        seyal thodakkam() : en {
-            edu maari score : en = 0;
+        seyal thodakkam() : en64 {
+            edu maari score : en64 = 0;
 
             // Basic + nested ternary (right-associative)
-            edu x : en = -5;
-            edu sign : en = x > 0 ? 1 : x < 0 ? -1 : 0;
+            edu x : en64 = -5;
+            edu sign : en64 = x > 0 ? 1 : x < 0 ? -1 : 0;
             @(sign == -1) enil { score = score + 10; }
 
             // Short-circuit check: else branch must NOT run when cond is true
-            edu maari callsA : en = 0;
-            edu maari callsB : en = 0;
-            edu chosen : en = aam ? bump(&callsA, 7) : bump(&callsB, 99);
+            edu maari callsA : en64 = 0;
+            edu maari callsB : en64 = 0;
+            edu chosen : en64 = aam ? bump(&callsA, 7) : bump(&callsB, 99);
             @(chosen == 7 && callsA == 1 && callsB == 0) enil { score = score + 10; }
 
             // Compile-time const-eval ternary for fixed array size
-            edu fixedArr : [en; ARR_SZ] = [4, 5, 6];
+            edu fixedArr : [en64; ARR_SZ] = [4, 5, 6];
             @(fixedArr[2] == 6) enil { score = score + 10; }
 
             // String branches & trait object unification
             edu label : sorgal = (2 + 2 == 4) ? "yes" : "no";
-            @(sorgalSamam(label, "yes")) enil { score = score + 10; }
+            @((label == "yes")) enil { score = score + 10; }
 
             edu pet : Pet = illai ? Dog() : Cat();
             @(pet.speak() == 19) enil { score = score + 10; }
@@ -502,7 +500,7 @@ IYAL_TEST(mE_ternary_if) {
             }
 
             // Inside print/expression arguments cleanly
-            edu mx : en = (12 > 20) ? 12 : 20;
+            edu mx : en64 = (12 > 20) ? 12 : 20;
             @(mx == 20) enil { score = score + 10; }
 
             thiruppu score; // Expect 70

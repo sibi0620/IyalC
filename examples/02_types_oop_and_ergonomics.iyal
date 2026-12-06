@@ -8,10 +8,9 @@
 //   iyalc examples/02_types_oop_and_ergonomics.iyal --lib --emit-header math.h -o libmath.a
 // ============================================================================
 
-seku io { achiduVari }
-seku pattiyal { Pattiyal }
-seku attavanai { Attavanai, hashSorgal }
-seku sorgal { sorgalSamam }
+serku io { achiduVari };
+serku pattiyal { Pattiyal };
+serku attavanai { Attavanai, hashSorgal, eqSorgal };
 
 // ----------------------------------------------------------------------------
 // 1. Memory Layout & Compiler Attributes
@@ -27,8 +26,8 @@ vagai NetHeader kattamaippu {
 // `@align(16)` forces 16-byte struct alignment (ideal for cache lines / SIMD data).
 @align(16)
 vagai Vec2 kattamaippu {
-    x : thasam;
-    y : thasam;
+    x : thasam64;
+    y : thasam64;
 }
 
 // `@inline` hints LLVM to inline hot math helpers; `@export_c` exports C ABI symbol.
@@ -43,7 +42,7 @@ seyal iyal_fast_abs(v : en32) : en32 {
 // ----------------------------------------------------------------------------
 // Attach methods and operators to any struct/type outside its definition.
 virivu Vec2 {
-    seyal dot(other : Vec2) : thasam {
+    seyal dot(other : Vec2) : thasam64 {
         thiruppu suya.x * other.x + suya.y * other.y;
     }
 
@@ -70,39 +69,39 @@ vagai Mudivu<T, E> pattiyal {
 
 vagai PacketOpt pattiyal {
     Empty,
-    Val(en)
+    Val(en64)
 }
 
-seyal parse_positive(n : en) : Mudivu<en, en> {
-    @(n <= 0) enil { thiruppu Mudivu<en, en>.Err(-1); }
-    thiruppu Mudivu<en, en>.Ok(n * 2);
+seyal parse_positive(n : en64) : Mudivu<en64, en64> {
+    @(n <= 0) enil { thiruppu Mudivu<en64, en64>.Err(-1); }
+    thiruppu Mudivu<en64, en64>.Ok(n * 2);
 }
 
 // `?` unwraps `Ok(v)` or early-returns `Err(e)` from the enclosing function.
-seyal double_sum(a : en, b : en) : Mudivu<en, en> {
-    edu va : en = parse_positive(a)?;
-    edu vb : en = parse_positive(b)?;
-    thiruppu Mudivu<en, en>.Ok(va + vb);
+seyal double_sum(a : en64, b : en64) : Mudivu<en64, en64> {
+    edu va : en64 = parse_positive(a)?;
+    edu vb : en64 = parse_positive(b)?;
+    thiruppu Mudivu<en64, en64>.Ok(va + vb);
 }
 
 // ----------------------------------------------------------------------------
 // 4. OOP Classes (`vaguppu`), RAII Destructors (`azhi`), & Trait Interfaces (`oppu`)
 // ----------------------------------------------------------------------------
 vagai Scorable oppu {
-    seyal weight() : en;
+    seyal weight() : en64;
 }
 
 vagai Player vaguppu : Scorable {
     thani:
-        hp : en;
+        hp : en64;
     pothu:
-        uruvakku(initial_hp : en) {
+        uruvakku(initial_hp : en64) {
             suya.hp = initial_hp;
         }
-        seyal take_damage(dmg : en) : inmai {
+        seyal take_damage(dmg : en64) : inmai {
             suya.hp -= dmg;
         }
-        seyal weight() : en {
+        seyal weight() : en64 {
             thiruppu suya.hp;
         }
         azhi() {
@@ -111,7 +110,7 @@ vagai Player vaguppu : Scorable {
         }
 }
 
-seyal read_weight(item : Scorable) : en {
+seyal read_weight(item : Scorable) : en64 {
     thiruppu item.weight();
 }
 
@@ -120,10 +119,10 @@ seyal pick_max<T>(a : T, b : T) : T {
     thiruppu (a > b) ? a : b;
 }
 
-seyal thodakkam() : en {
+seyal thodakkam() : en64 {
     achiduVari("=== 02. Types, OOP & Ergonomics ===");
 
-    edu maari total : en = 0;
+    edu maari total : en64 = 0;
 
     // `@packed` struct size check: u_en8(1) + u_en16(2) + u_en32(4) = 7 bytes
     edu hdr := NetHeader { version: 1 aaga u_en8, flags: 2 aaga u_en16, seq: 100 aaga u_en32 };
@@ -136,14 +135,14 @@ seyal thodakkam() : en {
     edu v2 := Vec2 { x: 4.0, y: 1.0 };
     edu v3 := v1 + v2; // (6.0, 4.0)
     @(v3 == Vec2 { x: 6.0, y: 4.0 }) enil {
-        total += v3.dot(Vec2 { x: 1.0, y: 2.0 }) aaga en; // 6 + 8 = +14 -> 24
+        total += v3.dot(Vec2 { x: 1.0, y: 2.0 }) aaga en64; // 6 + 8 = +14 -> 24
     }
 
     // Struct destructuring (`edu { x, y } := ...` and renamed mutable `edu { maari x: dx, y: dy } := ...`)
     edu { x, y } := v3;
     edu { maari x: dx, y: dy } := v1;
     dx += 1.0; // 3.0
-    total += (x + y + dx + dy) aaga en; // 6+4+3+3 = +16 -> 40
+    total += (x + y + dx + dy) aaga en64; // 6+4+3+3 = +16 -> 40
 
     // Match guards `@(cond)` in `poruthu`
     edu pkt := PacketOpt.Val(15);
@@ -166,24 +165,24 @@ seyal thodakkam() : en {
     total += bad ?? 6;               // Err triggers fallback +6 -> 80
 
     // Pointer null coalescing with `??`
-    edu fallback_ptr : *en = &total;
-    edu maari maybe_ptr : *en = verumai aaga *en;
-    edu resolved : *en = maybe_ptr ?? fallback_ptr;
+    edu fallback_ptr : *en64 = &total;
+    edu maari maybe_ptr : *en64 = verumai aaga *en64;
+    edu resolved : *en64 = maybe_ptr ?? fallback_ptr;
     @(*resolved == 80) enil { total += 5; } // 85
 
     // OOP + `oppu` interface dispatch + generic function + stdlib containers
     edu p := Player(25);
     p.take_damage(5);
     total += read_weight(p); // +20 -> 105
-    total += pick_max<en>(3, 9); // +9 -> 114
+    total += pick_max<en64>(3, 9); // +9 -> 114
 
-    edu list := Pattiyal<en>(4);
+    edu list := Pattiyal<en64>(4);
     list.serkkavum(10);
-    edu map := Attavanai<sorgal, en>(8, hashSorgal, sorgalSamam);
+    edu map := Attavanai<sorgal, en64>(8, hashSorgal, eqSorgal);
     map.podu("score", 6);
     total += list.edukkavum(0) + map.edukkavum("score", 0); // +16 -> 130
 
-    total += iyal_fast_abs(-5 aaga en32) aaga en; // +5 -> 135
+    total += iyal_fast_abs(-5 aaga en32) aaga en64; // +5 -> 135
 
     achiduVari("v3 = %, total = % (expected 135)", v3, total);
     thiruppu (total == 135) ? 0 : 1;

@@ -38,10 +38,10 @@ static int compileAndRun(const std::string& src) {
 
 IYAL_TEST(v03_arrays_compound_bitwise_globals_foreach_str) {
     int rc = compileAndRun(R"(
-        maradha BASE : en = 10;
+        maradha BASE : en64 = 10;
 
-        seyal thodakkam() : en {
-            edu maari acc : en = BASE;
+        seyal thodakkam() : en64 {
+            edu maari acc : en64 = BASE;
             acc += 5;      // 15
             acc -= 3;      // 12
             acc *= 2;      // 24
@@ -76,16 +76,16 @@ IYAL_TEST(v03_arrays_compound_bitwise_globals_foreach_str) {
 
 IYAL_TEST(v03_mudivil_defer_and_alavu_of) {
     int rc = compileAndRun(R"(
-        seyal compute(out : *en) : en {
+        seyal compute(out : *en64) : en64 {
             mudivil { *out += 10; }
             mudivil { *out *= 2; }
             *out = 5;
             // LIFO: first *out *= 2 -> 10, then *out += 10 -> 20
-            thiruppu (alavu_of(en32) aaga en); // 4
+            thiruppu (alavu_of(en32) aaga en64); // 4
         }
 
-        seyal thodakkam() : en {
-            edu maari v : en = 0;
+        seyal thodakkam() : en64 {
+            edu maari v : en64 = 0;
             edu sz := compute(&v);
             thiruppu v + sz; // 20 + 4 = 24
         }
@@ -96,23 +96,23 @@ IYAL_TEST(v03_mudivil_defer_and_alavu_of) {
 IYAL_TEST(v03_lambdas_and_tagged_unions) {
     int rc = compileAndRun(R"(
         vagai Result pattiyal {
-            Ok(en),
-            Err(en)
+            Ok(en64),
+            Err(en64)
         }
 
-        seyal apply(f : seyal(en) : en, x : en) : en {
+        seyal apply(f : seyal(en64) : en64, x : en64) : en64 {
             thiruppu f(x);
         }
 
-        seyal safe_div(a : en, b : en) : Result {
+        seyal safe_div(a : en64, b : en64) : Result {
             @(b == 0) enil {
                 thiruppu Result.Err(-1);
             }
             thiruppu Result.Ok(a / b);
         }
 
-        seyal thodakkam() : en {
-            edu dbl := seyal(n : en) : en => n * 2;
+        seyal thodakkam() : en64 {
+            edu dbl := seyal(n : en64) : en64 => n * 2;
             edu res := safe_div(40, 2);
             poruthu res {
                 nilai Result.Ok(val) {

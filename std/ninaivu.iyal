@@ -2,7 +2,7 @@
 // Only 3 OS heap externs (`malloc`, `realloc`, `free`).
 // All byte operations and allocators are implemented in pure Iyal.
 
-pothu seku effi { malloc, realloc, free }
+pothu serku effi { malloc, realloc, free };
 
 // Pure-Iyal memcpy ("ninaivuNagarthu")
 seyal ninaivuNagarthu(dst : *ezhuthu, src : *ezhuthu, n : u_alavu) : inmai {
@@ -28,11 +28,11 @@ seyal ninaivuPoojyam(dst : *ezhuthu, n : u_alavu) : inmai {
 }
 
 // Pure-Iyal memcmp ("ninaivuOppeedu")
-seyal ninaivuOppeedu(a : *ezhuthu, b : *ezhuthu, n : u_alavu) : en {
+seyal ninaivuOppeedu(a : *ezhuthu, b : *ezhuthu, n : u_alavu) : en64 {
     edu maari i : u_alavu = 0;
     @(i < n) varai {
         @(a[i] != b[i]) enil {
-            thiruppu (a[i] aaga en) - (b[i] aaga en);
+            thiruppu (a[i] aaga en64) - (b[i] aaga en64);
         }
         i += 1;
     }
@@ -163,9 +163,9 @@ vagai AdukkuNinaivu vaguppu : NinaivuOthukki {
 vagai KuttaiNinaivu vaguppu {
     thani:
         slab : *ezhuthu;
-        next_free : *en;
+        next_free : *en64;
         used_flags : *en8;
-        free_head : en;
+        free_head : en64;
         free_cnt : u_alavu;
         block_size : u_alavu;
         num_blocks : u_alavu;
@@ -175,14 +175,14 @@ vagai KuttaiNinaivu vaguppu {
             suya.block_size = (blk_sz == 0) ? 1 : blk_sz;
             suya.num_blocks = count;
             suya.slab = malloc(suya.block_size * count);
-            suya.next_free = malloc(count * alavu_of(en)) aaga *en;
+            suya.next_free = malloc(count * alavu_of(en64)) aaga *en64;
             suya.used_flags = malloc(count) aaga *en8;
             suya.free_head = (count > 0) ? 0 : -1;
             suya.free_cnt = count;
             edu maari i : u_alavu = 0;
             @(i < count) varai {
                 suya.used_flags[i] = 0;
-                suya.next_free[i] = ((i + 1) < count) ? ((i + 1) aaga en) : -1;
+                suya.next_free[i] = ((i + 1) < count) ? ((i + 1) aaga en64) : -1;
                 i += 1;
             }
         }
@@ -202,7 +202,7 @@ vagai KuttaiNinaivu vaguppu {
             @(idx < suya.num_blocks && suya.used_flags != verumai && suya.used_flags[idx] == 1) enil {
                 suya.used_flags[idx] = 0;
                 suya.next_free[idx] = suya.free_head;
-                suya.free_head = idx aaga en;
+                suya.free_head = idx aaga en64;
                 suya.free_cnt += 1;
             }
         }
@@ -230,7 +230,7 @@ vagai KuttaiNinaivu vaguppu {
             }
             @(suya.next_free != verumai) enil {
                 free(suya.next_free aaga *ezhuthu);
-                suya.next_free = verumai aaga *en;
+                suya.next_free = verumai aaga *en64;
             }
             @(suya.used_flags != verumai) enil {
                 free(suya.used_flags aaga *ezhuthu);

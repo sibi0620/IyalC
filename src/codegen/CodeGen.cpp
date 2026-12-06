@@ -851,9 +851,7 @@ namespace iyal
         case TypeKind::EN32:
         case TypeKind::UEN32:
             return i32Ty_;
-        case TypeKind::EN:
         case TypeKind::EN64:
-        case TypeKind::UEN:
         case TypeKind::UEN64:
         case TypeKind::ALAVU:
         case TypeKind::UALAVU:
@@ -881,7 +879,6 @@ namespace iyal
         }
         case TypeKind::THASAM32:
             return f32Ty_;
-        case TypeKind::THASAM:
         case TypeKind::THASAM64:
             return f64Ty_;
         case TypeKind::BOOLIUM:
@@ -3779,7 +3776,7 @@ namespace iyal
             llvm::AllocaInst *alloca = createEntryAlloca(lamFn, argIt->getType(), lam->params[i].first);
             builder_->CreateStore(&*argIt, alloca);
             (*namedValues_.rbegin())[lam->params[i].first] =
-                VarSlot{alloca, argIt->getType(), ty && i < ty->paramTypes.size() ? ty->paramTypes[i] : types::en()};
+                VarSlot{alloca, argIt->getType(), ty && i < ty->paramTypes.size() ? ty->paramTypes[i] : types::en64()};
         }
         genBlock(lam->body.get(), false);
         if (!builder_->GetInsertBlock()->hasTerminator())
@@ -4063,7 +4060,6 @@ namespace iyal
             {
                 switch (p->kind)
                 {
-                case TokenKind::KW_EN:
                 case TokenKind::KW_EN64:
                 case TokenKind::KW_ALAVU:
                     return "int64_t";
@@ -4073,7 +4069,6 @@ namespace iyal
                     return "int16_t";
                 case TokenKind::KW_EN8:
                     return "int8_t";
-                case TokenKind::KW_UEN:
                 case TokenKind::KW_UEN64:
                 case TokenKind::KW_UALAVU:
                     return "uint64_t";
@@ -4083,7 +4078,6 @@ namespace iyal
                     return "uint16_t";
                 case TokenKind::KW_UEN8:
                     return "uint8_t";
-                case TokenKind::KW_THASAM:
                 case TokenKind::KW_THASAM64:
                     return "double";
                 case TokenKind::KW_THASAM32:

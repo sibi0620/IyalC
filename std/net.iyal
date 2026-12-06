@@ -1,14 +1,14 @@
 // Iyal Standard Library: Networking (std/net.iyal)
 // Pure-Iyal byte-order & IPv4 parsing + minimal OS socket ABI externs.
 
-seku effi {
+serku effi {
     socket, listen, send, recv,
     iyal_net_init, iyal_net_close, iyal_net_bind_ipv4, iyal_net_connect_ipv4,
     iyal_net_accept, iyal_net_resolve_ipv4, iyal_net_set_nonblocking,
     iyal_net_set_nodelay, iyal_net_set_reuseaddr, iyal_net_set_timeout_ms,
     iyal_net_getsock_port, iyal_net_sendto_ipv4, iyal_net_recvfrom_ipv4,
     iyal_net_poll_read
-}
+};
 
 maradha AF_INET_IYAL     : en32 = 2;
 maradha SOCK_STREAM_IYAL : en32 = 1;
@@ -37,7 +37,7 @@ seyal ipv4Pack(a : u_en8, b : u_en8, c : u_en8, d : u_en8) : u_en32 {
 // Pure-Iyal dotted IPv4 string parser (e.g. "127.0.0.1") -> big-endian u_en32
 seyal ipv4Parse(ip : sorgal) : u_en32 {
     edu maari octets : [u_en8; 4] = [0, 0, 0, 0];
-    edu maari oct_idx : en = 0;
+    edu maari oct_idx : en64 = 0;
     edu maari cur : u_en32 = 0;
     edu maari i : u_alavu = 0;
 
@@ -49,7 +49,7 @@ seyal ipv4Parse(ip : sorgal) : u_en32 {
                 oct_idx += 1;
                 cur = 0;
             }
-        } ^(ch >= '0' && ch <= '9') allathu enil {
+        } @(ch >= '0' && ch <= '9') allathu enil {
             cur = cur * 10 + ((ch aaga u_en32) - 48);
         }
         i += 1;
@@ -59,29 +59,29 @@ seyal ipv4Parse(ip : sorgal) : u_en32 {
 }
 
 // Shared low-level socket helpers used by both ValaiThodarbu and UdpThodarbu
-seyal sockBindIpv4(fd : en, ip : sorgal, port : u_en16) : boolium {
+seyal sockBindIpv4(fd : en64, ip : sorgal, port : u_en16) : boolium {
     edu addr : u_en32 = ipv4Parse(ip);
     edu netPort : u_en16 = htonsIyal(port);
     thiruppu iyal_net_bind_ipv4(fd, addr, netPort) == 0;
 }
 
-seyal sockSetNonblocking(fd : en, enabled : boolium) : boolium {
+seyal sockSetNonblocking(fd : en64, enabled : boolium) : boolium {
     thiruppu iyal_net_set_nonblocking(fd, enabled ? (1 aaga en32) : (0 aaga en32)) == 0;
 }
 
-seyal sockSetTimeoutMs(fd : en, rx_ms : en32, tx_ms : en32) : boolium {
+seyal sockSetTimeoutMs(fd : en64, rx_ms : en32, tx_ms : en32) : boolium {
     thiruppu iyal_net_set_timeout_ms(fd, rx_ms, tx_ms) == 0;
 }
 
-seyal sockPort(fd : en) : en32 {
+seyal sockPort(fd : en64) : en32 {
     thiruppu iyal_net_getsock_port(fd);
 }
 
-seyal sockPollRead(fd : en, timeout_ms : en32) : en32 {
+seyal sockPollRead(fd : en64, timeout_ms : en32) : en32 {
     thiruppu iyal_net_poll_read(fd, timeout_ms);
 }
 
-seyal sockClose(fd : *en) : inmai {
+seyal sockClose(fd : *en64) : inmai {
     @(*fd >= 0) enil {
         iyal_net_close(*fd);
         *fd = -1;
@@ -91,10 +91,10 @@ seyal sockClose(fd : *en) : inmai {
 // High-level TCP Socket class ("ValaiThodarbu")
 vagai ValaiThodarbu vaguppu {
     thani:
-        fd : en;
+        fd : en64;
 
     pothu:
-        uruvakku(existing_fd : en = -1) {
+        uruvakku(existing_fd : en64 = -1) {
             iyal_net_init();
             @(existing_fd >= 0) enil {
                 suya.fd = existing_fd;
@@ -107,11 +107,11 @@ vagai ValaiThodarbu vaguppu {
             thiruppu suya.fd >= 0;
         }
 
-        seyal rawFd() : en {
+        seyal rawFd() : en64 {
             thiruppu suya.fd;
         }
 
-        seyal adoptFd(new_fd : en) : inmai {
+        seyal adoptFd(new_fd : en64) : inmai {
             sockClose(&suya.fd);
             suya.fd = new_fd;
         }
@@ -163,13 +163,13 @@ vagai ValaiThodarbu vaguppu {
             thiruppu listen(suya.fd, backlog) == 0;
         }
 
-        seyal etru() : en {
+        seyal etru() : en64 {
             thiruppu iyal_net_accept(suya.fd);
         }
 
         // Accept and wrap client socket directly into RAII ValaiThodarbu
         seyal etruClient() : ValaiThodarbu {
-            edu cfd : en = iyal_net_accept(suya.fd);
+            edu cfd : en64 = iyal_net_accept(suya.fd);
             edu client := ValaiThodarbu(cfd);
             thiruppu client;
         }
@@ -228,7 +228,7 @@ seyal netResolveIpv4(host : sorgal) : u_en32 {
 // High-speed UDP datagram socket ("UdpThodarbu") for game netcode & telemetry
 vagai UdpThodarbu vaguppu {
     pothu:
-        fd : en;
+        fd : en64;
 
         uruvakku() {
             iyal_net_init();

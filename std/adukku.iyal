@@ -1,16 +1,16 @@
 // Iyal Standard Library: Generic Stack (std/adukku.iyal)
 // "adukku" = stack
 
-seku effi { malloc, free }
+serku effi { malloc, free };
 
 vagai Adukku<T> vaguppu {
     thani:
         data : *T;
-        top : en;
-        cap : en;
+        top : en64;
+        cap : en64;
 
     pothu:
-        uruvakku(initial_cap : en) {
+        uruvakku(initial_cap : en64) {
             suya.cap = initial_cap;
             suya.top = 0;
             edu bytes : u_alavu = (initial_cap aaga u_alavu) * alavu_of(T);
@@ -44,7 +44,7 @@ vagai Adukku<T> vaguppu {
         }
 
         // Current element count ("alavuKandu")
-        seyal alavuKandu() : en {
+        seyal alavuKandu() : en64 {
             thiruppu suya.top;
         }
 

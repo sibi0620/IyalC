@@ -58,7 +58,7 @@
       "patterns": [
         {
           "name": "string.interpolated.iyal",
-          "begin": "\\$?\"",
+          "begin": "\\$\"",
           "end": "\"",
           "patterns": [
             {
@@ -74,6 +74,17 @@
               "patterns": [
                 { "include": "$self" }
               ]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.iyal",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.iyal",
+              "match": "\\\\."
             }
           ]
         }
@@ -115,12 +126,8 @@
       ]
     },
     "condition-markers": {
-      "match": "(@|\\^)(?=\\()",
+      "match": "@(?=\\()",
       "name": "punctuation.definition.condition.iyal"
-    },
-    "dollar-lib": {
-      "match": "\\$[a-zA-Z_][a-zA-Z0-9_]*",
-      "name": "entity.name.namespace.iyal"
     },
     "keywords": {
       "patterns": [
@@ -134,7 +141,7 @@
         },
         {
           "name": "keyword.other.import.iyal",
-          "match": "\\b(ser|seku|serku|ithai|aga|aaga|veliyil|alavu_of)\\b"
+          "match": "\\b(serku|aaga|veliyil|alavu_of)\\b"
         },
         {
           "name": "storage.modifier.iyal",
@@ -151,7 +158,7 @@
       ]
     },
     "types": {
-      "match": "\\b(en|en8|en16|en32|en64|u_en|u_en8|u_en16|u_en32|u_en64|thasam|thasam32|thasam64|ezhuthu|sorgal|alavu|u_alavu|boolium|inmai|v4f32|v4f64|v4i32)\\b",
+      "match": "\\b(en8|en16|en32|en64|u_en8|u_en16|u_en32|u_en64|thasam32|thasam64|ezhuthu|sorgal|alavu|u_alavu|boolium|inmai|v4f32|v4f64|v4i32)\\b",
       "name": "storage.type.primitive.iyal"
     },
     "constants": {

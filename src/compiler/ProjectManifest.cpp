@@ -462,8 +462,8 @@ namespace iyal
         }
         {
             std::ofstream ofs(projDir / "src" / "main.iyal", std::ios::binary);
-            ofs << "seku io { achiduVari }\n\n"
-                << "seyal thodakkam() : en {\n"
+            ofs << "serku io { achiduVari };\n\n"
+                << "seyal thodakkam() : en64 {\n"
                 << "    achiduVari(\"Vanakkam from " << pkgName << "!\");\n"
                 << "    thiruppu 0;\n"
                 << "}\n\n"

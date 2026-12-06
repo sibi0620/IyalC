@@ -43,18 +43,18 @@ cStrLen = strlen(s : *ezhuthu) : u_alavu;
 cAbs = seyal abs(x : en32) : en32;
 ```
 
-Then import it cleanly from any `.iyal` file using standard `seku`:
+Then import it cleanly from any `.iyal` file using standard `serku`:
 
 ```iyal
 seku my_libc { cStrLen, cAbs, malloc, free }
 seku my_libc { cAbs } ithai CB aga serku
 
-seyal thodakkam() : en {
+seyal thodakkam() : en64 {
     edu buf : *ezhuthu = malloc(16);
     free(buf);
-    edu n := cStrLen(c_sorgal!("Vanakkam")) aaga en;
-    edu a := cAbs(-15 aaga en32) aaga en;
-    edu b := CB.cAbs(-5 aaga en32) aaga en;
+    edu n := cStrLen(c_sorgal!("Vanakkam")) aaga en64;
+    edu a := cAbs(-15 aaga en32) aaga en64;
+    edu b := CB.cAbs(-5 aaga en32) aaga en64;
     thiruppu n + a + b; // 28
 }
 ```
@@ -69,13 +69,13 @@ Because Iyal's modern `sorgal` is a 16-byte length-tracked fat slice (`{ ptr : *
 
 | Iyal Type | C / C++ Equivalent | LLVM IR Type | Notes |
 |---|---|---|---|
-| `en`, `en64` | `int64_t` | `i64` | Signed 64-bit integer |
+| `en64`, `en64` | `int64_t` | `i64` | Signed 64-bit integer |
 | `en8`, `en16`, `en32` | `int8_t`, `int16_t`, `int32_t` | `i8`, `i16`, `i32` | Exact-width signed integers |
-| `u_en`, `u_en64` | `uint64_t` | `i64` | Unsigned 64-bit integer |
+| `u_en64`, `u_en64` | `uint64_t` | `i64` | Unsigned 64-bit integer |
 | `u_en8`, `u_en16`, `u_en32` | `uint8_t`, `uint16_t`, `uint32_t` | `i8`, `i16`, `i32` | Exact-width unsigned integers |
 | `alavu` | `intptr_t` / `ptrdiff_t` | `i64` (64-bit) | Signed pointer-sized int |
 | `u_alavu` | `size_t` / `uintptr_t` | `i64` (64-bit) | Unsigned pointer-sized int |
-| `thasam`, `thasam64` | `double` | `double` | 64-bit IEEE-754 float |
+| `thasam64`, `thasam64` | `double` | `double` | 64-bit IEEE-754 float |
 | `thasam32` | `float` | `float` | 32-bit IEEE-754 float |
 | `ezhuthu` | `char` / `int8_t` | `i8` | 8-bit character / byte |
 | `boolium` | `bool` / `uint8_t` | `i1` | Extended to byte at C ABI calls |
@@ -103,8 +103,8 @@ veliyil "C" seyal qsort(base : *ezhuthu, n : u_alavu, sz : u_alavu,
                         cmp : seyal(*ezhuthu, *ezhuthu) : en32) : inmai;
 
 seyal cmpEn(pa : *ezhuthu, pb : *ezhuthu) : en32 {
-    edu a := *(pa aaga *en);
-    edu b := *(pb aaga *en);
+    edu a := *(pa aaga *en64);
+    edu b := *(pb aaga *en64);
     @(a < b) enil { thiruppu -1 aaga en32; }
     @(a > b) enil { thiruppu 1 aaga en32; }
     thiruppu 0 aaga en32;

@@ -1,19 +1,19 @@
 // Iyal Standard Library: Binary Packet Buffer (std/packet.iyal)
 // Pure-Iyal cursor reader/writer for big-endian & little-endian binary protocols and game netcode.
 
-seku effi { malloc, realloc, free }
+serku effi { malloc, realloc, free };
 
 vagai PacketBuf vaguppu {
     thani:
         buf : *ezhuthu;
-        len : en;
-        cap : en;
-        rpos : en;
+        len : en64;
+        cap : en64;
+        rpos : en64;
         read_ok : boolium;
 
-        seyal ensureCap(need : en) : inmai {
+        seyal ensureCap(need : en64) : inmai {
             @(need <= suya.cap) enil { thiruppu; }
-            edu maari new_cap : en = suya.cap;
+            edu maari new_cap : en64 = suya.cap;
             @(new_cap <= 0) enil { new_cap = 64; }
             @(new_cap < need) varai { new_cap *= 2; }
             suya.buf = realloc(suya.buf, new_cap aaga u_alavu);
@@ -21,7 +21,7 @@ vagai PacketBuf vaguppu {
         }
 
     pothu:
-        uruvakku(initial_cap : en = 128) {
+        uruvakku(initial_cap : en64 = 128) {
             suya.cap = initial_cap > 0 ? initial_cap : 64;
             suya.len = 0;
             suya.rpos = 0;
@@ -29,13 +29,13 @@ vagai PacketBuf vaguppu {
             suya.buf = malloc(suya.cap aaga u_alavu);
         }
 
-        seyal fromBytes(ptr : *ezhuthu, byte_len : en) : inmai {
+        seyal fromBytes(ptr : *ezhuthu, byte_len : en64) : inmai {
             suya.len = 0;
             suya.rpos = 0;
             suya.read_ok = aam;
             @(byte_len > 0 && ptr != verumai) enil {
                 suya.ensureCap(byte_len);
-                edu maari i : en = 0;
+                edu maari i : en64 = 0;
                 @(i < byte_len) varai {
                     suya.buf[i] = ptr[i];
                     i += 1;
@@ -45,8 +45,8 @@ vagai PacketBuf vaguppu {
         }
 
         seyal dataPtr() : *ezhuthu { thiruppu suya.buf; }
-        seyal neelam() : en { thiruppu suya.len; }
-        seyal meedham() : en { thiruppu suya.len - suya.rpos; }
+        seyal neelam() : en64 { thiruppu suya.len; }
+        seyal meedham() : en64 { thiruppu suya.len - suya.rpos; }
         seyal seriyadhaa() : boolium { thiruppu suya.read_ok; }
         seyal meettamai() : inmai { suya.len = 0; suya.rpos = 0; suya.read_ok = aam; }
         seyal rewind() : inmai { suya.rpos = 0; suya.read_ok = aam; }
@@ -82,11 +82,11 @@ vagai PacketBuf vaguppu {
         }
 
         seyal writeSorgal(s : sorgal) : inmai {
-            edu slen : en = s.alavu aaga en;
+            edu slen : en64 = s.alavu aaga en64;
             suya.writeU32Be(slen aaga u_en32);
             suya.ensureCap(suya.len + slen);
             edu raw : *ezhuthu = c_sorgal!(s);
-            edu maari i : en = 0;
+            edu maari i : en64 = 0;
             @(i < slen) varai {
                 suya.buf[suya.len + i] = raw[i];
                 i += 1;
@@ -145,13 +145,13 @@ vagai PacketBuf vaguppu {
         }
 
         seyal readSorgal() : sorgal {
-            edu slen : en = suya.readU32Be() aaga en;
+            edu slen : en64 = suya.readU32Be() aaga en64;
             @(!suya.read_ok || slen < 0 || suya.rpos + slen > suya.len) enil {
                 suya.read_ok = illai;
                 thiruppu "";
             }
             edu out_buf : *ezhuthu = malloc((slen + 1) aaga u_alavu);
-            edu maari i : en = 0;
+            edu maari i : en64 = 0;
             @(i < slen) varai {
                 out_buf[i] = suya.buf[suya.rpos + i];
                 i += 1;

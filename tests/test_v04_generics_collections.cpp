@@ -62,19 +62,19 @@ static int compileFileAndRun(const std::string& src) {
 
 IYAL_TEST(v04_stack_memory_arena) {
     int rc = compileFileAndRun(R"(
-        seku ninaivu { AdukkuNinaivu }
-        seyal thodakkam() : en {
+        serku ninaivu { AdukkuNinaivu };
+        seyal thodakkam() : en64 {
             edu maari arena := AdukkuNinaivu(64);
             mudivil arena.azhikkavum();
 
             edu p1 := arena.othukku(16);
             edu p2 := arena.othukku(16);
             @(p1 == verumai || p2 == verumai) enil { thiruppu 1; }
-            edu used1 : en = arena.payanAlavu() aaga en; // 32
+            edu used1 : en64 = arena.payanAlavu() aaga en64; // 32
 
             arena.meettamai();
-            edu used2 : en = arena.payanAlavu() aaga en; // 0
-            edu rem : en = arena.meedham() aaga en;       // 64
+            edu used2 : en64 = arena.payanAlavu() aaga en64; // 0
+            edu rem : en64 = arena.meedham() aaga en64;       // 64
 
             thiruppu used1 + used2 + rem; // 96
         }
@@ -84,20 +84,20 @@ IYAL_TEST(v04_stack_memory_arena) {
 
 IYAL_TEST(v04_generic_stack_adukku) {
     int rc = compileFileAndRun(R"(
-        seku adukku { Adukku }
+        serku adukku { Adukku };
 
         seyal max_pair<T>(a : T, b : T) : T {
             @(a > b) enil { thiruppu a; }
             thiruppu b;
         }
 
-        seyal thodakkam() : en {
-            edu maari st := Adukku<en>(8);
+        seyal thodakkam() : en64 {
+            edu maari st := Adukku<en64>(8);
             mudivil st.azhikkavum();
 
             st.thallu(10);
             st.thallu(25);
-            st.thallu(max_pair<en>(7, 15)); // pushes 15
+            st.thallu(max_pair<en64>(7, 15)); // pushes 15
 
             edu top := st.paar();            // 15
             edu a := st.eduMel();           // 15
@@ -116,12 +116,11 @@ IYAL_TEST(v04_generic_stack_adukku) {
 
 IYAL_TEST(v04_generic_multitype_hashtable_attavanai) {
     int rc = compileFileAndRun(R"(
-        seku sorgal { sorgalSamam }
-        seku attavanai { Attavanai, hashSorgal, hashEn, eqEn }
+        serku attavanai { Attavanai, hashSorgal, eqSorgal, hashEn, eqEn };
 
-        seyal thodakkam() : en {
-            // Multi-type hash table 1: <sorgal, en>
-            edu maari ages := Attavanai<sorgal, en>(16, hashSorgal, sorgalSamam);
+        seyal thodakkam() : en64 {
+            // Multi-type hash table 1: <sorgal, en64>
+            edu maari ages := Attavanai<sorgal, en64>(16, hashSorgal, eqSorgal);
             mudivil ages.azhikkavum();
 
             ages.podu("Arun", 20);
@@ -133,11 +132,11 @@ IYAL_TEST(v04_generic_multitype_hashtable_attavanai) {
             ages.neekku("Arun");
             edu has_arun := ages.ulladha("Arun");   // illai
 
-            // Multi-type hash table 2: <en, en32>
-            edu maari scores := Attavanai<en, en32>(16, hashEn, eqEn);
+            // Multi-type hash table 2: <en64, en32>
+            edu maari scores := Attavanai<en64, en32>(16, hashEn, eqEn);
             mudivil scores.azhikkavum();
             scores.podu(101, 30);
-            edu s := scores.edukkavum(101, 0) aaga en; // 30
+            edu s := scores.edukkavum(101, 0) aaga en64; // 30
 
             @(!has_arun && ages.alavuKandu() == 1) enil {
                 thiruppu k_age + a_age + s; // 25 + 22 + 30 = 77

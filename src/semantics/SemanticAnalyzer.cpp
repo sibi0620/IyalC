@@ -984,20 +984,17 @@ namespace iyal
     std::unique_ptr<TypeNode> typePtrToSyntheticNode(const TypePtr &t, const SourceLocation &loc)
     {
         if (!t)
-            return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_EN);
+            return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_EN64);
         switch (t->kind)
         {
-        case TypeKind::EN: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_EN);
         case TypeKind::EN8: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_EN8);
         case TypeKind::EN16: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_EN16);
         case TypeKind::EN32: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_EN32);
         case TypeKind::EN64: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_EN64);
-        case TypeKind::UEN: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_UEN);
         case TypeKind::UEN8: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_UEN8);
         case TypeKind::UEN16: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_UEN16);
         case TypeKind::UEN32: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_UEN32);
         case TypeKind::UEN64: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_UEN64);
-        case TypeKind::THASAM: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_THASAM);
         case TypeKind::THASAM32: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_THASAM32);
         case TypeKind::THASAM64: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_THASAM64);
         case TypeKind::EZHUTHU: return std::make_unique<PrimitiveTypeNode>(loc, TokenKind::KW_EZHUTHU);
@@ -1265,6 +1262,15 @@ namespace iyal
                 outMember.sym = Symbol{origName, gt, false, true, false, it->second->loc, false, false, it->second->isPublic};
                 return true;
             }
+            if (origName == "achidu" || origName == "achiduVari")
+            {
+                auto ft = std::make_shared<Type>();
+                ft->kind = TypeKind::FUNCTION;
+                ft->returnType = types::inmai();
+                ft->isVariadic = true;
+                outMember.sym = Symbol{origName, ft, false, true, false, imp->loc, false, false, true};
+                return true;
+            }
             return false;
         };
 
@@ -1323,7 +1329,7 @@ namespace iyal
             return;
         }
 
-        // Non-module-aliased per-item renaming (`seku math { sqrt_thasam aaga sq }`)
+        // Non-module-aliased per-item renaming (`serku math { sq aaga sqrtThasam };`)
         for (const auto &spec : imp->itemSpecs)
         {
             if (spec.alias.empty() || spec.alias == spec.name)
@@ -1611,6 +1617,10 @@ namespace iyal
         }
         else if (auto *ext = dynamic_cast<const ExternDecl *>(stmt))
         {
+            if (!ext->abi.empty() && ext->abi != "C" && ext->abi != "c")
+            {
+                error(ext->loc, "Unsupported extern ABI '\"" + ext->abi + "\"'; only \"C\" is supported");
+            }
             if (lookupSymbol(ext->name))
                 return; // idempotent across imported stdlib modules
             TypePtr ft = buildFunctionType(ext->params, ext->returnType.get(), nullptr, ext->isVariadic, false);
@@ -2357,7 +2367,7 @@ namespace iyal
             {
                 exprTypes_[stmt->rangeEnd.get()] = collTy;
             }
-            elemTy = collTy->isInteger() ? collTy : types::en();
+            elemTy = collTy->isInteger() ? collTy : types::en64();
         }
         else if (collTy->kind == TypeKind::ARRAY || collTy->kind == TypeKind::SLICE)
         {
@@ -2708,11 +2718,11 @@ namespace iyal
 
         if (dynamic_cast<const IntLitExpr *>(expr))
         {
-            result = types::en();
+            result = types::en64();
         }
         else if (dynamic_cast<const FloatLitExpr *>(expr))
         {
-            result = types::thasam();
+            result = types::thasam64();
         }
         else if (dynamic_cast<const CharLitExpr *>(expr))
         {
@@ -3623,7 +3633,7 @@ namespace iyal
                         error(mc->args[0]->loc, "'" + mc->name + "!' expects integer, got '" + argTy->toString() + "'");
                     }
                 }
-                result = is32 ? types::en32() : types::en();
+                result = is32 ? types::en32() : types::en64();
             }
             else if (mc->name == "atomic_load" || mc->name == "atomic_store" ||
                      mc->name == "atomic_add" || mc->name == "atomic_cas")
@@ -3640,7 +3650,7 @@ namespace iyal
                     TypePtr ptrArg = checkExpr(mc->args[0].get());
                     if (ptrArg->kind != TypeKind::POINTER && ptrArg->kind != TypeKind::ERROR_TYPE)
                     {
-                        error(mc->args[0]->loc, "'" + mc->name + "!' first argument must be '*en'");
+                        error(mc->args[0]->loc, "'" + mc->name + "!' first argument must be '*en64'");
                     }
                     for (size_t i = 1; i < expectedArgs; ++i)
                     {
@@ -3653,7 +3663,7 @@ namespace iyal
                 }
                 result = (mc->name == "atomic_store") ? types::inmai()
                          : (mc->name == "atomic_cas") ? types::boolium()
-                                                      : types::en();
+                                                      : types::en64();
             }
             else if (mc->name == "v4f32" || mc->name == "v4f64" || mc->name == "v4i32")
             {
@@ -3741,7 +3751,7 @@ namespace iyal
                         }
                     }
                 }
-                result = types::en();
+                result = types::en64();
             }
             else
             {

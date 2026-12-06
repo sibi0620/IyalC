@@ -3,41 +3,16 @@
 // Use `c_sorgal!(s)` to obtain a null-terminated `*ezhuthu` C-string,
 // and `sorgal!(c_ptr)` to wrap a `*ezhuthu` C-string as a modern `sorgal`.
 
-seku effi { malloc, realloc, free }
-seku mudivu { Mudivu }
-seku pattiyal { Pattiyal }
-
-// O(1) length of a modern `sorgal` ("sorgalAlavu")
-seyal sorgalAlavu(s : sorgal) : u_alavu {
-    thiruppu s.alavu;
-}
-
-// Concatenates two `sorgal` values ("sorgalSer")
-seyal sorgalSer(a : sorgal, b : sorgal) : sorgal {
-    thiruppu a + b;
-}
-
-// Compares two modern `sorgal` values for equality ("sorgalSamam")
-seyal sorgalSamam(a : sorgal, b : sorgal) : boolium {
-    @(a.alavu != b.alavu) enil {
-        thiruppu illai;
-    }
-    edu maari i : u_alavu = 0;
-    @(i < a.alavu) varai {
-        @(a[i] != b[i]) enil {
-            thiruppu illai;
-        }
-        i += 1;
-    }
-    thiruppu aam;
-}
+serku effi { malloc, realloc, free };
+serku mudivu { Mudivu };
+serku pattiyal { Pattiyal };
 
 // Finds the first index of character ch in `s`, or -1 if not found ("sorgalKandu")
-seyal sorgalKandu(s : sorgal, ch : ezhuthu) : en {
+seyal sorgalKandu(s : sorgal, ch : ezhuthu) : en64 {
     edu maari i : u_alavu = 0;
     @(i < s.alavu) varai {
         @(s[i] == ch) enil {
-            thiruppu i aaga en;
+            thiruppu i aaga en64;
         }
         i += 1;
     }
@@ -56,10 +31,10 @@ seyal sorgalThodakkamUlladha(s : sorgal, prefix : sorgal) : boolium {
 }
 
 // Substring index search from offset ("sorgalKanduSub"), returns -1 if not found
-seyal sorgalKanduSub(haystack : sorgal, needle : sorgal, start : u_alavu = 0) : en {
+seyal sorgalKanduSub(haystack : sorgal, needle : sorgal, start : u_alavu = 0) : en64 {
     @(needle.alavu == 0) enil {
-        @(start > haystack.alavu) enil { thiruppu haystack.alavu aaga en; }
-        thiruppu start aaga en;
+        @(start > haystack.alavu) enil { thiruppu haystack.alavu aaga en64; }
+        thiruppu start aaga en64;
     }
     @(haystack.alavu < needle.alavu || start > haystack.alavu - needle.alavu) enil {
         thiruppu -1;
@@ -76,7 +51,7 @@ seyal sorgalKanduSub(haystack : sorgal, needle : sorgal, start : u_alavu = 0) : 
             }
             j += 1;
         }
-        @(matched) enil { thiruppu i aaga en; }
+        @(matched) enil { thiruppu i aaga en64; }
         i += 1;
     }
     thiruppu -1;
@@ -129,7 +104,7 @@ seyal sorgalLower(s : sorgal) : sorgal {
     @(i < s.alavu) varai {
         edu maari c : ezhuthu = s[i];
         @(c >= 'A' && c <= 'Z') enil {
-            c = ((c aaga en) + 32) aaga ezhuthu;
+            c = ((c aaga en64) + 32) aaga ezhuthu;
         }
         buf[i] = c;
         i += 1;
@@ -144,7 +119,7 @@ seyal sorgalUpper(s : sorgal) : sorgal {
     @(i < s.alavu) varai {
         edu maari c : ezhuthu = s[i];
         @(c >= 'a' && c <= 'z') enil {
-            c = ((c aaga en) - 32) aaga ezhuthu;
+            c = ((c aaga en64) - 32) aaga ezhuthu;
         }
         buf[i] = c;
         i += 1;
@@ -157,8 +132,8 @@ seyal sorgalSamamIgnoreCase(a : sorgal, b : sorgal) : boolium {
     @(a.alavu != b.alavu) enil { thiruppu illai; }
     edu maari i : u_alavu = 0;
     @(i < a.alavu) varai {
-        edu maari ca : en = a[i] aaga en;
-        edu maari cb : en = b[i] aaga en;
+        edu maari ca : en64 = a[i] aaga en64;
+        edu maari cb : en64 = b[i] aaga en64;
         @(ca >= 65 && ca <= 90) enil { ca += 32; }
         @(cb >= 65 && cb <= 90) enil { cb += 32; }
         @(ca != cb) enil { thiruppu illai; }
@@ -168,28 +143,28 @@ seyal sorgalSamamIgnoreCase(a : sorgal, b : sorgal) : boolium {
 }
 
 // Safe decimal integer parsing ("sorgalToEn")
-seyal sorgalToEn(raw : sorgal) : Mudivu<en, en> {
+seyal sorgalToEn(raw : sorgal) : Mudivu<en64, en64> {
     edu s : sorgal = sorgalTrim(raw);
-    @(s.alavu == 0) enil { thiruppu Mudivu<en, en>.Err(-1); }
+    @(s.alavu == 0) enil { thiruppu Mudivu<en64, en64>.Err(-1); }
     edu maari i : u_alavu = 0;
     edu maari neg : boolium = illai;
     @(s[0] == '-') enil {
         neg = aam;
         i = 1;
-    } ^(s[0] == '+') allathu enil {
+    } @(s[0] == '+') allathu enil {
         i = 1;
     }
-    @(i >= s.alavu) enil { thiruppu Mudivu<en, en>.Err(-1); }
-    edu maari val : en = 0;
+    @(i >= s.alavu) enil { thiruppu Mudivu<en64, en64>.Err(-1); }
+    edu maari val : en64 = 0;
     @(i < s.alavu) varai {
         edu c : ezhuthu = s[i];
         @(!(c >= '0' && c <= '9')) enil {
-            thiruppu Mudivu<en, en>.Err(-1);
+            thiruppu Mudivu<en64, en64>.Err(-1);
         }
-        val = val * 10 + ((c aaga en) - 48);
+        val = val * 10 + ((c aaga en64) - 48);
         i += 1;
     }
-    thiruppu Mudivu<en, en>.Ok(neg ? -val : val);
+    thiruppu Mudivu<en64, en64>.Ok(neg ? -val : val);
 }
 
 // Dynamic RAII string builder ("SorgalValar")
@@ -250,31 +225,31 @@ vagai SorgalValar vaguppu {
             suya.buf[suya.len] = '\0';
         }
 
-        seyal serkkavumEn(val : en) : inmai {
+        seyal serkkavumEn(val : en64) : inmai {
             @(val == 0) enil {
                 suya.serkkavumEzhuthu('0');
                 thiruppu;
             }
-            edu maari n : u_en = 0;
+            edu maari n : u_en64 = 0;
             @(val < 0) enil {
                 suya.serkkavumEzhuthu('-');
-                n = (0 - val) aaga u_en;
+                n = (0 - val) aaga u_en64;
             } illayanil {
-                n = val aaga u_en;
+                n = val aaga u_en64;
             }
             edu maari rev : [ezhuthu; 24] = [
                 '\0', '\0', '\0', '\0', '\0', '\0', '\0', '\0',
                 '\0', '\0', '\0', '\0', '\0', '\0', '\0', '\0',
                 '\0', '\0', '\0', '\0', '\0', '\0', '\0', '\0'
             ];
-            edu maari count : en = 0;
+            edu maari count : en64 = 0;
             @(n > 0) varai {
-                edu d : u_en = n % 10;
-                rev[count] = (48 + (d aaga en)) aaga ezhuthu;
+                edu d : u_en64 = n % 10;
+                rev[count] = (48 + (d aaga en64)) aaga ezhuthu;
                 count += 1;
                 n = n / 10;
             }
-            edu maari idx : en = count - 1;
+            edu maari idx : en64 = count - 1;
             @(idx >= 0) varai {
                 suya.serkkavumEzhuthu(rev[idx]);
                 idx -= 1;
@@ -331,7 +306,7 @@ seyal sorgalMaattru(s : sorgal, oldSub : sorgal, newSub : sorgal) : sorgal {
     edu maari sb := SorgalValar();
     edu maari pos : u_alavu = 0;
     @(pos <= s.alavu) varai {
-        edu found : en = sorgalKanduSub(s, oldSub, pos);
+        edu found : en64 = sorgalKanduSub(s, oldSub, pos);
         @(found < 0) enil {
             sb.serkkavum(s[pos..s.alavu]);
             niruthu;
@@ -357,10 +332,10 @@ seyal sorgalIsAlpha(c : ezhuthu) : boolium {
 
 // Join a Pattiyal<sorgal> using separator `sep` ("sorgalJoin")
 seyal sorgalJoin(parts : *Pattiyal<sorgal>, sep : sorgal) : sorgal {
-    edu cnt : en = parts.alavuKandu();
+    edu cnt : en64 = parts.alavuKandu();
     @(cnt <= 0) enil { thiruppu ""; }
     edu maari sb := SorgalValar();
-    edu maari i : en = 0;
+    edu maari i : en64 = 0;
     @(i < cnt) varai {
         @(i > 0) enil { sb.serkkavum(sep); }
         sb.serkkavum(parts.edukkavum(i));
@@ -370,10 +345,10 @@ seyal sorgalJoin(parts : *Pattiyal<sorgal>, sep : sorgal) : sorgal {
 }
 
 // Repeat `s` `count` times ("sorgalRepeat")
-seyal sorgalRepeat(s : sorgal, count : en) : sorgal {
+seyal sorgalRepeat(s : sorgal, count : en64) : sorgal {
     @(count <= 0 || s.alavu == 0) enil { thiruppu ""; }
     edu maari sb := SorgalValar();
-    edu maari i : en = 0;
+    edu maari i : en64 = 0;
     @(i < count) varai {
         sb.serkkavum(s);
         i += 1;
@@ -385,7 +360,7 @@ seyal sorgalRepeat(s : sorgal, count : en) : sorgal {
 seyal sorgalLines(s : sorgal) : Pattiyal<sorgal> {
     edu maari out := Pattiyal<sorgal>(8);
     edu raw := sorgalSplit(s, '\n');
-    edu maari i : en = 0;
+    edu maari i : en64 = 0;
     @(i < raw.alavuKandu()) varai {
         edu line : sorgal = raw.edukkavum(i);
         @(line.alavu > 0 && line[line.alavu - 1] == '\r') enil {
@@ -399,11 +374,11 @@ seyal sorgalLines(s : sorgal) : Pattiyal<sorgal> {
 }
 
 // Last index of `ch` in `s`, or -1 if absent ("sorgalLastIndexOf")
-seyal sorgalLastIndexOf(s : sorgal, ch : ezhuthu) : en {
+seyal sorgalLastIndexOf(s : sorgal, ch : ezhuthu) : en64 {
     edu maari i : u_alavu = s.alavu;
     @(i > 0) varai {
         i -= 1;
-        @(s[i] == ch) enil { thiruppu i aaga en; }
+        @(s[i] == ch) enil { thiruppu i aaga en64; }
     }
     thiruppu -1;
 }
@@ -417,11 +392,11 @@ seyal sorgalSubstr(s : sorgal, start : u_alavu, count : u_alavu) : sorgal {
 }
 
 // Pad string on the left / right up to `width` ("sorgalPadLeft" / "sorgalPadRight")
-seyal sorgalPadLeft(s : sorgal, width : en, padCh : ezhuthu = ' ') : sorgal {
-    @(width <= (s.alavu aaga en)) enil { thiruppu s; }
-    edu need : en = width - (s.alavu aaga en);
+seyal sorgalPadLeft(s : sorgal, width : en64, padCh : ezhuthu = ' ') : sorgal {
+    @(width <= (s.alavu aaga en64)) enil { thiruppu s; }
+    edu need : en64 = width - (s.alavu aaga en64);
     edu maari sb := SorgalValar();
-    edu maari i : en = 0;
+    edu maari i : en64 = 0;
     @(i < need) varai {
         sb.serkkavumEzhuthu(padCh);
         i += 1;
@@ -430,12 +405,12 @@ seyal sorgalPadLeft(s : sorgal, width : en, padCh : ezhuthu = ' ') : sorgal {
     thiruppu sb.sorgalAakku();
 }
 
-seyal sorgalPadRight(s : sorgal, width : en, padCh : ezhuthu = ' ') : sorgal {
-    @(width <= (s.alavu aaga en)) enil { thiruppu s; }
-    edu need : en = width - (s.alavu aaga en);
+seyal sorgalPadRight(s : sorgal, width : en64, padCh : ezhuthu = ' ') : sorgal {
+    @(width <= (s.alavu aaga en64)) enil { thiruppu s; }
+    edu need : en64 = width - (s.alavu aaga en64);
     edu maari sb := SorgalValar();
     sb.serkkavum(s);
-    edu maari i : en = 0;
+    edu maari i : en64 = 0;
     @(i < need) varai {
         sb.serkkavumEzhuthu(padCh);
         i += 1;

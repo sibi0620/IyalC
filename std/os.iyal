@@ -1,10 +1,10 @@
 // Iyal Standard Library: OS Utilities (std/os.iyal)
 // Minimal OS/CRT externs (`getenv`, `system`, `exit`, `clock`, `time`).
 
-seku effi {
+serku effi {
     getenv, system, exit, clock, time,
     iyal_env_set, iyal_os_cwd, iyal_exec_capture, free
-}
+};
 
 // Read environment variable safely ("soozhalMadhippu")
 seyal soozhalMadhippu(name : sorgal) : sorgal {
@@ -21,22 +21,22 @@ seyal soozhalUlladha(name : sorgal) : boolium {
 }
 
 // Run shell command ("kattalaiIyakku")
-seyal kattalaiIyakku(cmd : sorgal) : en {
-    thiruppu system(c_sorgal!(cmd)) aaga en;
+seyal kattalaiIyakku(cmd : sorgal) : en64 {
+    thiruppu system(c_sorgal!(cmd)) aaga en64;
 }
 
 // Terminate process ("veliyeru")
-seyal veliyeru(code : en) : inmai {
+seyal veliyeru(code : en64) : inmai {
     exit(code aaga en32);
 }
 
 // Epoch seconds ("neramSec")
-seyal neramSec() : en {
-    thiruppu time(verumai aaga *en);
+seyal neramSec() : en64 {
+    thiruppu time(verumai aaga *en64);
 }
 
 // CPU ticks ("iyakkuClock")
-seyal iyakkuClock() : en {
+seyal iyakkuClock() : en64 {
     thiruppu clock();
 }
 

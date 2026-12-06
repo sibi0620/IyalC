@@ -12,19 +12,16 @@ namespace iyal {
 struct Expr;
 
 enum class TypeKind {
-    EN,         // i64 (default signed int)
     EN8,        // i8
     EN16,       // i16
     EN32,       // i32
-    EN64,       // i64
-    UEN,        // u64 (default unsigned int)
+    EN64,       // i64 (default signed int)
     UEN8,       // u8
     UEN16,      // u16
     UEN32,      // u32
-    UEN64,      // u64
-    THASAM,     // f64 (default float)
+    UEN64,      // u64 (default unsigned int)
     THASAM32,   // f32
-    THASAM64,   // f64
+    THASAM64,   // f64 (default float)
     EZHUTHU,    // i8
     SORGAL,     // string (ptr to i8)
     ALAVU,      // isize
@@ -98,20 +95,20 @@ struct Type {
     bool hasDestructor = false;
 
     bool isInteger() const {
-        return kind == TypeKind::EN || kind == TypeKind::EN8 || kind == TypeKind::EN16 ||
+        return kind == TypeKind::EN8 || kind == TypeKind::EN16 ||
                kind == TypeKind::EN32 || kind == TypeKind::EN64 ||
-               kind == TypeKind::UEN || kind == TypeKind::UEN8 || kind == TypeKind::UEN16 ||
+               kind == TypeKind::UEN8 || kind == TypeKind::UEN16 ||
                kind == TypeKind::UEN32 || kind == TypeKind::UEN64 ||
                kind == TypeKind::ALAVU || kind == TypeKind::UALAVU;
     }
 
     bool isUnsigned() const {
-        return kind == TypeKind::UEN || kind == TypeKind::UEN8 || kind == TypeKind::UEN16 ||
+        return kind == TypeKind::UEN8 || kind == TypeKind::UEN16 ||
                kind == TypeKind::UEN32 || kind == TypeKind::UEN64 || kind == TypeKind::UALAVU;
     }
 
     bool isFloat() const {
-        return kind == TypeKind::THASAM || kind == TypeKind::THASAM32 || kind == TypeKind::THASAM64;
+        return kind == TypeKind::THASAM32 || kind == TypeKind::THASAM64;
     }
 
     unsigned bitWidth() const {
@@ -141,17 +138,14 @@ struct Type {
 
     std::string toString() const {
         switch (kind) {
-            case TypeKind::EN: return "en";
             case TypeKind::EN8: return "en8";
             case TypeKind::EN16: return "en16";
             case TypeKind::EN32: return "en32";
             case TypeKind::EN64: return "en64";
-            case TypeKind::UEN: return "u_en";
             case TypeKind::UEN8: return "u_en8";
             case TypeKind::UEN16: return "u_en16";
             case TypeKind::UEN32: return "u_en32";
             case TypeKind::UEN64: return "u_en64";
-            case TypeKind::THASAM: return "thasam";
             case TypeKind::THASAM32: return "thasam32";
             case TypeKind::THASAM64: return "thasam64";
             case TypeKind::EZHUTHU: return "ezhuthu";
@@ -244,17 +238,14 @@ inline TypePtr makePrim(TypeKind k) {
     t->kind = k;
     return t;
 }
-inline TypePtr en() { static auto t = makePrim(TypeKind::EN); return t; }
 inline TypePtr en8() { static auto t = makePrim(TypeKind::EN8); return t; }
 inline TypePtr en16() { static auto t = makePrim(TypeKind::EN16); return t; }
 inline TypePtr en32() { static auto t = makePrim(TypeKind::EN32); return t; }
 inline TypePtr en64() { static auto t = makePrim(TypeKind::EN64); return t; }
-inline TypePtr uen() { static auto t = makePrim(TypeKind::UEN); return t; }
 inline TypePtr uen8() { static auto t = makePrim(TypeKind::UEN8); return t; }
 inline TypePtr uen16() { static auto t = makePrim(TypeKind::UEN16); return t; }
 inline TypePtr uen32() { static auto t = makePrim(TypeKind::UEN32); return t; }
 inline TypePtr uen64() { static auto t = makePrim(TypeKind::UEN64); return t; }
-inline TypePtr thasam() { static auto t = makePrim(TypeKind::THASAM); return t; }
 inline TypePtr thasam32() { static auto t = makePrim(TypeKind::THASAM32); return t; }
 inline TypePtr thasam64() { static auto t = makePrim(TypeKind::THASAM64); return t; }
 inline TypePtr ezhuthu() { static auto t = makePrim(TypeKind::EZHUTHU); return t; }
@@ -297,17 +288,14 @@ inline TypePtr tuple(std::vector<TypePtr> elems) {
 
 inline TypePtr fromTokenKind(TokenKind kind) {
     switch (kind) {
-        case TokenKind::KW_EN: return en();
         case TokenKind::KW_EN8: return en8();
         case TokenKind::KW_EN16: return en16();
         case TokenKind::KW_EN32: return en32();
         case TokenKind::KW_EN64: return en64();
-        case TokenKind::KW_UEN: return uen();
         case TokenKind::KW_UEN8: return uen8();
         case TokenKind::KW_UEN16: return uen16();
         case TokenKind::KW_UEN32: return uen32();
         case TokenKind::KW_UEN64: return uen64();
-        case TokenKind::KW_THASAM: return thasam();
         case TokenKind::KW_THASAM32: return thasam32();
         case TokenKind::KW_THASAM64: return thasam64();
         case TokenKind::KW_EZHUTHU: return ezhuthu();
@@ -326,7 +314,7 @@ inline TypePtr fromTokenKind(TokenKind kind) {
 
 inline TypePtr Type::simdElementType() const {
     if (kind == TypeKind::V4F32) return types::thasam32();
-    if (kind == TypeKind::V4F64) return types::thasam();
+    if (kind == TypeKind::V4F64) return types::thasam64();
     if (kind == TypeKind::V4I32) return types::en32();
     return nullptr;
 }

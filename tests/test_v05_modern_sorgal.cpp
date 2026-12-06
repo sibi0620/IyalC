@@ -52,21 +52,21 @@ static int compileAndRun(const std::string& src) {
 
 IYAL_TEST(v05_modern_sorgal_and_c_sorgal_macro) {
     int rc = compileAndRun(R"(
-        seku sorgal { c_sorgal, sorgalSamam }
+        serku sorgal { c_sorgal };
         veliyil "C" seyal strlen(s : *ezhuthu) : u_alavu;
 
-        seyal thodakkam() : en {
+        seyal thodakkam() : en64 {
             edu msg : sorgal = "Vanakkam";
-            edu fast_len : en = msg.alavu aaga en; // O(1) -> 8
+            edu fast_len : en64 = msg.alavu aaga en64; // O(1) -> 8
 
             // Use c_sorgal! macro to pass as C string (*ezhuthu)
             edu cptr : *ezhuthu = c_sorgal!(msg);
-            edu c_len : en = strlen(cptr) aaga en; // 8
+            edu c_len : en64 = strlen(cptr) aaga en64; // 8
 
             // Convert C string back to modern sorgal with sorgal! macro
             edu wrapped : sorgal = sorgal!(c_sorgal!("Vanakkam"));
-            @(sorgalSamam(msg, wrapped)) enil {
-                thiruppu fast_len + c_len + (wrapped.alavu aaga en); // 8 + 8 + 8 = 24
+            @((msg == wrapped)) enil {
+                thiruppu fast_len + c_len + (wrapped.alavu aaga en64); // 8 + 8 + 8 = 24
             }
             thiruppu 0;
         }

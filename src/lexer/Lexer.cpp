@@ -15,17 +15,15 @@ struct KeywordEntry {
 };
 
 // Keep lexicographically sorted by text for zero-allocation binary search.
-constexpr std::array<KeywordEntry, 66> kSortedKeywords = {{
+constexpr std::array<KeywordEntry, 59> kSortedKeywords = {{
     {"aaga", TokenKind::KW_AAGA},
     {"aam", TokenKind::KW_AAM},
-    {"aga", TokenKind::KW_AGA},
     {"alavu", TokenKind::KW_ALAVU},
     {"alavu_of", TokenKind::KW_ALAVU_OF},
     {"allathu", TokenKind::KW_ALLATHU},
     {"azhi", TokenKind::KW_AZHI},
     {"boolium", TokenKind::KW_BOOLIUM},
     {"edu", TokenKind::KW_EDU},
-    {"en", TokenKind::KW_EN},
     {"en16", TokenKind::KW_EN16},
     {"en32", TokenKind::KW_EN32},
     {"en64", TokenKind::KW_EN64},
@@ -35,7 +33,6 @@ constexpr std::array<KeywordEntry, 66> kSortedKeywords = {{
     {"illai", TokenKind::KW_ILLAI},
     {"illayanil", TokenKind::KW_ILLAYANIL},
     {"inmai", TokenKind::KW_INMAI},
-    {"ithai", TokenKind::KW_ITHAI},
     {"kattamaippu", TokenKind::KW_KATTAMAIPPU},
     {"maari", TokenKind::KW_MAARI},
     {"maradha", TokenKind::KW_MARADHA},
@@ -50,8 +47,6 @@ constexpr std::array<KeywordEntry, 66> kSortedKeywords = {{
     {"poruthu", TokenKind::KW_PORUTHU},
     {"pothu", TokenKind::KW_POTHU},
     {"sei", TokenKind::KW_SEI},
-    {"seku", TokenKind::KW_SEKU},
-    {"ser", TokenKind::KW_SER},
     {"serku", TokenKind::KW_SERKU},
     {"seyal", TokenKind::KW_SEYAL},
     {"sorgal", TokenKind::KW_SORGAL},
@@ -59,14 +54,12 @@ constexpr std::array<KeywordEntry, 66> kSortedKeywords = {{
     {"sutri", TokenKind::KW_SUTRI},
     {"suya", TokenKind::KW_SUYA},
     {"thani", TokenKind::KW_THANI},
-    {"thasam", TokenKind::KW_THASAM},
     {"thasam32", TokenKind::KW_THASAM32},
     {"thasam64", TokenKind::KW_THASAM64},
     {"thiruppu", TokenKind::KW_THIRUPPU},
     {"thodakkam", TokenKind::KW_THODAKKAM},
     {"thodaru", TokenKind::KW_THODARU},
     {"u_alavu", TokenKind::KW_UALAVU},
-    {"u_en", TokenKind::KW_UEN},
     {"u_en16", TokenKind::KW_UEN16},
     {"u_en32", TokenKind::KW_UEN32},
     {"u_en64", TokenKind::KW_UEN64},
@@ -109,17 +102,14 @@ const char* tokenKindToString(TokenKind kind) {
         case TokenKind::INTERP_END: return "INTERP_END";
         case TokenKind::KW_SEYAL: return "seyal";
         case TokenKind::KW_THODAKKAM: return "thodakkam";
-        case TokenKind::KW_EN: return "en";
         case TokenKind::KW_EN8: return "en8";
         case TokenKind::KW_EN16: return "en16";
         case TokenKind::KW_EN32: return "en32";
         case TokenKind::KW_EN64: return "en64";
-        case TokenKind::KW_UEN: return "u_en";
         case TokenKind::KW_UEN8: return "u_en8";
         case TokenKind::KW_UEN16: return "u_en16";
         case TokenKind::KW_UEN32: return "u_en32";
         case TokenKind::KW_UEN64: return "u_en64";
-        case TokenKind::KW_THASAM: return "thasam";
         case TokenKind::KW_THASAM32: return "thasam32";
         case TokenKind::KW_THASAM64: return "thasam64";
         case TokenKind::KW_EZHUTHU: return "ezhuthu";
@@ -159,11 +149,7 @@ const char* tokenKindToString(TokenKind kind) {
         case TokenKind::KW_UL: return "ul";
         case TokenKind::KW_AAGA: return "aaga";
         case TokenKind::KW_VERUMAI: return "verumai";
-        case TokenKind::KW_SER: return "ser";
-        case TokenKind::KW_SEKU: return "seku";
         case TokenKind::KW_SERKU: return "serku";
-        case TokenKind::KW_ITHAI: return "ithai";
-        case TokenKind::KW_AGA: return "aga";
         case TokenKind::KW_MUDIVIL: return "mudivil";
         case TokenKind::KW_ALAVU_OF: return "alavu_of";
         case TokenKind::KW_AZHI: return "azhi";
@@ -372,13 +358,14 @@ char Lexer::parseEscape(uint32_t startLine, uint32_t startCol) {
     }
 }
 
-Token Lexer::lexString(size_t startOffset, uint32_t startLine, uint32_t startCol, bool isContinuation) {
+Token Lexer::lexString(size_t startOffset, uint32_t startLine, uint32_t startCol,
+                       bool isContinuation, bool allowInterpolation) {
     std::string val;
     while (!isAtEnd() && peek() != '"' && peek() != '\n') {
         if (peek() == '\\') {
             advance();
             val.push_back(parseEscape(line_, col_));
-        } else if (peek() == '{') {
+        } else if (allowInterpolation && peek() == '{') {
             advance(); // consume '{'
             interpBraceStack_.push_back(0);
             Token tok = makeToken(isContinuation ? TokenKind::INTERP_MID : TokenKind::INTERP_START,
@@ -447,11 +434,11 @@ Token Lexer::nextToken() {
         return lexNumber(startOff, startLine, startCol);
     }
     if (c == '"') {
-        return lexString(startOff, startLine, startCol);
+        return lexString(startOff, startLine, startCol, false, false);
     }
     if (c == '$' && peek() == '"') {
         advance(); // consume opening '"' of $"..."
-        return lexString(startOff, startLine, startCol);
+        return lexString(startOff, startLine, startCol, false, true);
     }
     if (c == '\'') {
         return lexChar(startOff, startLine, startCol);
@@ -467,7 +454,7 @@ Token Lexer::nextToken() {
             if (!interpBraceStack_.empty()) {
                 if (interpBraceStack_.back() == 0) {
                     interpBraceStack_.pop_back();
-                    return lexString(startOff, startLine, startCol, true);
+                    return lexString(startOff, startLine, startCol, true, true);
                 }
                 interpBraceStack_.back()--;
             }

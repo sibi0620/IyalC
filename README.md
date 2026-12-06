@@ -7,10 +7,10 @@
 Iyal (**இயல்**) is a statically typed, compiled systems and application language with a **Tanglish** (Tamil-transliterated + English) vocabulary, built in C++17 and targeting **LLVM 17+** (`llvm::IRBuilder` + ORC JIT).
 
 ```iyal
-seku attavanai { Attavanai, hashEn, eqEn }
+serku attavanai { Attavanai, hashEn, eqEn };
 
-seyal thodakkam() : en {
-    edu scores := Attavanai<en, en>(8, hashEn, eqEn);
+seyal thodakkam() : en64 {
+    edu scores := Attavanai<en64, en64>(8, hashEn, eqEn);
     scores.podu(42, 100);
 
     edu lang := "Iyal";
