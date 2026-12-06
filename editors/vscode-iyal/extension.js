@@ -99,6 +99,8 @@ function mapCompletionKind(lspKind) {
 
 function mapSymbolKind(lspKind) {
   switch (lspKind) {
+    case 2: return vscode.SymbolKind.Module;
+    case 3: return vscode.SymbolKind.Namespace;
     case 5: return vscode.SymbolKind.Class;
     case 6: return vscode.SymbolKind.Method;
     case 8: return vscode.SymbolKind.Field;
@@ -271,7 +273,7 @@ class IyalLspClient {
   }
 
   async syncDocument(doc) {
-    if (!doc || (doc.languageId !== 'iyal' && doc.languageId !== 'iyaleffi')) return false;
+    if (!doc || doc.languageId !== 'iyal') return false;
     const ok = await this.ensureStarted(doc.uri.fsPath);
     if (!ok) return false;
     const uriStr = doc.uri.toString();
@@ -323,15 +325,106 @@ class IyalLspClient {
   }
 }
 
+function classifyIyalHeadText(head) {
+  let i = 0;
+  const n = head.length;
+  const skipWsAndComments = () => {
+    while (i < n) {
+      const c = head[i];
+      if (c === ' ' || c === '\t' || c === '\r' || c === '\n') {
+        i++;
+      } else if (c === '/' && head[i + 1] === '/') {
+        i += 2;
+        while (i < n && head[i] !== '\n') i++;
+      } else if (c === '/' && head[i + 1] === '*') {
+        i += 2;
+        while (i < n && !(head[i] === '*' && head[i + 1] === '/')) i++;
+        if (i < n) i += 2;
+      } else {
+        break;
+      }
+    }
+  };
+  const readWord = () => {
+    skipWsAndComments();
+    const start = i;
+    while (i < n && /[a-zA-Z0-9_]/.test(head[i])) i++;
+    return head.slice(start, i);
+  };
+  const w1 = readWord();
+  if (w1 === 'thoguppu') {
+    const modName = readWord();
+    return modName ? { kind: 'module', name: modName } : null;
+  }
+  if (w1 === 'veliyil') {
+    skipWsAndComments();
+    if (head[i] === '"') {
+      i++;
+      while (i < n && head[i] !== '"' && head[i] !== '\n') i++;
+      if (head[i] === '"') i++;
+    }
+    if (readWord() === 'thoguppu') {
+      const modName = readWord();
+      return modName ? { kind: 'ffi', name: modName } : null;
+    }
+  }
+  return null;
+}
+
+function classifyIyalUri(uri) {
+  if (!uri || uri.scheme !== 'file' || !uri.fsPath || !uri.fsPath.toLowerCase().endsWith('.iyal')) {
+    return null;
+  }
+  const openDoc = vscode.workspace.textDocuments.find((d) => d.uri.toString() === uri.toString());
+  if (openDoc) {
+    const head = openDoc.getText(new vscode.Range(0, 0, Math.min(40, openDoc.lineCount), 0));
+    return classifyIyalHeadText(head);
+  }
+  try {
+    const fd = fs.openSync(uri.fsPath, 'r');
+    try {
+      const buf = Buffer.alloc(2048);
+      const bytesRead = fs.readSync(fd, buf, 0, buf.length, 0);
+      return classifyIyalHeadText(buf.slice(0, bytesRead).toString('utf8'));
+    } finally {
+      fs.closeSync(fd);
+    }
+  } catch {
+    return null;
+  }
+}
+
 function activate(context) {
   const output = vscode.window.createOutputChannel('Iyal Language Server');
   const diagnostics = vscode.languages.createDiagnosticCollection('iyal');
   const client = new IyalLspClient(output, diagnostics);
-  const selector = [{ language: 'iyal' }, { language: 'iyaleffi' }];
+  const selector = [{ language: 'iyal' }];
+  const decoEmitter = new vscode.EventEmitter();
+
+  const decoProvider = vscode.window.registerFileDecorationProvider({
+    onDidChangeFileDecorations: decoEmitter.event,
+    provideFileDecoration(uri) {
+      const info = classifyIyalUri(uri);
+      if (!info) return undefined;
+      if (info.kind === 'ffi') {
+        return new vscode.FileDecoration(
+          'FF',
+          `Iyal FFI Module (${info.name})`,
+          new vscode.ThemeColor('charts.blue')
+        );
+      }
+      return new vscode.FileDecoration(
+        'M',
+        `Iyal Module (${info.name})`,
+        new vscode.ThemeColor('charts.green')
+      );
+    },
+  });
 
   const changeTimers = new Map();
   const scheduleSync = (doc) => {
-    if (!doc || (doc.languageId !== 'iyal' && doc.languageId !== 'iyaleffi')) return;
+    if (!doc || doc.languageId !== 'iyal') return;
+    decoEmitter.fire(doc.uri);
     const key = doc.uri.toString();
     if (changeTimers.has(key)) clearTimeout(changeTimers.get(key));
     changeTimers.set(key, setTimeout(() => {
@@ -347,7 +440,15 @@ function activate(context) {
   context.subscriptions.push(
     output,
     diagnostics,
-    vscode.workspace.onDidOpenTextDocument((doc) => client.syncDocument(doc)),
+    decoEmitter,
+    decoProvider,
+    vscode.workspace.onDidOpenTextDocument((doc) => {
+      if (doc.languageId === 'iyal') decoEmitter.fire(doc.uri);
+      client.syncDocument(doc);
+    }),
+    vscode.workspace.onDidSaveTextDocument((doc) => {
+      if (doc.languageId === 'iyal') decoEmitter.fire(doc.uri);
+    }),
     vscode.workspace.onDidChangeTextDocument((ev) => scheduleSync(ev.document)),
     vscode.workspace.onDidCloseTextDocument((doc) => client.closeDocument(doc)),
 
@@ -386,7 +487,7 @@ function activate(context) {
           });
         },
       },
-      '.', ':', ' ', '{', ',', '$'
+      '.', ':', ' ', '{', ','
     ),
 
     vscode.languages.registerDefinitionProvider(selector, {

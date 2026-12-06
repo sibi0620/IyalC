@@ -1,7 +1,9 @@
 // Iyal Standard Library: Low-level System Calls (std/syscalls.iyal)
 // Raw OS/CRT file descriptor & process syscalls (`open`, `read`, `write`, `close`, `lseek`, `getpid`).
 
-serku effi { open, read, write, close, lseek, getpid, iyal_mmap_anon, iyal_munmap_anon };
+thoguppu syscalls;
+
+serku ffi { open, read, write, close, lseek, getpid, iyal_mmap_anon, iyal_munmap_anon };
 
 maradha FD_STDIN  : en32 = 0;
 maradha FD_STDOUT : en32 = 1;

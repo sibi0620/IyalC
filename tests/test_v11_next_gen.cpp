@@ -427,6 +427,8 @@ seyal thodakkam() : en64 { thiruppu good_fn(aam); }
     fs::create_directories(tmpDir, ec);
 
     writeTextFile(tmpDir / "helper_mod.iyal", R"(
+thoguppu helper_mod;
+
 seyal mul3(x : en64) : en64 {
     thiruppu x * 3;
 }
@@ -646,6 +648,8 @@ seyal thodakkam() : en64 {
 
         fs::path repoDir = gitRoot / "remote_pkg";
         writeTextFile(repoDir / "src" / "gmath.iyal", R"(
+thoguppu gmath;
+
 seyal git_double(x : en64) : en64 {
     thiruppu x * 2;
 }
@@ -764,11 +768,13 @@ seyal thodakkam() : en64 {
 )");
     IYAL_ASSERT_EQ(rcNoImport, 55);
 
-    // 2b. Dedicated `.iyaleffi` external FFI module (`c_bridge.iyaleffi`) & `std/effi.iyaleffi`
+    // 2b. Unified `.iyal` external FFI module (`veliyil thoguppu c_bridge;`) & `std/ffi.iyal`
     {
-        fs::path effiFile = tmpDir / "c_bridge.iyaleffi";
+        fs::path effiFile = tmpDir / "c_bridge.iyal";
         writeTextFile(effiFile, R"(
-// External C FFI declarations without `veliyil`
+veliyil thoguppu c_bridge;
+
+// External C FFI declarations without repeating `veliyil`
 cStrLen = strlen(s : *ezhuthu) : u_alavu;
 cAbs = seyal abs(x : en32) : en32;
 malloc(bytes : u_alavu) : *ezhuthu;
@@ -777,7 +783,7 @@ free(ptr : *ezhuthu) : inmai;
         fs::path effiCaller = tmpDir / "effi_caller.iyal";
         writeTextFile(effiCaller, R"(
 serku c_bridge { cStrLen, cAbs };
-serku effi { malloc, free };
+serku ffi { malloc, free };
 serku CB aaga c_bridge { cAbs };
 seyal thodakkam() : en64 {
     edu mem : *ezhuthu = malloc(16);
@@ -789,6 +795,8 @@ seyal thodakkam() : en64 {
 }
 )");
         IYAL_ASSERT_EQ(runShellCmd("\"" + iyalc + "\" --run \"" + effiCaller.string() + "\""), 42);
+        // Running a `thoguppu` / `veliyil thoguppu` module directly as an executable must fail cleanly
+        IYAL_ASSERT(runShellCmd("\"" + iyalc + "\" --run \"" + effiFile.string() + "\"") != 0);
     }
 
     // 3. Compile-time errors: wrong `%` count, non-literal format, void argument
@@ -1059,7 +1067,7 @@ seyal thodakkam() : en64 {
     edu rng := Xorshift64(12345);
     edu rVal := rng.nextRange(10, 20);
     @(bv1.startsWith(bvPre) && bvPre.equals(sorgalToBytes(bvStr)) &&
-      (pathStem("/dir/main.iyal") == "main") && pathHasExt("app.iyaleffi", ".iyaleffi") &&
+      (pathStem("/dir/main.iyal") == "main") && pathHasExt("app.iyal", ".iyal") &&
       (d2 > 4.9 && d2 < 5.1) && (d3 > 4.9 && d3 < 5.1) && (n2.x > 0.59 && m3.y > 9.9) &&
       (rVal >= 10 && rVal <= 20)) enil {
         score += 15; // 100
@@ -1479,7 +1487,7 @@ static bool test_bindgen_header_only_and_icon()
         "#endif\n"
         "#endif\n");
 
-    fs::path effiPath = tmpDir / "mini_hdr.iyaleffi";
+    fs::path effiPath = tmpDir / "mini_hdr.iyal";
     fs::path shimPath = tmpDir / "mini_hdr_shim.c";
 
     int genRc = 0;
@@ -1670,6 +1678,19 @@ seyal thodakkam() : en64 {
         return "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
     };
 
+    std::string modSrc =
+        "thoguppu sample_mod;\n"
+        "serku ffi { malloc };\n"
+        "seyal modHelper(x : en64) : en64 => x + 1;\n";
+    fs::path modDoc = tmpDir / "sample_mod.iyal";
+    writeTextFile(modDoc, modSrc);
+    std::string modUri = "file:///" + modDoc.generic_string();
+#ifdef _WIN32
+    if (modUri.size() > 10 && modUri[9] == ':') modUri = modUri.substr(0, 9) + "%3A" + modUri.substr(10);
+#else
+    modUri = "file://" + modDoc.generic_string();
+#endif
+
     std::string stdinData;
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}");
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
@@ -1683,6 +1704,17 @@ seyal thodakkam() : en64 {
     // cross-module definition on `clampEn` inside `serku kanitham { clampEn };` -> line 0, char 18
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":\"" +
                         esc(uri) + "\"},\"position\":{\"line\":0,\"character\":18}}}");
+    // Open a `thoguppu` module and check documentSymbol, thoguppu/ffi hover, and completion (no `thodakkam`)
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(modUri) + "\",\"languageId\":\"iyal\",\"version\":1,\"text\":\"" + esc(modSrc) + "\"}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"textDocument/documentSymbol\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(modUri) + "\"}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(modUri) + "\"},\"position\":{\"line\":0,\"character\":10}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(modUri) + "\"},\"position\":{\"line\":1,\"character\":7}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(modUri) + "\"},\"position\":{\"line\":2,\"character\":0}}}");
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"shutdown\"}");
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
 
@@ -1700,6 +1732,13 @@ seyal thodakkam() : en64 {
     IYAL_ASSERT(lspOut.find("\"name\":\"Box\"") != std::string::npos);
     IYAL_ASSERT(lspOut.find("\"name\":\"addPair\"") != std::string::npos);
     IYAL_ASSERT(lspOut.find("kanitham.iyal") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("\"name\":\"sample_mod\",\"detail\":\"thoguppu (Iyal module)\",\"kind\":2") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("thoguppu sample_mod;") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("serku ffi;") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("FFI Module") != std::string::npos);
+    size_t compPos = lspOut.find("\"id\":9,\"result\":");
+    IYAL_ASSERT(compPos != std::string::npos);
+    IYAL_ASSERT(lspOut.find("\"label\":\"thodakkam\"", compPos) == std::string::npos);
     return true;
 }
 

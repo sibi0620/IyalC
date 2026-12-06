@@ -79,6 +79,12 @@ void Parser::reportError(const SourceLocation& loc, const std::string& msg, cons
 
 const Token& Parser::expect(TokenKind kind, const std::string& msg, const std::string& hint) {
     if (check(kind)) return advance();
+    if (check(TokenKind::KW_THOGUPPU)) {
+        reportError(peek().loc,
+                    "'thoguppu' module declaration must appear at the top of the file");
+        throw ParsePanic();
+    }
+
     reportError(peek().loc, msg + " (found '" + peek().lexeme + "')", hint);
     throw ParsePanic();
 }
@@ -120,6 +126,7 @@ void Parser::synchronizeTopLevel() {
             case TokenKind::KW_MARADHA:
             case TokenKind::KW_SOTHANAI:
             case TokenKind::KW_VELIYIL:
+            case TokenKind::KW_THOGUPPU:
             case TokenKind::KW_SERKU:
             case TokenKind::AT:
                 return;
@@ -131,36 +138,72 @@ void Parser::synchronizeTopLevel() {
 
 std::unique_ptr<Program> Parser::parseProgram() {
     auto prog = std::make_unique<Program>();
-    while (!isAtEnd()) {
+
+    // Optional module header at top of file:
+    //   thoguppu <name>;
+    //   veliyil ["C"] thoguppu <name>;
+    if (check(TokenKind::KW_THOGUPPU) ||
+        (check(TokenKind::KW_VELIYIL) &&
+         (peek(1).kind == TokenKind::KW_THOGUPPU ||
+          (peek(1).kind == TokenKind::STRING_LIT && peek(2).kind == TokenKind::KW_THOGUPPU)))) {
         try {
-            parseTopLevelInto(prog->declarations);
+            prog->moduleLoc = peek().loc;
+            if (match(TokenKind::KW_VELIYIL)) {
+                if (check(TokenKind::STRING_LIT)) {
+                    std::string abi = advance().strVal;
+                    if (abi != "C" && abi != "c") {
+                        reportError(previous().loc,
+                                    "Unsupported FFI module ABI '\"" + abi + "\"'; only \"C\" is supported");
+                    }
+                }
+                prog->isFfiModule = true;
+            }
+            expect(TokenKind::KW_THOGUPPU, "Expected 'thoguppu'");
+            if (check(TokenKind::IDENT) || check(TokenKind::KW_SORGAL) || check(TokenKind::KW_PATTIYAL)) {
+                prog->moduleName = advance().lexeme;
+            } else {
+                reportError(peek().loc, "Expected module name after 'thoguppu'");
+                throw ParsePanic();
+            }
+            expect(TokenKind::SEMICOLON, "Expected ';' after 'thoguppu' declaration");
+            prog->isModule = true;
         } catch (const ParsePanic&) {
             synchronizeTopLevel();
         }
     }
-    return prog;
-}
 
-std::unique_ptr<Program> Parser::parseEffiProgram() {
-    auto prog = std::make_unique<Program>();
     while (!isAtEnd()) {
         try {
-            SourceLocation loc = peek().loc;
-            size_t savedPos = pos_;
-            bool isPublic = true;
-            if (match(TokenKind::KW_POTHU)) {
-                isPublic = true;
-            } else if (match(TokenKind::KW_THANI)) {
-                isPublic = false;
-            }
-            if (check(TokenKind::AT) || check(TokenKind::KW_VAGAI) ||
-                check(TokenKind::KW_MARADHA) || check(TokenKind::KW_SERKU)) {
-                pos_ = savedPos;
-                parseTopLevelInto(prog->declarations);
-            } else if (check(TokenKind::KW_VELIYIL)) {
-                parseExternDeclInto(prog->declarations, isPublic);
+            if (prog->isFfiModule) {
+                SourceLocation loc = peek().loc;
+                size_t savedPos = pos_;
+                bool isPublic = true;
+                if (match(TokenKind::KW_POTHU)) {
+                    isPublic = true;
+                } else if (match(TokenKind::KW_THANI)) {
+                    isPublic = false;
+                }
+                if (check(TokenKind::AT) || check(TokenKind::KW_VAGAI) ||
+                    check(TokenKind::KW_MARADHA) || check(TokenKind::KW_SERKU)) {
+                    pos_ = savedPos;
+                    parseTopLevelInto(prog->declarations);
+                } else if (check(TokenKind::KW_VELIYIL)) {
+                    parseExternDeclInto(prog->declarations, isPublic);
+                } else {
+                    prog->declarations.push_back(parseExternSignature("C", loc, isPublic, /*requireSeyal=*/false));
+                }
             } else {
-                prog->declarations.push_back(parseExternSignature("C", loc, isPublic, /*requireSeyal=*/false));
+                size_t beforeCount = prog->declarations.size();
+                parseTopLevelInto(prog->declarations);
+                if (prog->isModule) {
+                    for (size_t di = beforeCount; di < prog->declarations.size(); ++di) {
+                        if (auto* fn = dynamic_cast<const FuncDecl*>(prog->declarations[di].get());
+                            fn && fn->name == "thodakkam") {
+                            reportError(fn->loc,
+                                        "Module '" + prog->moduleName + "' cannot define 'thodakkam' entry point");
+                        }
+                    }
+                }
             }
         } catch (const ParsePanic&) {
             synchronizeTopLevel();
@@ -286,6 +329,12 @@ std::unique_ptr<Stmt> Parser::parseTopLevelDecl() {
         return td;
     }
 
+    if (check(TokenKind::KW_THOGUPPU)) {
+        reportError(peek().loc,
+                    "'thoguppu' module declaration must appear at the top of the file");
+        throw ParsePanic();
+    }
+
     reportError(peek().loc,
                 "Expected top-level declaration ('seyal', 'vagai', 'maradha', 'veliyil', or 'serku')",
                 "Wrap executable statements inside 'seyal thodakkam() : en64 { ... }'");
@@ -317,7 +366,13 @@ std::unique_ptr<ImportDecl> Parser::parseImportDecl() {
         }
         decl->libName = std::move(modPath);
     } else {
-        reportError(peek().loc, "Expected library name or path after 'serku' (found '" + peek().lexeme + "')");
+        if (check(TokenKind::KW_THOGUPPU)) {
+        reportError(peek().loc,
+                    "'thoguppu' module declaration must appear at the top of the file");
+        throw ParsePanic();
+    }
+
+    reportError(peek().loc, "Expected library name or path after 'serku' (found '" + peek().lexeme + "')");
         throw ParsePanic();
     }
 
@@ -433,7 +488,13 @@ std::unique_ptr<FuncDecl> Parser::parseFuncDecl(bool isPublic) {
     } else if (check(TokenKind::IDENT)) {
         name = advance().lexeme;
     } else {
-        reportError(peek().loc, "Expected function name or 'thodakkam' after 'seyal'");
+        if (check(TokenKind::KW_THOGUPPU)) {
+        reportError(peek().loc,
+                    "'thoguppu' module declaration must appear at the top of the file");
+        throw ParsePanic();
+    }
+
+    reportError(peek().loc, "Expected function name or 'thodakkam' after 'seyal'");
         throw ParsePanic();
     }
 
@@ -583,6 +644,12 @@ std::unique_ptr<Stmt> Parser::parseTypeDecl() {
         alias->name = nameTok.lexeme;
         alias->targetType = std::move(target);
         return alias;
+    }
+
+    if (check(TokenKind::KW_THOGUPPU)) {
+        reportError(peek().loc,
+                    "'thoguppu' module declaration must appear at the top of the file");
+        throw ParsePanic();
     }
 
     reportError(peek().loc,
@@ -830,6 +897,12 @@ std::unique_ptr<TypeNode> Parser::parseType() {
         return std::make_unique<NamedTypeNode>(loc, std::move(n), std::move(typeArgs), std::move(qualifier));
     }
 
+    if (check(TokenKind::KW_THOGUPPU)) {
+        reportError(peek().loc,
+                    "'thoguppu' module declaration must appear at the top of the file");
+        throw ParsePanic();
+    }
+
     reportError(peek().loc, "Expected type name");
     throw ParsePanic();
 }
@@ -912,7 +985,13 @@ std::unique_ptr<DestructureDeclStmt> Parser::parseDestructureDecl() {
         expect(TokenKind::RBRACE, "Expected '}' at end of destructuring pattern");
     }
     if (!match(TokenKind::COLON_EQ) && !match(TokenKind::EQ)) {
-        reportError(peek().loc, "Expected ':=' or '=' after destructuring pattern");
+        if (check(TokenKind::KW_THOGUPPU)) {
+        reportError(peek().loc,
+                    "'thoguppu' module declaration must appear at the top of the file");
+        throw ParsePanic();
+    }
+
+    reportError(peek().loc, "Expected ':=' or '=' after destructuring pattern");
         throw ParsePanic();
     }
     stmt->initializer = parseExpr();
@@ -941,7 +1020,13 @@ std::unique_ptr<VarDeclStmt> Parser::parseVarDecl(bool isConst) {
         expect(TokenKind::EQ, "Expected '=' after type annotation in declaration");
         decl->initializer = parseExpr();
     } else {
+        if (check(TokenKind::KW_THOGUPPU)) {
         reportError(peek().loc,
+                    "'thoguppu' module declaration must appear at the top of the file");
+        throw ParsePanic();
+    }
+
+    reportError(peek().loc,
                     "Expected ': Type =' or ':=' in variable declaration",
                     "Use 'edu y := 2.0;' for type inference or 'edu maari x : en64 = 32;' for explicit type");
         throw ParsePanic();
@@ -953,7 +1038,13 @@ std::unique_ptr<VarDeclStmt> Parser::parseVarDecl(bool isConst) {
 
 std::unique_ptr<Expr> Parser::parseCondMarker() {
     if (!match(TokenKind::AT)) {
-        reportError(peek().loc, "Expected '@' before condition '(...)'");
+        if (check(TokenKind::KW_THOGUPPU)) {
+        reportError(peek().loc,
+                    "'thoguppu' module declaration must appear at the top of the file");
+        throw ParsePanic();
+    }
+
+    reportError(peek().loc, "Expected '@' before condition '(...)'");
         throw ParsePanic();
     }
     expect(TokenKind::LPAREN, "Expected '(' after condition marker");
@@ -971,6 +1062,12 @@ std::unique_ptr<Stmt> Parser::parseCondStartStmt() {
     }
     if (match(TokenKind::KW_VARAI)) {
         return parseWhileStmt(std::move(cond), loc);
+    }
+
+    if (check(TokenKind::KW_THOGUPPU)) {
+        reportError(peek().loc,
+                    "'thoguppu' module declaration must appear at the top of the file");
+        throw ParsePanic();
     }
 
     reportError(peek().loc,
@@ -1140,7 +1237,13 @@ std::unique_ptr<MatchStmt> Parser::parseMatchStmt() {
         } else if (match(TokenKind::KW_MATRAVAI)) {
             stmt->defaultArm = parseBlock();
         } else {
-            reportError(peek().loc, "Expected 'nilai' or 'matravai' inside 'poruthu' block");
+            if (check(TokenKind::KW_THOGUPPU)) {
+        reportError(peek().loc,
+                    "'thoguppu' module declaration must appear at the top of the file");
+        throw ParsePanic();
+    }
+
+    reportError(peek().loc, "Expected 'nilai' or 'matravai' inside 'poruthu' block");
             throw ParsePanic();
         }
     }
@@ -1483,7 +1586,13 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
             if (check(TokenKind::IDENT) || check(TokenKind::KW_ALAVU) || check(TokenKind::INT_LIT)) {
                 memName = advance().lexeme;
             } else {
-                reportError(peek().loc, "Expected member name after '.' (found '" + peek().lexeme + "')");
+                if (check(TokenKind::KW_THOGUPPU)) {
+        reportError(peek().loc,
+                    "'thoguppu' module declaration must appear at the top of the file");
+        throw ParsePanic();
+    }
+
+    reportError(peek().loc, "Expected member name after '.' (found '" + peek().lexeme + "')");
                 throw ParsePanic();
             }
             if (auto* qualId = dynamic_cast<IdentExpr*>(expr.get());

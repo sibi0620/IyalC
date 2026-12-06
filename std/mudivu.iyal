@@ -2,6 +2,8 @@
 // "Thervu<T>" = Option<T> (Ulladhu / Illai)
 // "Mudivu<T, E>" = Result<T, E> (Ok / Err)
 
+thoguppu mudivu;
+
 vagai Thervu<T> pattiyal {
     Ulladhu(T),
     Illai

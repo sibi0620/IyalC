@@ -89,6 +89,16 @@ int CompilerPipeline::compileOrRunFile(const CompileOptions& opts, ModuleCache* 
     timings.lexParseMs = elapsedMs(t0, t1);
 
     // Stage 2: Module Graph Resolution & Source Registration
+    if (!diag.hasErrors() && program->isModule &&
+        !opts.emitObj && !opts.emitLib && !opts.emitShared &&
+        !opts.testMode && !opts.emitLLVM && !opts.emitMIR) {
+        diag.reportError(program->moduleLoc,
+                         "Cannot build or run module '" + program->moduleName + "' directly as an executable",
+                         "Import it via 'serku' from a program with 'thodakkam', or use '--test' / '-c' / '--lib' / '--shared'");
+        diag.printAll(std::cerr);
+        return 1;
+    }
+
     ModuleLoader loader(searchDirs, modCache, opts.packageRoots);
     if (!diag.hasErrors()) {
         if (!loader.resolveImports(*program, opts.inputPath)) {

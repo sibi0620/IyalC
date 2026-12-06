@@ -3,7 +3,9 @@
 // Use `c_sorgal!(s)` to obtain a null-terminated `*ezhuthu` C-string,
 // and `sorgal!(c_ptr)` to wrap a `*ezhuthu` C-string as a modern `sorgal`.
 
-serku effi { malloc, realloc, free };
+thoguppu sorgal;
+
+serku ffi { malloc, realloc, free };
 serku mudivu { Mudivu };
 serku pattiyal { Pattiyal };
 

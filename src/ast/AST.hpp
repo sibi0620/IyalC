@@ -497,6 +497,10 @@ struct ImportDecl : Decl {
 };
 
 struct Program {
+    bool isModule = false;
+    bool isFfiModule = false;
+    std::string moduleName;
+    SourceLocation moduleLoc;
     std::vector<std::unique_ptr<Stmt>> declarations;
 };
 

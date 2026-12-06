@@ -1,11 +1,13 @@
 // Iyal Standard Library: HTTP/1.1 Parser & Client/Response Helpers (std/http.iyal)
 // Pure-Iyal HTTP/1.1 parser & formatter over std/sorgal and std/net.
 
+thoguppu http;
+
 serku sorgal { SorgalValar, sorgalSamamIgnoreCase, sorgalKanduSub, sorgalTrim, sorgalToEn };
 serku mudivu { Mudivu };
 serku net { ValaiThodarbu };
 
-serku effi { malloc, free };
+serku ffi { malloc, free };
 
 vagai HttpKori kattamaippu {
     method : sorgal;

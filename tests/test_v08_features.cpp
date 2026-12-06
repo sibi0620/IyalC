@@ -361,6 +361,8 @@ IYAL_TEST(mD_project_manifest_tool) {
     };
 
     writeText(tmpRoot / "mydep" / "src" / "mydep.iyal", R"(
+thoguppu mydep;
+
 seyal triple(x : en64) : en64 {
     thiruppu x * 3;
 }

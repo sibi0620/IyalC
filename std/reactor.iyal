@@ -1,7 +1,9 @@
 // Iyal Standard Library: Non-Blocking Event-Loop Reactor (std/reactor.iyal)
 // Multiplexes multiple TCP/UDP sockets in a single thread using poll/WSAPoll.
 
-serku effi { malloc, free, iyal_net_poll_multi };
+thoguppu reactor;
+
+serku ffi { malloc, free, iyal_net_poll_multi };
 
 maradha REACTOR_READ : en32 = 1;
 maradha REACTOR_WRITE : en32 = 2;

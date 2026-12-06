@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <cctype>
 #include <cstdlib>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <functional>
@@ -257,7 +258,7 @@ struct DocState {
 struct ModuleEntry {
     std::string name;
     std::string filePath;
-    bool isEffi = false;
+    bool isFfi = false;
 };
 
 struct ModuleExportItem {
@@ -469,6 +470,31 @@ std::vector<std::string> collectSearchDirs(const std::string& filePath,
     return dirs;
 }
 
+bool probeModuleHeader(const fs::path& p, bool& outIsFfi) {
+    outIsFfi = false;
+    std::ifstream ifs(p, std::ios::binary);
+    if (!ifs) return false;
+    std::string head(2048, '\0');
+    ifs.read(&head[0], static_cast<std::streamsize>(head.size()));
+    head.resize(static_cast<size_t>(ifs.gcount()));
+    iyal::Lexer lex(head, p.string());
+    iyal::Token t1 = lex.nextToken();
+    if (t1.kind == iyal::TokenKind::KW_THOGUPPU) return true;
+    if (t1.kind == iyal::TokenKind::KW_VELIYIL) {
+        iyal::Token t2 = lex.nextToken();
+        if (t2.kind == iyal::TokenKind::KW_THOGUPPU) {
+            outIsFfi = true;
+            return true;
+        }
+        if (t2.kind == iyal::TokenKind::STRING_LIT &&
+            lex.nextToken().kind == iyal::TokenKind::KW_THOGUPPU) {
+            outIsFfi = true;
+            return true;
+        }
+    }
+    return false;
+}
+
 std::vector<ModuleEntry> listAvailableModules(const std::vector<std::string>& searchDirs) {
     std::vector<ModuleEntry> out;
     std::unordered_set<std::string> seen;
@@ -477,11 +503,12 @@ std::vector<ModuleEntry> listAvailableModules(const std::vector<std::string>& se
         if (!fs::exists(dir, ec) || !fs::is_directory(dir, ec)) return;
         for (const auto& entry : fs::directory_iterator(dir, ec)) {
             if (!entry.is_regular_file(ec)) continue;
-            auto ext = entry.path().extension().string();
-            if (ext != ".iyal" && ext != ".iyaleffi") continue;
+            if (entry.path().extension() != ".iyal") continue;
+            bool isFfi = false;
+            if (!probeModuleHeader(entry.path(), isFfi)) continue;
             std::string stem = entry.path().stem().string();
             if (seen.insert(stem).second) {
-                out.push_back({stem, entry.path().string(), ext == ".iyaleffi"});
+                out.push_back({stem, entry.path().string(), isFfi});
             }
         }
     };
@@ -502,12 +529,27 @@ std::vector<ModuleExportItem> listModuleExports(const std::string& modName,
     std::vector<ModuleExportItem> exports;
     auto mods = listAvailableModules(searchDirs);
     std::string targetFile;
-    bool isEffi = false;
     for (const auto& m : mods) {
         if (m.name == modName) {
             targetFile = m.filePath;
-            isEffi = m.isEffi;
             break;
+        }
+    }
+    if (targetFile.empty()) {
+        // Also support sub-module paths such as `engine/math/vec` or `engine/physics`
+        for (const auto& d : searchDirs) {
+            std::error_code ec;
+            for (const fs::path& cand : {fs::path(d) / (modName + ".iyal"),
+                                         fs::path(d) / modName / "mod.iyal",
+                                         fs::path(d) / modName / "index.iyal",
+                                         fs::path(d) / "std" / (modName + ".iyal")}) {
+                bool isFfi = false;
+                if (fs::exists(cand, ec) && fs::is_regular_file(cand, ec) && probeModuleHeader(cand, isFfi)) {
+                    targetFile = cand.string();
+                    break;
+                }
+            }
+            if (!targetFile.empty()) break;
         }
     }
     if (targetFile.empty()) return exports;
@@ -526,7 +568,7 @@ std::vector<ModuleExportItem> listModuleExports(const std::string& modName,
         iyal::Lexer lex(srcText, targetFile);
         auto tokens = lex.tokenizeAll();
         iyal::Parser parser(std::move(tokens));
-        auto parsed = isEffi ? parser.parseEffiProgram() : parser.parseProgram();
+        auto parsed = parser.parseProgram();
         if (!parser.hasErrors()) {
             prog = std::shared_ptr<const iyal::Program>(std::move(parsed));
             modCache.parsedModules[targetFile] = prog;
@@ -567,6 +609,10 @@ std::vector<ModuleExportItem> listModuleExports(const std::string& modName,
             }
         }
     }
+    if (modName == "io") {
+        exports.push_back({"achidu", 3, "Built-in inline formatter", {}});
+        exports.push_back({"achiduVari", 3, "Built-in line formatter", {}});
+    }
     return exports;
 }
 
@@ -585,35 +631,64 @@ std::string linePrefixAt(const std::string& text, int line0, int char0, std::str
     return text.substr(idx, cursor - idx);
 }
 
-bool parseImportLineContext(const std::string& lineText, std::string& outModName, bool& outInBraces, bool& outTypingMod) {
+bool extractImportHeaderInfo(const std::string& text, std::string& outModName, size_t& outAfterModPos) {
     size_t i = 0;
-    while (i < lineText.size() && std::isspace(static_cast<unsigned char>(lineText[i]))) ++i;
-    if (lineText.compare(i, 5, "serku") != 0 ||
-        (i + 5 < lineText.size() && !std::isspace(static_cast<unsigned char>(lineText[i + 5])))) {
+    while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i]))) ++i;
+    for (const char* vis : {"pothu", "thani"}) {
+        size_t len = std::strlen(vis);
+        if (text.compare(i, len, vis) == 0 && i + len < text.size() &&
+            std::isspace(static_cast<unsigned char>(text[i + len]))) {
+            i += len;
+            while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i]))) ++i;
+            break;
+        }
+    }
+    if (text.compare(i, 5, "serku") != 0 ||
+        (i + 5 < text.size() && !std::isspace(static_cast<unsigned char>(text[i + 5])))) {
         return false;
     }
     i += 5;
-    while (i < lineText.size() && std::isspace(static_cast<unsigned char>(lineText[i]))) ++i;
+    while (i < text.size() && std::isspace(static_cast<unsigned char>(text[i]))) ++i;
 
-    size_t modStart = i;
-    while (i < lineText.size() && (std::isalnum(static_cast<unsigned char>(lineText[i])) || lineText[i] == '_')) ++i;
-    std::string firstWord = lineText.substr(modStart, i - modStart);
+    auto readModWord = [&](size_t& pos, bool allowPath) {
+        size_t start = pos;
+        while (pos < text.size() &&
+               (std::isalnum(static_cast<unsigned char>(text[pos])) || text[pos] == '_' ||
+                (allowPath && (text[pos] == '.' || text[pos] == '/')))) {
+            ++pos;
+        }
+        std::string w = text.substr(start, pos - start);
+        if (allowPath) {
+            for (char& ch : w) {
+                if (ch == '.') ch = '/';
+            }
+        }
+        return w;
+    };
+
+    std::string firstWord = readModWord(i, true);
     size_t j = i;
-    while (j < lineText.size() && std::isspace(static_cast<unsigned char>(lineText[j]))) ++j;
-    if (!firstWord.empty() && lineText.compare(j, 4, "aaga") == 0 &&
-        j + 4 < lineText.size() && std::isspace(static_cast<unsigned char>(lineText[j + 4]))) {
+    while (j < text.size() && std::isspace(static_cast<unsigned char>(text[j]))) ++j;
+    if (!firstWord.empty() && text.compare(j, 4, "aaga") == 0 &&
+        j + 4 < text.size() && std::isspace(static_cast<unsigned char>(text[j + 4]))) {
         j += 4;
-        while (j < lineText.size() && std::isspace(static_cast<unsigned char>(lineText[j]))) ++j;
-        size_t mod2 = j;
-        while (j < lineText.size() && (std::isalnum(static_cast<unsigned char>(lineText[j])) || lineText[j] == '_')) ++j;
-        outModName = lineText.substr(mod2, j - mod2);
-        i = j;
+        while (j < text.size() && std::isspace(static_cast<unsigned char>(text[j]))) ++j;
+        outModName = readModWord(j, true);
+        outAfterModPos = j;
     } else {
         outModName = std::move(firstWord);
+        outAfterModPos = i;
     }
+    return true;
+}
 
-    size_t bracePos = lineText.find('{', i);
-    size_t closePos = lineText.find('}', i);
+bool parseImportLineContext(const std::string& lineText, std::string& outModName, bool& outInBraces, bool& outTypingMod) {
+    size_t afterMod = 0;
+    if (!extractImportHeaderInfo(lineText, outModName, afterMod)) {
+        return false;
+    }
+    size_t bracePos = lineText.find('{', afterMod);
+    size_t closePos = lineText.find('}', afterMod);
     if (bracePos != std::string::npos && closePos == std::string::npos) {
         outInBraces = !outModName.empty();
         outTypingMod = false;
@@ -630,28 +705,9 @@ bool parseImportLineContext(const std::string& lineText, std::string& outModName
 }
 
 std::string extractImportModFromFullLine(const std::string& fullLine) {
-    size_t i = 0;
-    while (i < fullLine.size() && std::isspace(static_cast<unsigned char>(fullLine[i]))) ++i;
-    if (fullLine.compare(i, 5, "serku") != 0 || i + 5 >= fullLine.size() ||
-        !std::isspace(static_cast<unsigned char>(fullLine[i + 5]))) {
-        return "";
-    }
-    i += 5;
-    while (i < fullLine.size() && std::isspace(static_cast<unsigned char>(fullLine[i]))) ++i;
-    size_t modStart = i;
-    while (i < fullLine.size() && (std::isalnum(static_cast<unsigned char>(fullLine[i])) || fullLine[i] == '_')) ++i;
-    std::string firstWord = fullLine.substr(modStart, i - modStart);
-    size_t j = i;
-    while (j < fullLine.size() && std::isspace(static_cast<unsigned char>(fullLine[j]))) ++j;
-    if (!firstWord.empty() && fullLine.compare(j, 4, "aaga") == 0 &&
-        j + 4 < fullLine.size() && std::isspace(static_cast<unsigned char>(fullLine[j + 4]))) {
-        j += 4;
-        while (j < fullLine.size() && std::isspace(static_cast<unsigned char>(fullLine[j]))) ++j;
-        size_t mod2 = j;
-        while (j < fullLine.size() && (std::isalnum(static_cast<unsigned char>(fullLine[j])) || fullLine[j] == '_')) ++j;
-        return fullLine.substr(mod2, j - mod2);
-    }
-    return firstWord;
+    std::string modName;
+    size_t afterMod = 0;
+    return extractImportHeaderInfo(fullLine, modName, afterMod) ? modName : "";
 }
 
 void analyzeAndPublish(const std::string& uri, const std::string& text,
@@ -659,6 +715,16 @@ void analyzeAndPublish(const std::string& uri, const std::string& text,
                        iyal::ModuleCache& modCache,
                        const fs::path& exeDir) {
     std::string filePath = uriToPath(uri);
+    modCache.sourceFiles.erase(filePath);
+    modCache.parsedModules.erase(filePath);
+    {
+        std::error_code ec;
+        fs::path canon = fs::weakly_canonical(fs::path(filePath), ec);
+        if (!ec && !canon.empty()) {
+            modCache.sourceFiles.erase(canon.string());
+            modCache.parsedModules.erase(canon.string());
+        }
+    }
     DocState prevState;
     if (auto existing = docs.find(uri); existing != docs.end()) {
         prevState = existing->second;
@@ -680,7 +746,7 @@ void analyzeAndPublish(const std::string& uri, const std::string& text,
         state.symbols = std::move(prevState.symbols);
         state.sema = std::move(prevState.sema);
     }
-    if (fe.program && !fe.program->declarations.empty()) {
+    if (fe.program && (fe.program->isModule || !fe.program->declarations.empty())) {
         state.program = std::shared_ptr<iyal::Program>(std::move(fe.program));
     } else {
         state.program = std::move(prevState.program);
@@ -728,7 +794,8 @@ const std::unordered_map<std::string, std::string>& keywordDocs() {
         {"kattamaippu", "Product / struct type declaration"},
         {"poruthu", "Pattern / value match with multi-pattern, range, and `@(guard)` arms"},
         {"ovvondraga", "Collection / range iteration (`ovvondraga x ul 0..10 { ... }`)"},
-        {"veliyil", "External C/ABI declaration or grouped block"},
+        {"veliyil", "External C/ABI declaration, grouped block, or FFI module (`veliyil thoguppu name;`)"},
+        {"thoguppu", "Module declaration (`thoguppu name;` or `veliyil thoguppu name;`)"},
         {"sothanai", "Built-in unit test block executed via `iyalc test`"},
         {"urudhi!", "Built-in unit test assertion macro"},
         {"v4f32", "4-lane 32-bit float SIMD vector (`v4f32!(1.0, 2.0, 3.0, 4.0)`)"},
@@ -776,6 +843,17 @@ const std::unordered_map<std::string, std::string>& keywordDocs() {
         {"ul", "Collection separator inside `ovvondraga x ul seq`"},
         {"c_sorgal!", "Convert Iyal `sorgal` to C `*ezhuthu` pointer"},
         {"sorgal!", "Wrap null-terminated `*ezhuthu` C string into Iyal `sorgal`"},
+        {"bit_ctpop!", "Population count (set bits) intrinsic"},
+        {"bit_clz!", "Count leading zero bits intrinsic"},
+        {"bit_ctz!", "Count trailing zero bits intrinsic"},
+        {"bit_bswap32!", "32-bit endian byte swap intrinsic"},
+        {"bit_bswap64!", "64-bit endian byte swap intrinsic"},
+        {"atomic_load!", "Atomic sequential-consistent load (`atomic_load!(ptr)`)"},
+        {"atomic_store!", "Atomic sequential-consistent store (`atomic_store!(ptr, val)`)"},
+        {"atomic_add!", "Atomic fetch-and-add (`atomic_add!(ptr, delta)`)"},
+        {"atomic_cas!", "Atomic compare-and-swap (`atomic_cas!(ptr, expected, desired)`)"},
+        {"simd_dot4!", "4-lane SIMD dot product (`simd_dot4!(a, b)`)"},
+        {"simd_hadd!", "4-lane SIMD horizontal sum (`simd_hadd!(v)`)"},
         {"asm!", "Inline assembly block (`asm!(\"nop\")`)"}
     };
     return docs;
@@ -927,7 +1005,7 @@ int main(int argc, char** argv) {
                                "\"hoverProvider\":true,\"definitionProvider\":true,"
                                "\"documentSymbolProvider\":true,"
                                "\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\",\"]},"
-                               "\"completionProvider\":{\"triggerCharacters\":[\".\",\":\",\" \",\"{\",\",\",\"$\"]}},"
+                               "\"completionProvider\":{\"triggerCharacters\":[\".\",\":\",\" \",\"{\",\",\"]}},"
                                "\"serverInfo\":{\"name\":\"iyal-lsp\",\"version\":\"" IYAL_VERSION "\"}}}";
             sendLspMessage(resp);
         } else if (method == "textDocument/didOpen") {
@@ -959,7 +1037,14 @@ int main(int argc, char** argv) {
                         linePrefixAt(it->second.text, line0, char0, &fullLine);
                         std::string importMod = extractImportModFromFullLine(fullLine);
 
-                        if (auto symIt = it->second.symbols.find(word); symIt != it->second.symbols.end()) {
+                        if (it->second.program && it->second.program->isModule &&
+                            !word.empty() && word == it->second.program->moduleName &&
+                            line0 + 1 == static_cast<int>(it->second.program->moduleLoc.line)) {
+                            std::string hdr = (it->second.program->isFfiModule ? "veliyil thoguppu " : "thoguppu ") +
+                                              it->second.program->moduleName + ";";
+                            content = "```iyal\n" + hdr + "\n```\n\n" +
+                                      (it->second.program->isFfiModule ? "C FFI Module" : "Iyal Module");
+                        } else if (auto symIt = it->second.symbols.find(word); symIt != it->second.symbols.end()) {
                             std::string sig = symIt->second.name + " : " +
                                               (symIt->second.type ? symIt->second.type->toString() : "?");
                             content = "```iyal\n" + sig + "\n```";
@@ -982,7 +1067,10 @@ int main(int argc, char** argv) {
                             std::string modFilePath;
                             auto exports = listModuleExports(importMod, dirs, modCache, &modFilePath);
                             if (word == importMod && !modFilePath.empty()) {
-                                content = "```iyal\nseku " + importMod + "\n```\n\nModule `" +
+                                bool isFfiMod = false;
+                                probeModuleHeader(fs::path(modFilePath), isFfiMod);
+                                content = "```iyal\nserku " + importMod + ";\n```\n\n" +
+                                          std::string(isFfiMod ? "FFI Module `" : "Module `") +
                                           fs::path(modFilePath).filename().string() + "` (" +
                                           std::to_string(exports.size()) + " exports)";
                             } else {
@@ -1163,6 +1251,15 @@ int main(int argc, char** argv) {
                             }
                             oss << "}";
                         };
+                        if (it->second.program->isModule && !it->second.program->moduleName.empty() &&
+                            it->second.program->moduleLoc.line > 0) {
+                            firstSym = false;
+                            int modKind = it->second.program->isFfiModule ? 11 : 2;
+                            std::string modDetail = it->second.program->isFfiModule ? "veliyil thoguppu (FFI module)"
+                                                                                    : "thoguppu (Iyal module)";
+                            emitSym(emitSym, it->second.program->moduleName, modDetail, modKind,
+                                    it->second.program->moduleLoc, nullptr);
+                        }
                         for (const auto& s : it->second.program->declarations) {
                             auto nextComma = [&](bool& flag) {
                                 if (!flag) oss << ",";
@@ -1286,7 +1383,7 @@ int main(int argc, char** argv) {
                             } else if (typingMod) {
                                 handledDot = true;
                                 for (const auto& m : listAvailableModules(dirs)) {
-                                    emitItem(m.name, 9, m.isEffi ? "iyaleffi FFI module" : "Iyal module");
+                                    emitItem(m.name, m.isFfi ? 8 : 9, m.isFfi ? "Iyal FFI module" : "Iyal module");
                                 }
                             }
                         }
@@ -1329,7 +1426,9 @@ int main(int argc, char** argv) {
                         }
                     }
                     if (!handledDot) {
+                        bool isModDoc = (it != docs.end() && it->second.program && it->second.program->isModule);
                         for (const auto& kw : keywordDocs()) {
+                            if (isModDoc && kw.first == "thodakkam") continue;
                             emitItem(kw.first, 14, kw.second);
                         }
                         if (it != docs.end()) {

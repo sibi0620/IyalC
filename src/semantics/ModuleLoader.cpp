@@ -69,12 +69,10 @@ void pushModuleCandidates(std::vector<fs::path>& candidates,
                           bool includeStdSubdir) {
     if (root.empty()) return;
     candidates.push_back(root / (libRel + ".iyal"));
-    candidates.push_back(root / (libRel + ".iyaleffi"));
     candidates.push_back(root / libRel / "mod.iyal");
     candidates.push_back(root / libRel / "index.iyal");
     if (includeStdSubdir) {
         candidates.push_back(root / "std" / (libRel + ".iyal"));
-        candidates.push_back(root / "std" / (libRel + ".iyaleffi"));
         candidates.push_back(root / "std" / libRel / "mod.iyal");
     }
 }
@@ -267,12 +265,20 @@ bool ModuleLoader::loadModuleRecursive(const std::string& filePath,
         }
 
         Parser parser(std::move(tokens));
-        bool isEffi = (fs::path(filePath).extension() == ".iyaleffi");
-        modProg = isEffi ? parser.parseEffiProgram() : parser.parseProgram();
+        modProg = parser.parseProgram();
         if (parser.hasErrors()) {
             for (const auto& e : parser.errors()) {
                 errors_.push_back({e.loc, e.message});
             }
+            loadingStack_.pop_back();
+            visitStates_[filePath] = VisitState::Visited;
+            return false;
+        }
+        if (!modProg->isModule) {
+            errors_.push_back({requester ? requester->loc : SourceLocation{},
+                               "Cannot import '" + importDisplayName(requester) + "' (" +
+                                   fs::path(filePath).filename().string() +
+                                   "): missing 'thoguppu <name>;' or 'veliyil thoguppu <name>;' module header"});
             loadingStack_.pop_back();
             visitStates_[filePath] = VisitState::Visited;
             return false;

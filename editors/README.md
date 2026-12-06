@@ -1,11 +1,11 @@
-# Iyal Editor Support & Colorschemes (`.iyal` & `.iyaleffi`)
+# Iyal Editor Support & Colorschemes (`.iyal`)
 
 ## VS Code / OpenVSX (`editors/vscode-iyal`)
 1. Copy `editors/vscode-iyal` into your extensions folder:
    - **Windows (VS Code):** `%USERPROFILE%\.vscode\extensions\iyal-language`
    - **Windows (Antigravity):** `%USERPROFILE%\.antigravity\extensions\iyal-language`
    - **macOS/Linux:** `~/.vscode/extensions/iyal-language`
-2. Restart the editor and select **Preferences: Color Theme → Iyal Dark**. Both `.iyal` and `.iyaleffi` files are highlighted automatically.
+2. Restart the editor and select **Preferences: Color Theme → Iyal Dark**. All `.iyal` files (programs, `thoguppu` modules, and `veliyil thoguppu` FFI modules) are highlighted automatically.
 
 ## Vim (`editors/vim-iyal`)
 Add to `~/.vimrc`:

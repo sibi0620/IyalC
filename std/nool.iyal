@@ -1,7 +1,9 @@
 // Iyal Standard Library: Concurrency (std/nool.iyal)
 // Threads ("Nool"), Mutexes ("Thadai"), and Bounded Channels ("Vaaykal<T>").
 
-serku effi {
+thoguppu nool;
+
+serku ffi {
     malloc, free,
     iyal_thread_spawn_raw, iyal_thread_join, iyal_sleep_ms,
     iyal_mutex_new, iyal_mutex_lock, iyal_mutex_unlock, iyal_mutex_free,

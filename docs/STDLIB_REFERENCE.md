@@ -1,6 +1,6 @@
 # Iyal Standard Library Reference (`std/`)
 
-The Iyal standard library provides 24 pure-Iyal modules plus [`std/effi.iyaleffi`](../std/effi.iyaleffi), covering console & file I/O, UTF-8 string utilities, arenas/pools, generic containers, sorting/searching, encoding/hashing (Hex, Base64, CRC32, SHA-256), logging, math/SIMD helpers, atomics, high-resolution timers, paths, OS/syscalls, non-blocking sockets, an epoll/poll `Reactor`, HTTP/JSON, and threads/channels.
+The Iyal standard library provides 25 `.iyal` modules including [`std/ffi.iyal`](../std/ffi.iyal), covering console & file I/O, UTF-8 string utilities, arenas/pools, generic containers, sorting/searching, encoding/hashing (Hex, Base64, CRC32, SHA-256), logging, math/SIMD helpers, atomics, high-resolution timers, paths, OS/syscalls, non-blocking sockets, an epoll/poll `Reactor`, HTTP/JSON, and threads/channels.
 
 All public functions and methods follow **camelCase** naming.
 
@@ -34,7 +34,7 @@ All public functions and methods follow **camelCase** naming.
 | [`std/nool.iyal`](../std/nool.iyal) | `serku nool { ... };` | `Nool`, `Thadai` mutex, `Vaaykal<T>` channel, `EnThadai` semaphore |
 | [`std/kuriyeedu.iyal`](../std/kuriyeedu.iyal) | `serku kuriyeedu { ... };` | `hexEncode`/`hexDecode`, `base64Encode`/`base64Decode`, `crc32Sorgal`, `sha256Hex` |
 | [`std/log.iyal`](../std/log.iyal) | `serku log { ... };` | `LogConfig`, `LOG_DEBUG`..`LOG_ERROR`, `logDebug`/`logInfo`/`logWarn`/`logError` |
-| [`std/effi.iyaleffi`](../std/effi.iyaleffi) | `serku effi { ... };` | Raw libc, POSIX/Win32, pthread, time, and socket externs |
+| [`std/ffi.iyal`](../std/ffi.iyal) | `serku ffi { ... };` | Raw libc, POSIX/Win32, pthread, time, and socket externs (`veliyil thoguppu ffi;`) |
 
 ---
 

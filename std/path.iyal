@@ -1,6 +1,8 @@
 // Iyal Standard Library: Path Utilities (std/path.iyal)
 // Pure-Iyal path manipulation built on modern `sorgal`.
 
+thoguppu path;
+
 serku sorgal { SorgalValar, sorgalMaattru, sorgalSplit, sorgalJoin };
 serku pattiyal { Pattiyal };
 

@@ -1,7 +1,9 @@
 // Iyal Standard Library: High-Resolution Timing (std/neram.iyal)
 // Monotonic nanosecond clock, wall clock, sleep, and delta-time stopwatch for game loops & profiling.
 
-serku effi { iyal_time_now_ns, iyal_time_unix_ms, iyal_sleep_ms };
+thoguppu neram;
+
+serku ffi { iyal_time_now_ns, iyal_time_unix_ms, iyal_sleep_ms };
 
 seyal neramNs() : en64 {
     thiruppu iyal_time_now_ns();

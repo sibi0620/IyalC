@@ -212,12 +212,12 @@ iyal-fmt --check src/            # CI check: non-zero exit if unformatted
 Editor integrations live in [`editors/`](../editors):
 
 - **VS Code** ([`editors/vscode-iyal/`](../editors/vscode-iyal)):
-  - TextMate syntax highlighting for `.iyal` and `.iyaleffi`
+  - TextMate syntax highlighting for `.iyal` source, module, and FFI files
   - Snippets (`editors/vscode-iyal/snippets/iyal.code-snippets`)
   - Language configuration (auto-closing brackets, comments)
   - Dedicated theme: [`iyal-dark-color-theme.json`](../editors/vscode-iyal/themes/iyal-dark-color-theme.json)
 - **Vim / Neovim** ([`editors/vim-iyal/`](../editors/vim-iyal)):
-  - Filetype detection (`ftdetect/iyal.vim`) for `.iyal` and `.iyaleffi`
-  - Vim syntax scripts (`syntax/iyal.vim`, `syntax/iyaleffi.vim`)
+  - Filetype detection (`ftdetect/iyal.vim`) for `.iyal`
+  - Vim syntax script (`syntax/iyal.vim`)
   - Colorschemes (`colors/iyal.vim`, `colors/iyal-nvim.lua`)
   - Lua LSP helper setup (`lua/iyal/init.lua`)

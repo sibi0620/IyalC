@@ -2,13 +2,12 @@
   "name": "iyal-language",
   "displayName": "Iyal Language Support & Theme",
   "publisher": "iyal-lang",
-  "description": "Syntax highlighting, snippets, formatter/LSP settings, and Iyal Dark color theme for Iyal (.iyal) and Iyal FFI (.iyaleffi)",
+  "description": "Syntax highlighting, snippets, formatter/LSP settings, and Iyal Dark color theme for Iyal (.iyal)",
   "version": "0.12.3",
   "icon": "images/icon.png",
   "main": "./extension.js",
   "activationEvents": [
-    "onLanguage:iyal",
-    "onLanguage:iyaleffi"
+    "onLanguage:iyal"
   ],
   "repository": {
     "type": "git",
@@ -43,16 +42,6 @@
           "dark": "./images/iyal-file.svg"
         },
         "configuration": "./language-configuration.json"
-      },
-      {
-        "id": "iyaleffi",
-        "aliases": ["Iyal FFI", "iyaleffi"],
-        "extensions": [".iyaleffi"],
-        "icon": {
-          "light": "./images/iyaleffi-file.svg",
-          "dark": "./images/iyaleffi-file.svg"
-        },
-        "configuration": "./language-configuration.json"
       }
     ],
     "grammars": [
@@ -60,11 +49,6 @@
         "language": "iyal",
         "scopeName": "source.iyal",
         "path": "./syntaxes/iyal.tmLanguage.json"
-      },
-      {
-        "language": "iyaleffi",
-        "scopeName": "source.iyaleffi",
-        "path": "./syntaxes/iyaleffi.tmLanguage.json"
       }
     ],
     "snippets": [

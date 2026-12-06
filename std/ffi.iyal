@@ -1,10 +1,12 @@
-// Iyal Standard Library: Unified C & OS Runtime FFI Bridge (std/effi.iyaleffi)
-// `.iyaleffi` files declare external C ABI functions directly without needing `veliyil`.
+// Iyal Standard Library: Unified C & OS Runtime FFI Bridge (std/ffi.iyal)
+// FFI modules declare external C ABI functions using `veliyil thoguppu <name>;`.
 // Syntax:
 //   c_func(arg : Type) : RetType;
 //   desiredName = c_func(arg : Type) : RetType;   // bind C symbol to any desired Iyal name
 
 // Heap & Virtual Memory
+veliyil thoguppu ffi;
+
 malloc(bytes : u_alavu) : *ezhuthu;
 realloc(ptr : *ezhuthu, bytes : u_alavu) : *ezhuthu;
 free(ptr : *ezhuthu) : inmai;

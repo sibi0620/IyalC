@@ -1,6 +1,8 @@
 // Iyal Standard Library: Generic Ring Buffer (std/ringbuf.iyal)
 // Fixed-capacity circular FIFO queue for game loops, audio, and packet framing.
 
+thoguppu ringbuf;
+
 serku ninaivu { malloc, free };
 
 vagai RingBuf<T> vaguppu {

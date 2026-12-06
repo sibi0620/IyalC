@@ -1,8 +1,10 @@
 // Iyal Standard Library: Pure Iyal JSON Parser & DOM (std/json.iyal)
 
+thoguppu json;
+
 serku sorgal { SorgalValar };
 
-serku effi { malloc, realloc, free };
+serku ffi { malloc, realloc, free };
 
 vagai JsonVagai pattiyal {
     J_VERUMAI,

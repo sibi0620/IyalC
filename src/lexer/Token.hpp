@@ -79,6 +79,7 @@ enum class TokenKind {
     KW_UL,          // in
     KW_AAGA,        // as (cast)
     KW_VERUMAI,     // null
+    KW_THOGUPPU,    // module declaration: thoguppu name; / veliyil thoguppu name;
     KW_SERKU,       // import: serku mod { ... };
     KW_MUDIVIL,     // defer ("at the end")
     KW_ALAVU_OF,    // sizeof

@@ -18,7 +18,6 @@ public:
     explicit Parser(std::vector<Token> tokens);
 
     std::unique_ptr<Program> parseProgram();
-    std::unique_ptr<Program> parseEffiProgram();
 
     const std::vector<ParseError>& errors() const { return errors_; }
     bool hasErrors() const { return !errors_.empty(); }

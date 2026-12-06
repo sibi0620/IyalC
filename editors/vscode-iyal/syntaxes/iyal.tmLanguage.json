@@ -141,7 +141,7 @@
         },
         {
           "name": "keyword.other.import.iyal",
-          "match": "\\b(serku|aaga|veliyil|alavu_of)\\b"
+          "match": "\\b(thoguppu|serku|aaga|veliyil|alavu_of)\\b"
         },
         {
           "name": "storage.modifier.iyal",

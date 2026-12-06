@@ -27,9 +27,9 @@ seyal thodakkam() : en64 {
 - **Modern Print & String Formatting:** Zero-import `achidu` and `achiduVari` with Jai-style `%` placeholders (supporting primitives, structs, enums, and SIMD vectors) alongside `$"... {expr} ..."` interpolation.
 - **Systems & Memory Control:** Exact-width signed/unsigned primitives (`en8..64`, `u_en8..64`, `alavu`, `u_alavu`), `thasam32`/`thasam64`, RAII `azhi()` destructors, `mudivil` (`defer`), pointers, bounds-checked `[T]` slices, `@packed` & `@align(N)`, `asm!`, atomics, and hardware SIMD (`v4f32`, `v4f64`, `v4i32`, `simd_dot4!`, `simd_hadd!`).
 - **Ergonomic Types & Generics:** `kattamaippu` structs + `virivu` extensions + operator overloading (`__add`, `__sub`, `__mul`, `__div`, `__eq`, `__ne`), `vaguppu` OOP with `pothu`/`thani`, `oppu` interfaces & dynamic trait vtables, generic classes & tagged unions (`Thervu<T>`, `Mudivu<T, E>`), `?` propagation, `??` coalescing, `poruthu` pattern guards, lambdas, and `maradha seyal` compile-time execution.
-- **First-Class C/C++ Interop (`.iyaleffi`):** Declare external C functions via `veliyil "C" seyal`, grouped `veliyil "C" { ... }` blocks, or standalone `.iyaleffi` interface files with `desiredName = cFunc(...)` aliasing; export static/shared libraries with `--emit-header`.
-- **Full Developer Toolchain:** `iyalc` driver (`init`, `build`, `run`, `test`, `clean`, `fmt`, `--run` ORC JIT, `--repl`, `--incremental`, `--cache`, `--sanitize`, `-g`, `-O0..-O3`, `--target`), `iyal-fmt`, `iyal-lsp`, and [VS Code / Vim / Neovim plugins](editors/).
-- **23-File Standard Library (`std/`):** Pure-Iyal camelCase modules across `io`, `sorgal`, `ninaivu`, `pattiyal`, `adukku`, `attavanai`, `ringbuf`, `mudivu`, `nool`, `atomics`, `neram`, `json`, `kanitham`, `path`, `fs`, `http`, `packet`, `cli`, `os`, `syscalls`, `reactor`, `net`, and [`effi.iyaleffi`](std/effi.iyaleffi).
+- **First-Class C/C++ Interop (`veliyil`):** Declare external C functions via `veliyil "C" seyal`, grouped `veliyil "C" { ... }` blocks, or FFI modules (`veliyil thoguppu <name>;`) with `desiredName = cFunc(...)` aliasing; export static/shared libraries with `--emit-header`.
+- **Full Developer Toolchain:** `iyalc` driver (`init`, `build`, `run`, `test`, `clean`, `fmt`, `bindgen`, `--run` ORC JIT, `--repl`, `--incremental`, `--cache`, `--sanitize`, `-g`, `-O0..-O3`, `--target`), `iyal-fmt`, `iyal-lsp`, and [VS Code / Vim / Neovim plugins](editors/).
+- **25-File Standard Library (`std/`):** Pure-Iyal camelCase modules across `io`, `sorgal`, `ninaivu`, `pattiyal`, `adukku`, `attavanai`, `ringbuf`, `mudivu`, `nool`, `atomics`, `neram`, `json`, `kanitham`, `path`, `fs`, `http`, `packet`, `cli`, `os`, `syscalls`, `reactor`, `net`, `kuriyeedu`, `log`, and [`ffi.iyal`](std/ffi.iyal).
 
 ---
 
@@ -72,4 +72,4 @@ Start at the **[Documentation Index](docs/README.md)** or jump directly to a gui
 - **[Getting Started & Toolchain Guide](docs/GETTING_STARTED.md)** — installation, `iyalc` flags, `iyal.toml`, `sothanai` tests, `iyal-fmt`, `iyal-lsp`, and editor setup
 - **[Language Specification & EBNF](docs/LANGUAGE_SPEC.md)** — syntax, keywords, type system, print/interpolation, generics, traits, SIMD, comptime, intrinsics, and `asm!`
 - **[Standard Library Reference](docs/STDLIB_REFERENCE.md)** — full API manual for all modules in `std/`
-- **[C/C++ FFI & Calling Convention](docs/FFI_CALLING_CONVENTION.md)** — `veliyil`, `.iyaleffi` files, aliasing, `c_sorgal!`/`sorgal!`, callbacks, and `--lib`/`--shared`/`--emit-header`
+- **[C/C++ FFI & Calling Convention](docs/FFI_CALLING_CONVENTION.md)** — `veliyil`, `veliyil thoguppu` FFI modules, aliasing, `c_sorgal!`/`sorgal!`, callbacks, and `--lib`/`--shared`/`--emit-header`

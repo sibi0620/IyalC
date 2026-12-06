@@ -15,7 +15,7 @@ struct KeywordEntry {
 };
 
 // Keep lexicographically sorted by text for zero-allocation binary search.
-constexpr std::array<KeywordEntry, 59> kSortedKeywords = {{
+constexpr std::array<KeywordEntry, 60> kSortedKeywords = {{
     {"aaga", TokenKind::KW_AAGA},
     {"aam", TokenKind::KW_AAM},
     {"alavu", TokenKind::KW_ALAVU},
@@ -59,6 +59,7 @@ constexpr std::array<KeywordEntry, 59> kSortedKeywords = {{
     {"thiruppu", TokenKind::KW_THIRUPPU},
     {"thodakkam", TokenKind::KW_THODAKKAM},
     {"thodaru", TokenKind::KW_THODARU},
+    {"thoguppu", TokenKind::KW_THOGUPPU},
     {"u_alavu", TokenKind::KW_UALAVU},
     {"u_en16", TokenKind::KW_UEN16},
     {"u_en32", TokenKind::KW_UEN32},
@@ -149,6 +150,7 @@ const char* tokenKindToString(TokenKind kind) {
         case TokenKind::KW_UL: return "ul";
         case TokenKind::KW_AAGA: return "aaga";
         case TokenKind::KW_VERUMAI: return "verumai";
+        case TokenKind::KW_THOGUPPU: return "thoguppu";
         case TokenKind::KW_SERKU: return "serku";
         case TokenKind::KW_MUDIVIL: return "mudivil";
         case TokenKind::KW_ALAVU_OF: return "alavu_of";

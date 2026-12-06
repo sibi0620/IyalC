@@ -427,6 +427,10 @@ public:
 
     std::unique_ptr<Program> cloneProgram(const Program& prog) const {
         auto out = std::make_unique<Program>();
+        out->isModule = prog.isModule;
+        out->isFfiModule = prog.isFfiModule;
+        out->moduleName = prog.moduleName;
+        out->moduleLoc = prog.moduleLoc;
         out->declarations.reserve(prog.declarations.size());
         for (const auto& d : prog.declarations) {
             if (auto cloned = cloneTopLevelDecl(d.get())) {

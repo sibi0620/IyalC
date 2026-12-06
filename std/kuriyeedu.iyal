@@ -1,7 +1,9 @@
 // Iyal Standard Library: Pure-Iyal Encoding & Hashing (std/kuriyeedu.iyal)
 // "kuriyeedu" = encoding/cipher: Hex, Base64, CRC32, and SHA-256 (FIPS 180-4)
 
-serku effi { malloc, free };
+thoguppu kuriyeedu;
+
+serku ffi { malloc, free };
 serku mudivu { Mudivu };
 serku sorgal { SorgalValar };
 

@@ -21,7 +21,7 @@ void printUsage() {
               << "  test [file|dir]   Discover and run 'sothanai' unit tests\n"
               << "  clean             Remove .iyal-cache and build artifacts in current project\n"
               << "  fmt [args...]     Run iyal-fmt code formatter\n"
-              << "  bindgen <hdr.h>   Generate .iyaleffi bindings (and optional C shim) from a C header\n"
+              << "  bindgen <hdr.h>   Generate .iyal FFI bindings (and optional C shim) from a C header\n"
               << "Options:\n"
               << "  -o <file>         Output file path\n"
               << "  -I <dir>          Add C include search directory (for bindgen / --c shims)\n"
@@ -77,7 +77,7 @@ int runBindgenCommand(int argc, char** argv) {
         if (arg == "-h" || arg == "--help") {
             std::cout << "Usage: iyalc bindgen <header.h> [options]\n"
                       << "Options:\n"
-                      << "  -o <file.iyaleffi>   Output .iyaleffi path (default: <header_stem>.iyaleffi)\n"
+                      << "  -o <file.iyal>       Output .iyal FFI path (default: <header_stem>.iyal)\n"
                       << "  -I <dir>             Add C include directory (also -Idir)\n"
                       << "  -D <macro[=val]>     Add C preprocessor define (also -Dmacro)\n"
                       << "  --impl <MACRO>       Header-only implementation macro (e.g. STB_IMAGE_IMPLEMENTATION)\n"

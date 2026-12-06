@@ -60,5 +60,32 @@
       "}"
     ],
     "description": "Conditional enil / illayanil block"
+  },
+  "Iyal Module": {
+    "prefix": "thoguppu",
+    "body": [
+      "thoguppu ${1:module_name};",
+      "",
+      "$0"
+    ],
+    "description": "Declare an importable Iyal library module"
+  },
+  "Iyal C FFI Module": {
+    "prefix": "ffi",
+    "body": [
+      "veliyil thoguppu ${1:ffi_name};",
+      "",
+      "${2:alias} = ${3:c_symbol}(${4:arg : en32}) : ${5:en32};",
+      "$0"
+    ],
+    "description": "Declare a C FFI module (veliyil thoguppu)"
+  },
+  "Import Module": {
+    "prefix": "serku",
+    "body": [
+      "serku ${1:module} { ${2:symbol} };",
+      "$0"
+    ],
+    "description": "Import symbols from an Iyal module"
   }
 }

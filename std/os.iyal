@@ -1,7 +1,9 @@
 // Iyal Standard Library: OS Utilities (std/os.iyal)
 // Minimal OS/CRT externs (`getenv`, `system`, `exit`, `clock`, `time`).
 
-serku effi {
+thoguppu os;
+
+serku ffi {
     getenv, system, exit, clock, time,
     iyal_env_set, iyal_os_cwd, iyal_exec_capture, free
 };

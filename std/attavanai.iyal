@@ -1,7 +1,9 @@
 // Iyal Standard Library: Generic Multi-Type Hash Table (std/attavanai.iyal)
 // "attavanai" = table; supports arbitrary key/value types <K, V>
 
-serku effi { malloc, free };
+thoguppu attavanai;
+
+serku ffi { malloc, free };
 
 // Built-in pure-Iyal hash & equality helpers
 seyal hashEn(k : en64) : u_alavu {

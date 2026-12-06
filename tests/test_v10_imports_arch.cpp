@@ -114,6 +114,8 @@ static bool test_hierarchical_reexport_namespace_and_aliases() {
     fs::create_directories(tmpDir, ec);
 
     writeTextFile(tmpDir / "engine" / "math" / "vec.iyal", R"(
+thoguppu vec;
+
 maradha SCALE : en64 = 10;
 
 vagai Vec2i kattamaippu {
@@ -127,6 +129,8 @@ seyal vec_add(a : Vec2i, b : Vec2i) : Vec2i {
 )");
 
     writeTextFile(tmpDir / "engine" / "physics" / "mod.iyal", R"(
+thoguppu physics;
+
 pothu serku engine/math/vec { Vec2i };
 
 seyal step_pos(p : Vec2i) : Vec2i {
@@ -135,6 +139,8 @@ seyal step_pos(p : Vec2i) : Vec2i {
 )");
 
     writeTextFile(tmpDir / "utils" / "helper.iyal", R"(
+thoguppu helper;
+
 thani seyal secret_mul(v : en64) : en64 {
     thiruppu v * 7;
 }
@@ -199,8 +205,8 @@ static bool test_cycle_detection_visibility_and_multifile_diag() {
     fs::create_directories(tmpDir, ec);
 
     // Subtest A: Circular import A -> B -> A detected cleanly
-    writeTextFile(tmpDir / "cyc_a.iyal", "serku cyc_b { b_fn };\nseyal a_fn() : en64 { thiruppu 1; }\n");
-    writeTextFile(tmpDir / "cyc_b.iyal", "serku cyc_a { a_fn };\nseyal b_fn() : en64 { thiruppu 2; }\n");
+    writeTextFile(tmpDir / "cyc_a.iyal", "thoguppu cyc_a;\nserku cyc_b { b_fn };\nseyal a_fn() : en64 { thiruppu 1; }\n");
+    writeTextFile(tmpDir / "cyc_b.iyal", "thoguppu cyc_b;\nserku cyc_a { a_fn };\nseyal b_fn() : en64 { thiruppu 2; }\n");
     fs::path cycMain = tmpDir / "cyc_main.iyal";
     std::string cycSrc = "serku cyc_a { a_fn };\nseyal thodakkam() : en64 { thiruppu a_fn(); }\n";
     writeTextFile(cycMain, cycSrc);
@@ -218,6 +224,7 @@ static bool test_cycle_detection_visibility_and_multifile_diag() {
 
     // Subtest B: Importing a `thani` (private) top-level symbol is rejected
     writeTextFile(tmpDir / "priv_mod.iyal", R"(
+thoguppu priv_mod;
 thani seyal hidden_helper() : en64 { thiruppu 99; }
 seyal visible_fn() : en64 { thiruppu hidden_helper(); }
 )");
@@ -237,7 +244,7 @@ seyal visible_fn() : en64 { thiruppu hidden_helper(); }
     IYAL_ASSERT(foundPrivMsg);
 
     // Subtest C: Multi-file DiagnosticEngine formats snippet from imported module source
-    writeTextFile(tmpDir / "bad_mod.iyal", "seyal oops() : en64 {\n    thiruppu unknown_symbol_xyz;\n}\n");
+    writeTextFile(tmpDir / "bad_mod.iyal", "thoguppu bad_mod;\nseyal oops() : en64 {\n    thiruppu unknown_symbol_xyz;\n}\n");
     fs::path badMain = tmpDir / "bad_main.iyal";
     std::string badSrc = "serku bad_mod;\nseyal thodakkam() : en64 { thiruppu oops(); }\n";
     writeTextFile(badMain, badSrc);
@@ -250,6 +257,24 @@ seyal visible_fn() : en64 { thiruppu hidden_helper(); }
     IYAL_ASSERT(!diag.diagnostics().empty());
     std::string formatted = diag.format(diag.diagnostics().front());
     IYAL_ASSERT(formatted.find("unknown_symbol_xyz") != std::string::npos);
+
+    // Subtest D: Importing a normal entry file without `thoguppu` is rejected, and `thodakkam` inside a module is rejected
+    writeTextFile(tmpDir / "plain_prog.iyal", "seyal f() : en64 { thiruppu 1; }\nseyal thodakkam() : en64 { thiruppu f(); }\n");
+    std::string impPlainSrc = "serku plain_prog { f };\nseyal thodakkam() : en64 { thiruppu f(); }\n";
+    FrontendResult plainFe = runFrontendPipeline(impPlainSrc, (tmpDir / "imp_plain.iyal").string(), {tmpDir.string()}, nullptr, true);
+    IYAL_ASSERT(plainFe.hasErrors);
+    bool foundMissingHeader = false;
+    for (const auto& d : plainFe.diagnostics) {
+        if (d.message.find("thoguppu") != std::string::npos) {
+            foundMissingHeader = true;
+            break;
+        }
+    }
+    IYAL_ASSERT(foundMissingHeader);
+
+    std::string modWithMain = "thoguppu broken_mod;\nseyal thodakkam() : en64 { thiruppu 0; }\n";
+    FrontendResult modMainFe = runFrontendPipeline(modWithMain, (tmpDir / "broken_mod.iyal").string(), {tmpDir.string()}, nullptr, true);
+    IYAL_ASSERT(modMainFe.hasErrors);
 
     fs::remove_all(tmpDir, ec);
     return true;
@@ -266,6 +291,8 @@ static bool test_manifest_package_imports_and_pipeline_cli() {
 
     // Dependency package `mycodec`
     writeTextFile(rootDir / "mycodec" / "src" / "codec.iyal", R"(
+thoguppu codec;
+
 seyal encode_val(x : en64) : en64 {
     thiruppu x * 3 + 5;
 }

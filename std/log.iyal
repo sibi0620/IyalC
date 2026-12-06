@@ -1,5 +1,7 @@
 // Iyal Standard Library: Structured Levelled Logging (std/log.iyal)
 
+thoguppu log;
+
 maradha LOG_DEBUG : en64 = 0;
 maradha LOG_INFO  : en64 = 1;
 maradha LOG_WARN  : en64 = 2;

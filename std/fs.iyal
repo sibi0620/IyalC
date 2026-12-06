@@ -1,11 +1,13 @@
 // Iyal Standard Library: File System (std/fs.iyal)
 // Cross-platform file read/write, directory creation, listing, and metadata queries.
 
+thoguppu fs;
+
 serku mudivu { Mudivu };
 serku pattiyal { Pattiyal };
 serku sorgal { sorgalSplit };
 
-serku effi {
+serku ffi {
     free, iyal_fs_exists, iyal_fs_is_dir, iyal_fs_mkdir,
     iyal_fs_remove, iyal_fs_read_file, iyal_fs_write_file, iyal_fs_list_dir
 };

@@ -28,12 +28,14 @@ veliyil "C" {
 }
 ```
 
-### C. Dedicated `.iyaleffi` Interface Files (Recommended for Libraries)
+### C. Dedicated FFI Modules (`veliyil thoguppu <name>;`)
 
-Put external C declarations in a `.iyaleffi` file — no `veliyil` keyword is needed inside `.iyaleffi` files. You can also bind any C symbol to a custom Iyal identifier with `desiredName = [seyal] cSymbol(...)`:
+Put external C declarations in a normal `.iyal` file starting with `veliyil thoguppu <name>;` — no `veliyil` prefix is needed on individual declarations inside the module. You can also bind any C symbol to a custom Iyal identifier with `desiredName = [seyal] cSymbol(...)`:
 
-`my_libc.iyaleffi`:
+`my_libc.iyal`:
 ```iyal
+veliyil thoguppu my_libc;
+
 // Plain C declarations
 malloc(bytes : u_alavu) : *ezhuthu;
 free(ptr : *ezhuthu) : inmai;
@@ -46,8 +48,8 @@ cAbs = seyal abs(x : en32) : en32;
 Then import it cleanly from any `.iyal` file using standard `serku`:
 
 ```iyal
-seku my_libc { cStrLen, cAbs, malloc, free }
-seku my_libc { cAbs } ithai CB aga serku
+serku my_libc { cStrLen, cAbs, malloc, free };
+serku CB aaga my_libc { cAbs };
 
 seyal thodakkam() : en64 {
     edu buf : *ezhuthu = malloc(16);
@@ -59,7 +61,7 @@ seyal thodakkam() : en64 {
 }
 ```
 
-The standard library ships [`std/effi.iyaleffi`](../std/effi.iyaleffi) with all POSIX/Win32 runtime, file, threading, timing, and socket primitives, which can be imported directly via `seku effi { ... }`.
+The standard library ships [`std/ffi.iyal`](../std/ffi.iyal) (`veliyil thoguppu ffi;`) with all POSIX/Win32 runtime, file, threading, timing, and socket primitives, which can be imported directly via `serku ffi { ... };`.
 
 ---
 
@@ -69,13 +71,13 @@ Because Iyal's modern `sorgal` is a 16-byte length-tracked fat slice (`{ ptr : *
 
 | Iyal Type | C / C++ Equivalent | LLVM IR Type | Notes |
 |---|---|---|---|
-| `en64`, `en64` | `int64_t` | `i64` | Signed 64-bit integer |
+| `en64` | `int64_t` | `i64` | Signed 64-bit integer |
 | `en8`, `en16`, `en32` | `int8_t`, `int16_t`, `int32_t` | `i8`, `i16`, `i32` | Exact-width signed integers |
-| `u_en64`, `u_en64` | `uint64_t` | `i64` | Unsigned 64-bit integer |
+| `u_en64` | `uint64_t` | `i64` | Unsigned 64-bit integer |
 | `u_en8`, `u_en16`, `u_en32` | `uint8_t`, `uint16_t`, `uint32_t` | `i8`, `i16`, `i32` | Exact-width unsigned integers |
 | `alavu` | `intptr_t` / `ptrdiff_t` | `i64` (64-bit) | Signed pointer-sized int |
 | `u_alavu` | `size_t` / `uintptr_t` | `i64` (64-bit) | Unsigned pointer-sized int |
-| `thasam64`, `thasam64` | `double` | `double` | 64-bit IEEE-754 float |
+| `thasam64` | `double` | `double` | 64-bit IEEE-754 float |
 | `thasam32` | `float` | `float` | 32-bit IEEE-754 float |
 | `ezhuthu` | `char` / `int8_t` | `i8` | 8-bit character / byte |
 | `boolium` | `bool` / `uint8_t` | `i1` | Extended to byte at C ABI calls |

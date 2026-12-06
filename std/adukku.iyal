@@ -1,7 +1,9 @@
 // Iyal Standard Library: Generic Stack (std/adukku.iyal)
 // "adukku" = stack
 
-serku effi { malloc, free };
+thoguppu adukku;
+
+serku ffi { malloc, free };
 
 vagai Adukku<T> vaguppu {
     thani:

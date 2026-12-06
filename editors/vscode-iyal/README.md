@@ -8,7 +8,8 @@ Official Visual Studio Code extension for the **Iyal (இயல்)** programmin
 
 ## Features
 
-- **Syntax Highlighting** for `.iyal` source files and `.iyaleffi` external C ABI files (keywords, types, SIMD vectors `v4f32`/`v4f64`/`v4i32`, `$"..."` interpolation, `@(...)`/`^(...)` condition markers, attributes `@packed`/`@align`/`@inline`, `veliyil "C"` & `desiredName = cFunc` aliasing).
+- **Syntax Highlighting** for `.iyal` source, `thoguppu` module, and `veliyil thoguppu` C-FFI files (keywords, types, SIMD vectors `v4f32`/`v4f64`/`v4i32`, `$"..."` interpolation, `@(...)` condition markers, attributes `@packed`/`@align`/`@inline`, `veliyil "C"` & `desiredName = cFunc` aliasing).
+- **Module & FFI Explorer Badges:** Automatically badges `thoguppu` modules (`M`, green) and `veliyil thoguppu` C-FFI modules (`FF`, blue) in the VS Code File Explorer and Editor Tabs.
 - **Language Server & Formatter:** Diagnostics, hover types/docs, dot-field & `serku` import autocomplete, signature help, outline symbols, cross-module go-to-definition (`iyal-lsp`), and document formatting (`iyal-fmt`).
 - **Iyal Dark** color theme tuned for Tanglish keywords, macros (`urudhi!`, `c_sorgal!`, `sorgal!`, `simd_*!`), and FFI declarations.
 - **Code Snippets** for `seyal`, `thodakkam`, `vaguppu`, `kattamaippu`, `pattiyal`, `oppu`, `virivu`, `poruthu`, `ovvondraga`, and `sothanai`.

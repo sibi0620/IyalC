@@ -61,11 +61,14 @@ The Iyal standard library uses **camelCase** for functions and methods (e.g., `a
 | `as` | `aaga` | Explicit type cast (`expr aaga TargetType`) |
 | `sizeof` | `alavu_of` | Compile-time byte size (`alavu_of(T)` -> `u_alavu`) |
 | `defer` | `mudivil` | LIFO scope-exit statement (`mudivil close(fd);`) |
-| `extern` | `veliyil` | External C/ABI declaration (`veliyil "C" seyal ...` or `veliyil "C" { ... }`) |
+| `extern` | `veliyil` | External C/ABI declaration (`veliyil "C" seyal ...`, `{ ... }`, or `veliyil thoguppu <name>;`) |
+| `module` | `thoguppu` | Module header at top of `.iyal` module (`thoguppu <name>;` or `veliyil thoguppu <name>;`) |
 | `test` | `sothanai` | Built-in unit test block (`sothanai "desc" { urudhi!(...); }`) |
 
-#### Import Keywords
-- `serku module;` — Import all public symbols from `.iyal` or `.iyaleffi` module.
+#### Import & Module Keywords
+- `thoguppu <name>;` — Marks a `.iyal` file as an importable library module (`thodakkam` is forbidden).
+- `veliyil thoguppu <name>;` — Marks a `.iyal` file as an FFI module (bare external C declarations without repeating `veliyil`).
+- `serku module;` — Import all public symbols from a `.iyal` module.
 - `serku module { sym1, alias aaga sym2 };` — Selective / renamed import (`alias` binds to `sym2`).
 - `serku Alias aaga module;` / `serku Alias aaga module { ... };` — Namespaced module import (`Alias.sym`).
 - `serku "path/to/file.iyal";` — Direct file path import.
@@ -308,7 +311,8 @@ edu buf : [en64; ctFib(5)] = [1, 2, 3, 4, 5];
 ## 8. Formal Grammar (EBNF Summary)
 
 ```ebnf
-Program        := { TopLevelDecl } ;
+Program        := [ ModuleDecl ] { TopLevelDecl } ;
+ModuleDecl     := [ "veliyil" [ STRING_LIT ] ] "thoguppu" IDENT ";" ;
 TopLevelDecl   := { Attribute } ( FuncDecl | ExternDecl | TypeDecl | ExtensionDecl | ConstDecl | ImportDecl | TestDecl ) ;
 Attribute      := "@" ( "packed" | "inline" | "noinline" | "align" "(" INT_LIT ")" ) ;
 

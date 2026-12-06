@@ -1,6 +1,8 @@
 // Iyal Standard Library: CLI Argument Parser (std/cli.iyal)
 // Pure-Iyal flag, key=value option, & positional argument parser over `args : [sorgal]`.
 
+thoguppu cli;
+
 serku sorgal { sorgalThodakkamUlladha, sorgalToEn };
 
 vagai CliArgs vaguppu {
