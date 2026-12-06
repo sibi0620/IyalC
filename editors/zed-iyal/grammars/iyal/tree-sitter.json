@@ -1,0 +1,20 @@
+{
+  "grammars": [
+    {
+      "name": "iyal",
+      "camelcase": "Iyal",
+      "scope": "source.iyal",
+      "path": ".",
+      "file-types": ["iyal"],
+      "highlights": "queries/highlights.scm"
+    }
+  ],
+  "metadata": {
+    "version": "0.13.0",
+    "license": "MIT",
+    "description": "Iyal language grammar for Tree-sitter and Zed",
+    "links": {
+      "repository": "https://github.com/sibi0620/IyalC"
+    }
+  }
+}

@@ -4,7 +4,7 @@
 
 # Iyal Language Support & Theme
 
-Official Visual Studio Code extension for the **Iyal (இயல்)** programming language (`v0.12.3`).
+Official Visual Studio Code extension for the **Iyal (இயல்)** programming language (`v0.13.0`).
 
 ## Features
 
@@ -18,5 +18,5 @@ Official Visual Studio Code extension for the **Iyal (இயல்)** programmin
 ## Install from VSIX
 
 ```bash
-code --install-extension iyal-language-0.12.3.vsix
+code --install-extension iyal-language-0.13.0.vsix
 ```

@@ -1,0 +1,27 @@
+[
+  {
+    "label": "iyalc: run '$ZED_FILENAME'",
+    "command": "iyalc",
+    "args": ["run", "$ZED_FILE"]
+  },
+  {
+    "label": "iyalc: build '$ZED_FILENAME'",
+    "command": "iyalc",
+    "args": ["$ZED_FILE"]
+  },
+  {
+    "label": "iyalc: check '$ZED_FILENAME'",
+    "command": "iyalc",
+    "args": ["check", "$ZED_FILE"]
+  },
+  {
+    "label": "iyalc: test '$ZED_FILENAME'",
+    "command": "iyalc",
+    "args": ["test", "$ZED_FILE"]
+  },
+  {
+    "label": "iyal-fmt: format '$ZED_FILENAME'",
+    "command": "iyal-fmt",
+    "args": ["$ZED_FILE"]
+  }
+]

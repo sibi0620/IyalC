@@ -8,3 +8,5 @@ build/
 .vscode/
 .idea/
 practice/
+editors/zed-iyal/target/
+editors/zed-iyal/**/*.wasm

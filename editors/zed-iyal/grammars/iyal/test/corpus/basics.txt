@@ -1,0 +1,100 @@
+================================================================================
+Module, import, FFI, function and control flow
+================================================================================
+
+thoguppu math_ext;
+serku io { achidu };
+serku ffi { malloc };
+
+vagai Vec2 kattamaippu {
+    x : thasam64;
+    y : thasam64;
+}
+
+seyal doubleIt(v : en64) : en64 {
+    edu maari acc : en64 = v * 2;
+    @(acc > 10) enil {
+        achidu($"val = {acc}");
+    }
+    thiruppu acc;
+}
+
+--------------------------------------------------------------------------------
+
+(source_file
+  (module_declaration
+    name: (module_path
+      (identifier)))
+  (import_declaration
+    module: (module_path
+      (identifier))
+    (import_symbol
+      name: (identifier)))
+  (import_declaration
+    module: (module_path
+      (identifier))
+    (import_symbol
+      name: (identifier)))
+  (type_declaration
+    name: (identifier)
+    (field_declaration
+      name: (identifier)
+      type: (type_expression
+        (primitive_type)))
+    (field_declaration
+      name: (identifier)
+      type: (type_expression
+        (primitive_type))))
+  (function_declaration
+    name: (identifier)
+    parameters: (parameter_list
+      (parameter
+        name: (identifier)
+        type: (type_expression
+          (primitive_type))))
+    return_type: (type_expression
+      (primitive_type))
+    body: (block
+      (variable_declaration
+        name: (identifier)
+        type: (type_expression
+          (primitive_type))
+        value: (expression
+          (binary_expression
+            left: (expression
+              (primary_expression
+                (identifier)))
+            right: (expression
+              (primary_expression
+                (integer_literal))))))
+      (statement
+        (if_statement
+          (condition_clause
+            condition: (expression
+              (binary_expression
+                left: (expression
+                  (primary_expression
+                    (identifier)))
+                right: (expression
+                  (primary_expression
+                    (integer_literal))))))
+          consequence: (block
+            (statement
+              (expression_statement
+                (expression
+                  (call_expression
+                    function: (expression
+                      (primary_expression
+                        (identifier)))
+                    (expression
+                      (primary_expression
+                        (interpolated_string
+                          (interpolation
+                            (expression
+                              (primary_expression
+                                (identifier))))))))))))))
+          (statement
+            (return_statement
+              (expression
+                (primary_expression
+                  (identifier))))))))

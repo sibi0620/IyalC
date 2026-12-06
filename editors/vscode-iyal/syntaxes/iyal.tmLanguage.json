@@ -22,9 +22,6 @@
       "include": "#condition-markers"
     },
     {
-      "include": "#dollar-lib"
-    },
-    {
       "include": "#keywords"
     },
     {

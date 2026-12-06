@@ -1,0 +1,149 @@
+{
+  "$schema": "https://zed.dev/schema/themes/v0.2.0.json",
+  "name": "Iyal Dark",
+  "author": "VOID-X",
+  "themes": [
+    {
+      "name": "Iyal Dark",
+      "appearance": "dark",
+      "style": {
+        "background": "#12151C",
+        "surface.background": "#151922",
+        "elevated_surface.background": "#1A1F2B",
+        "border": "#232A38",
+        "border.variant": "#1E2533",
+        "border.focused": "#38BDF8",
+        "border.selected": "#38BDF8",
+        "text": "#E2E8F0",
+        "text.muted": "#64748B",
+        "text.placeholder": "#4B5563",
+        "text.disabled": "#4B5563",
+        "text.accent": "#38BDF8",
+        "icon": "#E2E8F0",
+        "icon.muted": "#64748B",
+        "icon.accent": "#F59E0B",
+        "status_bar.background": "#101319",
+        "title_bar.background": "#101319",
+        "toolbar.background": "#12151C",
+        "tab_bar.background": "#101319",
+        "tab.inactive_background": "#101319",
+        "tab.active_background": "#12151C",
+        "panel.background": "#12151C",
+        "panel.focused_border": "#38BDF8",
+        "editor.foreground": "#E2E8F0",
+        "editor.background": "#12151C",
+        "editor.gutter.background": "#12151C",
+        "editor.active_line.background": "#1A1F2B",
+        "editor.highlighted_line.background": "#26334D",
+        "editor.line_number": "#4B5563",
+        "editor.active_line_number": "#F59E0B",
+        "search.match_background": "#26334D",
+        "syntax": {
+          "comment": {
+            "color": "#64748B",
+            "font_style": "italic"
+          },
+          "comment.doc": {
+            "color": "#64748B",
+            "font_style": "italic"
+          },
+          "keyword": {
+            "color": "#C084FC"
+          },
+          "keyword.control": {
+            "color": "#F472B6",
+            "font_weight": 700
+          },
+          "keyword.return": {
+            "color": "#F472B6",
+            "font_weight": 700
+          },
+          "keyword.import": {
+            "color": "#38BDF8"
+          },
+          "keyword.modifier": {
+            "color": "#C084FC"
+          },
+          "attribute": {
+            "color": "#2DD4BF"
+          },
+          "type": {
+            "color": "#2DD4BF"
+          },
+          "type.builtin": {
+            "color": "#2DD4BF"
+          },
+          "namespace": {
+            "color": "#38BDF8",
+            "font_weight": 700
+          },
+          "function": {
+            "color": "#60A5FA"
+          },
+          "function.call": {
+            "color": "#60A5FA"
+          },
+          "function.method": {
+            "color": "#60A5FA"
+          },
+          "function.builtin": {
+            "color": "#38BDF8"
+          },
+          "constructor": {
+            "color": "#60A5FA"
+          },
+          "variable": {
+            "color": "#E2E8F0"
+          },
+          "variable.parameter": {
+            "color": "#E2E8F0"
+          },
+          "variable.special": {
+            "color": "#FB7185",
+            "font_style": "italic"
+          },
+          "property": {
+            "color": "#E2E8F0"
+          },
+          "variant": {
+            "color": "#FBBF24"
+          },
+          "string": {
+            "color": "#A3E635"
+          },
+          "string.special": {
+            "color": "#A3E635"
+          },
+          "string.escape": {
+            "color": "#FBBF24"
+          },
+          "number": {
+            "color": "#FBBF24"
+          },
+          "number.float": {
+            "color": "#FBBF24"
+          },
+          "boolean": {
+            "color": "#FBBF24"
+          },
+          "constant.builtin": {
+            "color": "#FBBF24"
+          },
+          "operator": {
+            "color": "#94A3B8"
+          },
+          "punctuation.special": {
+            "color": "#F59E0B",
+            "font_weight": 700
+          },
+          "punctuation.bracket": {
+            "color": "#94A3B8"
+          },
+          "punctuation.delimiter": {
+            "color": "#94A3B8"
+          }
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,29 @@
+id = "iyal"
+name = "Iyal"
+version = "0.13.0"
+schema_version = 1
+authors = ["VOID-X <sibirajselvendran@gmail.com>"]
+description = "Iyal (.iyal) language support, Tree-sitter grammar, Iyal Dark theme, snippets, and iyal-lsp integration"
+repository = "https://github.com/sibi0620/IyalC"
+themes = ["themes/iyal-dark.json"]
+icon_themes = []
+languages = ["languages/iyal"]
+snippets = "./snippets/iyal.json"
+capabilities = []
+
+[lib]
+kind = "Rust"
+version = "0.7.0"
+
+[grammars.iyal]
+repository = "https://github.com/sibi0620/IyalC"
+rev = "0f462ed8c5e65cdbb019cee90fd3996a10a4cb83"
+path = "editors/zed-iyal/grammars/iyal"
+
+[language_servers.iyal-lsp]
+name = "iyal-lsp"
+language = "Iyal"
+languages = []
+
+[language_servers.iyal-lsp.language_ids]
+Iyal = "iyal"

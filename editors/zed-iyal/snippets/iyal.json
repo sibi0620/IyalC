@@ -1,0 +1,91 @@
+{
+  "Iyal Main": {
+    "prefix": "thodakkam",
+    "body": [
+      "thodakkam() : en64 {",
+      "\t$0",
+      "\tthiruppu 0;",
+      "}"
+    ],
+    "description": "Iyal main entry function"
+  },
+  "Iyal Module": {
+    "prefix": "thoguppu",
+    "body": [
+      "thoguppu ${1:name};",
+      "",
+      "$0"
+    ],
+    "description": "Declare an Iyal module header (.iyal)"
+  },
+  "Iyal FFI Module": {
+    "prefix": "ffi",
+    "body": [
+      "veliyil thoguppu ${1:ffi_name};",
+      "",
+      "${2:c_func}(${3:arg : en32}) : ${4:en32};$0"
+    ],
+    "description": "Declare a C/ABI FFI module header (.iyal)"
+  },
+  "Import Module": {
+    "prefix": "serku",
+    "body": [
+      "serku ${1:io} { ${2:achidu} };$0"
+    ],
+    "description": "Import symbols from an Iyal or FFI module"
+  },
+  "Function": {
+    "prefix": "seyal",
+    "body": [
+      "seyal ${1:name}(${2:arg : en64}) : ${3:inmai} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Define an Iyal function"
+  },
+  "If Block": {
+    "prefix": "enil",
+    "body": [
+      "@(${1:cond}) enil {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Iyal conditional statement"
+  },
+  "While Loop": {
+    "prefix": "varai",
+    "body": [
+      "@(${1:cond}) varai {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Iyal while loop"
+  },
+  "Struct": {
+    "prefix": "kattamaippu",
+    "body": [
+      "vagai ${1:Name} kattamaippu {",
+      "\t${2:field} : ${3:en64};",
+      "}"
+    ],
+    "description": "Define an Iyal struct"
+  },
+  "Interface Contract": {
+    "prefix": "oppu",
+    "body": [
+      "vagai ${1:ContractName} oppu {",
+      "\tseyal ${2:method}() : ${3:inmai};",
+      "}"
+    ],
+    "description": "Define an Iyal interface"
+  },
+  "Test Block": {
+    "prefix": "sothanai",
+    "body": [
+      "sothanai \"${1:test description}\" {",
+      "\turudhi!(${2:aam});",
+      "}"
+    ],
+    "description": "Define a unit test block"
+  }
+}

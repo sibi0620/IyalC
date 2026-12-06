@@ -38,7 +38,7 @@ syn match   iyalAttribute   "@\(packed\|inline\|noinline\|export_c\|align\)\>"
 syn match   iyalCondMarker  "@\ze("
 syn match   iyalMacro       "\<\(urudhi\|sorgal\|c_sorgal\|bit_ctpop\|bit_clz\|bit_ctz\|bit_bswap32\|bit_bswap64\|atomic_load\|atomic_store\|atomic_add\|atomic_cas\|v4f32\|v4f64\|v4i32\|simd_dot4\|simd_hadd\|asm\)!"
 syn match   iyalFunction    "\<[a-zA-Z_][a-zA-Z0-9_]*\>\ze\s*("
-syn match   iyalOperator    "\(:=\|=>\|??\|+=\|-=\|\*=\|/=\|%=\|==\|!=\|<=\|>=\|<<\|>>\|&&\|||\|[+\-*/%=!<>&|^~?]\)"
+syn match   iyalOperator    "\(:=\|=>\||>\|??\|+=\|-=\|\*=\|/=\|%=\|==\|!=\|<=\|>=\|<<\|>>\|&&\|||\|[+\-*/%=!<>&|^~?]\)"
 
 hi def link iyalComment     Comment
 hi def link iyalEscape      SpecialChar
@@ -60,7 +60,6 @@ hi def link iyalMacro       Include
 hi def link iyalInterpDelim SpecialChar
 hi def link iyalType        Type
 hi def link iyalCondMarker  Special
-hi def link iyalDollarLib   Include
 hi def link iyalFunction    Function
 hi def link iyalOperator    Operator
 
