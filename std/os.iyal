@@ -5,7 +5,7 @@ thoguppu os;
 
 serku ffi {
     getenv, system, exit, clock, time,
-    iyal_env_set, iyal_os_cwd, iyal_exec_capture, free
+    iyal_env_set, iyal_os_cwd, iyal_exec_capture
 };
 
 // Read environment variable safely ("soozhalMadhippu")

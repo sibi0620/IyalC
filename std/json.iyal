@@ -4,7 +4,7 @@ thoguppu json;
 
 serku sorgal { SorgalValar };
 
-serku ffi { malloc, realloc, free };
+serku ninaivu { ninaivuPudhu, ninaivuMeelOthukku, ninaivuVidu };
 
 vagai JsonVagai pattiyal {
     J_VERUMAI,
@@ -61,7 +61,7 @@ vagai JsonMadhippu vaguppu {
             @(suya.item_count == suya.item_cap) enil {
                 edu maari new_cap : en64 = 8;
                 @(suya.item_cap > 0) enil { new_cap = suya.item_cap * 2; }
-                suya.items = realloc(suya.items aaga *ezhuthu, (new_cap aaga u_alavu) * alavu_of(*JsonMadhippu)) aaga **JsonMadhippu;
+                suya.items = ninaivuMeelOthukku(suya.items aaga *ezhuthu, (new_cap aaga u_alavu) * alavu_of(*JsonMadhippu)) aaga **JsonMadhippu;
                 suya.item_cap = new_cap;
             }
             suya.items[suya.item_count] = child;
@@ -80,8 +80,8 @@ vagai JsonMadhippu vaguppu {
             @(suya.obj_count == suya.obj_cap) enil {
                 edu maari new_cap : en64 = 8;
                 @(suya.obj_cap > 0) enil { new_cap = suya.obj_cap * 2; }
-                suya.keys = realloc(suya.keys aaga *ezhuthu, (new_cap aaga u_alavu) * alavu_of(sorgal)) aaga *sorgal;
-                suya.vals = realloc(suya.vals aaga *ezhuthu, (new_cap aaga u_alavu) * alavu_of(*JsonMadhippu)) aaga **JsonMadhippu;
+                suya.keys = ninaivuMeelOthukku(suya.keys aaga *ezhuthu, (new_cap aaga u_alavu) * alavu_of(sorgal)) aaga *sorgal;
+                suya.vals = ninaivuMeelOthukku(suya.vals aaga *ezhuthu, (new_cap aaga u_alavu) * alavu_of(*JsonMadhippu)) aaga **JsonMadhippu;
                 suya.obj_cap = new_cap;
             }
             suya.keys[suya.obj_count] = key;
@@ -118,7 +118,7 @@ vagai JsonMadhippu vaguppu {
 }
 
 seyal jsonAllocNode() : *JsonMadhippu {
-    edu p : *JsonMadhippu = malloc(alavu_of(JsonMadhippu)) aaga *JsonMadhippu;
+    edu p : *JsonMadhippu = ninaivuPudhu(alavu_of(JsonMadhippu)) aaga *JsonMadhippu;
     p.kind = JsonVagai.J_VERUMAI;
     p.bval = illai;
     p.ival = 0;
@@ -320,17 +320,17 @@ seyal jsonAzhikkavum(node : *JsonMadhippu) : inmai {
             jsonAzhikkavum(node.items[i]);
             i += 1;
         }
-        @(node.items != verumai) enil { free(node.items aaga *ezhuthu); }
+        @(node.items != verumai) enil { ninaivuVidu(node.items aaga *ezhuthu); }
     } @(node.kind == JsonVagai.J_PORUL) allathu enil {
         edu maari i : en64 = 0;
         @(i < node.obj_count) varai {
             jsonAzhikkavum(node.vals[i]);
             i += 1;
         }
-        @(node.keys != verumai) enil { free(node.keys aaga *ezhuthu); }
-        @(node.vals != verumai) enil { free(node.vals aaga *ezhuthu); }
+        @(node.keys != verumai) enil { ninaivuVidu(node.keys aaga *ezhuthu); }
+        @(node.vals != verumai) enil { ninaivuVidu(node.vals aaga *ezhuthu); }
     }
-    free(node aaga *ezhuthu);
+    ninaivuVidu(node aaga *ezhuthu);
 }
 
 // JSON DOM builder constructors

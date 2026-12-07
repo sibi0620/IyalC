@@ -2896,6 +2896,15 @@ namespace iyal
                     break;
                 }
             }
+            auto ptrElemType = [&](const TypePtr &pt) -> llvm::Type * {
+                if (pt && pt->elementType && pt->elementType->kind != TypeKind::INMAI)
+                    return toLLVMType(pt->elementType);
+                return i8Ty_;
+            };
+            auto toI64Offset = [&](llvm::Value *v, const TypePtr &vt) -> llvm::Value * {
+                if (v->getType() == i64Ty_) return v;
+                return builder_->CreateIntCast(v, i64Ty_, vt ? !vt->isUnsigned() : true);
+            };
             bool isFloat = lTy->isFloat();
             bool isUnsigned = lTy->isUnsigned();
             switch (bin->op)
@@ -2903,8 +2912,17 @@ namespace iyal
             case TokenKind::PLUS:
                 if (lTy->kind == TypeKind::SORGAL)
                     return emitSorgalConcat(l, r);
+                if (lTy->kind == TypeKind::POINTER)
+                    return builder_->CreateGEP(ptrElemType(lTy), l, toI64Offset(r, rTy), "ptr.add");
+                if (rTy->kind == TypeKind::POINTER)
+                    return builder_->CreateGEP(ptrElemType(rTy), r, toI64Offset(l, lTy), "ptr.add");
                 return isFloat ? builder_->CreateFAdd(l, r) : builder_->CreateAdd(l, r);
             case TokenKind::MINUS:
+                if (lTy->kind == TypeKind::POINTER && rTy->kind == TypeKind::POINTER)
+                    return builder_->CreatePtrDiff(ptrElemType(lTy), l, r, "ptr.diff");
+                if (lTy->kind == TypeKind::POINTER)
+                    return builder_->CreateGEP(ptrElemType(lTy), l,
+                                               builder_->CreateNeg(toI64Offset(r, rTy)), "ptr.sub");
                 return isFloat ? builder_->CreateFSub(l, r) : builder_->CreateSub(l, r);
             case TokenKind::STAR:
                 return isFloat ? builder_->CreateFMul(l, r) : builder_->CreateMul(l, r);
@@ -3563,12 +3581,158 @@ namespace iyal
                         if (auto *cs = dynamic_cast<const StringLitExpr *>(mc->args[1].get()))
                             constraints = cs->value;
                     }
+                    std::vector<llvm::Value *> opVals;
+                    std::vector<llvm::Type *> opTys;
+                    for (size_t i = 2; i < mc->args.size(); ++i)
+                    {
+                        llvm::Value *ov = genExpr(mc->args[i].get());
+                        if (!ov)
+                            return nullptr;
+                        if (ov->getType()->isPointerTy())
+                            ov = builder_->CreatePtrToInt(ov, i64Ty_, "asm.ptr");
+                        opVals.push_back(ov);
+                        opTys.push_back(ov->getType());
+                    }
                     bool hasOutput = (constraints.find('=') != std::string::npos);
-                    auto *asmFnTy = llvm::FunctionType::get(hasOutput ? i64Ty_ : voidTy_, false);
+                    auto *asmFnTy = llvm::FunctionType::get(hasOutput ? i64Ty_ : voidTy_, opTys, false);
                     llvm::InlineAsm *ia = llvm::InlineAsm::get(asmFnTy, tpl->value, constraints, true);
-                    llvm::Value *callRes = builder_->CreateCall(ia);
+                    llvm::Value *callRes = builder_->CreateCall(ia, opVals);
                     return hasOutput ? callRes : llvm::ConstantInt::get(i64Ty_, 0);
                 }
+            }
+            if (mc->name == "syscall" && !mc->args.empty())
+            {
+                std::vector<llvm::Value *> sysArgs;
+                std::vector<llvm::Type *> sysTys;
+                for (const auto &a : mc->args)
+                {
+                    llvm::Value *v = genExpr(a.get());
+                    if (!v)
+                        return llvm::ConstantInt::get(i64Ty_, -1);
+                    TypePtr at = sema_.getExprType(a.get());
+                    if (v->getType()->isPointerTy())
+                        v = builder_->CreatePtrToInt(v, i64Ty_, "sys.ptr");
+                    else if (v->getType() != i64Ty_)
+                        v = builder_->CreateIntCast(v, i64Ty_,
+                                                    at ? (!at->isUnsigned() && at->kind != TypeKind::BOOLIUM &&
+                                                          at->kind != TypeKind::EZHUTHU)
+                                                       : true);
+                    sysArgs.push_back(v);
+                    sysTys.push_back(i64Ty_);
+                }
+                llvm::Triple trip(module_->getTargetTriple());
+                if (trip.isOSLinux() && trip.getArch() == llvm::Triple::x86_64)
+                {
+                    static const char *const kX64Regs[] = {"{rax}", "{rdi}", "{rsi}", "{rdx}", "{r10}", "{r8}", "{r9}"};
+                    std::string cons = "={rax}";
+                    for (size_t i = 0; i < sysArgs.size() && i < 7; ++i)
+                    {
+                        cons += ",";
+                        cons += kX64Regs[i];
+                    }
+                    cons += ",~{rcx},~{r11},~{memory}";
+                    auto *fnTy = llvm::FunctionType::get(i64Ty_, sysTys, false);
+                    llvm::InlineAsm *ia = llvm::InlineAsm::get(fnTy, "syscall", cons, true);
+                    return builder_->CreateCall(ia, sysArgs, "sys.ret");
+                }
+                if (trip.isOSLinux() && trip.getArch() == llvm::Triple::aarch64)
+                {
+                    static const char *const kArmRegs[] = {"{x8}", "{x0}", "{x1}", "{x2}", "{x3}", "{x4}", "{x5}"};
+                    std::string cons = "={x0}";
+                    for (size_t i = 0; i < sysArgs.size() && i < 7; ++i)
+                    {
+                        cons += ",";
+                        cons += kArmRegs[i];
+                    }
+                    cons += ",~{memory}";
+                    auto *fnTy = llvm::FunctionType::get(i64Ty_, sysTys, false);
+                    llvm::InlineAsm *ia = llvm::InlineAsm::get(fnTy, "svc #0", cons, true);
+                    return builder_->CreateCall(ia, sysArgs, "sys.ret");
+                }
+                return llvm::ConstantInt::get(i64Ty_, -1);
+            }
+            if (mc->name == "volatile_load" && !mc->args.empty())
+            {
+                llvm::Value *p = genExpr(mc->args[0].get());
+                if (!p)
+                    return nullptr;
+                llvm::LoadInst *ld = builder_->CreateLoad(toLLVMType(ty), p, true, "vol.load");
+                return ld;
+            }
+            if (mc->name == "volatile_store" && mc->args.size() >= 2)
+            {
+                llvm::Value *p = genExpr(mc->args[0].get());
+                llvm::Value *v = genExpr(mc->args[1].get());
+                TypePtr ptrTy = sema_.getExprType(mc->args[0].get());
+                TypePtr elemTy = (ptrTy && ptrTy->elementType) ? ptrTy->elementType : nullptr;
+                if (elemTy)
+                    v = coerceValue(v, sema_.getExprType(mc->args[1].get()), toLLVMType(elemTy),
+                                    mc->args[1].get(), elemTy);
+                builder_->CreateStore(v, p, true);
+                return nullptr;
+            }
+            if (mc->name == "memory_fence")
+            {
+                builder_->CreateFence(llvm::AtomicOrdering::SequentiallyConsistent);
+                return nullptr;
+            }
+            if (mc->name == "cpu_pause")
+            {
+                llvm::Triple trip(module_->getTargetTriple());
+                auto *voidFnTy = llvm::FunctionType::get(voidTy_, false);
+                if (trip.isX86())
+                {
+                    llvm::InlineAsm *ia = llvm::InlineAsm::get(voidFnTy, "pause", "", true);
+                    builder_->CreateCall(ia);
+                }
+                else if (trip.getArch() == llvm::Triple::aarch64)
+                {
+                    llvm::InlineAsm *ia = llvm::InlineAsm::get(voidFnTy, "yield", "", true);
+                    builder_->CreateCall(ia);
+                }
+                return nullptr;
+            }
+            if (mc->name == "ptr_add" && mc->args.size() >= 2)
+            {
+                llvm::Value *p = genExpr(mc->args[0].get());
+                llvm::Value *off = genExpr(mc->args[1].get());
+                TypePtr offTy = sema_.getExprType(mc->args[1].get());
+                if (off->getType() != i64Ty_)
+                    off = builder_->CreateIntCast(off, i64Ty_, offTy ? !offTy->isUnsigned() : true);
+                llvm::Type *elemLLVM = (ty && ty->elementType && ty->elementType->kind != TypeKind::INMAI)
+                                           ? toLLVMType(ty->elementType)
+                                           : i8Ty_;
+                return builder_->CreateGEP(elemLLVM, p, off, "ptr.add");
+            }
+            if (mc->name == "ptr_diff" && mc->args.size() >= 2)
+            {
+                llvm::Value *a = genExpr(mc->args[0].get());
+                llvm::Value *b = genExpr(mc->args[1].get());
+                TypePtr aTy = sema_.getExprType(mc->args[0].get());
+                llvm::Type *elemLLVM = (aTy && aTy->elementType && aTy->elementType->kind != TypeKind::INMAI)
+                                           ? toLLVMType(aTy->elementType)
+                                           : i8Ty_;
+                return builder_->CreatePtrDiff(elemLLVM, a, b, "ptr.diff");
+            }
+            if (mc->name == "target_os")
+            {
+                llvm::Triple trip(module_->getTargetTriple());
+                std::string osName = trip.isOSWindows()  ? "windows"
+                                     : trip.isOSLinux()  ? "linux"
+                                     : trip.isOSDarwin() ? "macos"
+                                     : trip.isOSFreeBSD() ? "freebsd"
+                                                          : trip.getOSName().str();
+                if (osName.empty()) osName = "unknown";
+                return packSorgal(builder_->CreateGlobalString(osName, "tgt.os"),
+                                  llvm::ConstantInt::get(i64Ty_, osName.size()));
+            }
+            if (mc->name == "target_arch")
+            {
+                llvm::Triple trip(module_->getTargetTriple());
+                std::string arch = trip.getArchName().str();
+                if (arch.empty()) arch = "unknown";
+                return packSorgal(builder_->CreateGlobalString(arch, "tgt.arch"),
+                                  llvm::ConstantInt::get(i64Ty_, arch.size()));
             }
         }
         if (auto *te = dynamic_cast<const TryExpr *>(expr))

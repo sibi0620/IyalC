@@ -3,8 +3,9 @@
 
 thoguppu nool;
 
+serku ninaivu { ninaivuPudhu, ninaivuVidu };
+
 serku ffi {
-    malloc, free,
     iyal_thread_spawn_raw, iyal_thread_join, iyal_sleep_ms,
     iyal_mutex_new, iyal_mutex_lock, iyal_mutex_unlock, iyal_mutex_free,
     iyal_cond_new, iyal_cond_wait, iyal_cond_signal, iyal_cond_broadcast, iyal_cond_free
@@ -92,7 +93,7 @@ vagai Vaaykal<T> vaguppu {
             suya.tail = 0;
             suya.count = 0;
             suya.closed = illai;
-            suya.buf = malloc((c aaga u_alavu) * alavu_of(T)) aaga *T;
+            suya.buf = ninaivuPudhu((c aaga u_alavu) * alavu_of(T)) aaga *T;
             suya.mu = iyal_mutex_new();
             suya.not_empty = iyal_cond_new();
             suya.not_full = iyal_cond_new();
@@ -100,7 +101,7 @@ vagai Vaaykal<T> vaguppu {
 
         azhi() {
             @(suya.buf != verumai) enil {
-                free(suya.buf aaga *ezhuthu);
+                ninaivuVidu(suya.buf aaga *ezhuthu);
                 suya.buf = verumai;
             }
             @(suya.mu != verumai) enil {

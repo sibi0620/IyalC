@@ -3,7 +3,7 @@
 
 thoguppu pattiyal;
 
-serku ffi { malloc, realloc, free };
+serku ninaivu { ninaivuPudhu, ninaivuMeelOthukku, ninaivuVidu };
 serku mudivu { Thervu };
 
 // Generic auto-resizing dynamic array: Pattiyal<T>
@@ -19,7 +19,7 @@ vagai Pattiyal<T> vaguppu {
             @(suya.cap <= 0) enil { suya.cap = 4; }
             suya.count = 0;
             edu bytes : u_alavu = (suya.cap aaga u_alavu) * alavu_of(T);
-            suya.data = malloc(bytes) aaga *T;
+            suya.data = ninaivuPudhu(bytes) aaga *T;
         }
 
         seyal reserve(minCap : en64) : inmai {
@@ -28,7 +28,7 @@ vagai Pattiyal<T> vaguppu {
             @(newCap <= 0) enil { newCap = 4; }
             @(newCap < minCap) varai { newCap *= 2; }
             edu bytes : u_alavu = (newCap aaga u_alavu) * alavu_of(T);
-            edu nb : *T = realloc(suya.data aaga *ezhuthu, bytes) aaga *T;
+            edu nb : *T = ninaivuMeelOthukku(suya.data aaga *ezhuthu, bytes) aaga *T;
             @(nb != verumai) enil {
                 suya.data = nb;
                 suya.cap = newCap;
@@ -109,7 +109,7 @@ vagai Pattiyal<T> vaguppu {
 
         seyal azhikkavum() : inmai {
             @(suya.data != verumai) enil {
-                free(suya.data aaga *ezhuthu);
+                ninaivuVidu(suya.data aaga *ezhuthu);
                 suya.data = verumai aaga *T;
             }
         }

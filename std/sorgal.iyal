@@ -5,7 +5,7 @@
 
 thoguppu sorgal;
 
-serku ffi { malloc, realloc, free };
+serku ninaivu { ninaivuPudhu, ninaivuMeelOthukku, ninaivuVidu };
 serku mudivu { Mudivu };
 serku pattiyal { Pattiyal };
 
@@ -101,7 +101,7 @@ seyal sorgalTrim(s : sorgal) : sorgal {
 
 // ASCII case conversion & case-insensitive equality
 seyal sorgalLower(s : sorgal) : sorgal {
-    edu buf : *ezhuthu = malloc(s.alavu + 1);
+    edu buf : *ezhuthu = ninaivuPudhu(s.alavu + 1);
     edu maari i : u_alavu = 0;
     @(i < s.alavu) varai {
         edu maari c : ezhuthu = s[i];
@@ -116,7 +116,7 @@ seyal sorgalLower(s : sorgal) : sorgal {
 }
 
 seyal sorgalUpper(s : sorgal) : sorgal {
-    edu buf : *ezhuthu = malloc(s.alavu + 1);
+    edu buf : *ezhuthu = ninaivuPudhu(s.alavu + 1);
     edu maari i : u_alavu = 0;
     @(i < s.alavu) varai {
         edu maari c : ezhuthu = s[i];
@@ -181,7 +181,7 @@ vagai SorgalValar vaguppu {
             edu maari new_cap : u_alavu = suya.cap * 2;
             @(new_cap == 0) enil { new_cap = 32; }
             @(new_cap < needed) varai { new_cap *= 2; }
-            edu nb : *ezhuthu = realloc(suya.buf, new_cap);
+            edu nb : *ezhuthu = ninaivuMeelOthukku(suya.buf, new_cap);
             @(nb != verumai) enil {
                 suya.buf = nb;
                 suya.cap = new_cap;
@@ -192,7 +192,7 @@ vagai SorgalValar vaguppu {
         uruvakku() {
             suya.cap = 32;
             suya.len = 0;
-            suya.buf = malloc(32);
+            suya.buf = ninaivuPudhu(32);
             @(suya.buf != verumai) enil {
                 suya.buf[0] = '\0';
             }
@@ -200,7 +200,7 @@ vagai SorgalValar vaguppu {
 
         azhi() {
             @(suya.buf != verumai) enil {
-                free(suya.buf);
+                ninaivuVidu(suya.buf);
                 suya.buf = verumai;
                 suya.len = 0;
                 suya.cap = 0;
@@ -275,7 +275,7 @@ vagai SorgalValar vaguppu {
         }
 
         seyal sorgalAakku() : sorgal {
-            edu out : *ezhuthu = malloc(suya.len + 1);
+            edu out : *ezhuthu = ninaivuPudhu(suya.len + 1);
             edu maari i : u_alavu = 0;
             @(i < suya.len) varai {
                 out[i] = suya.buf[i];

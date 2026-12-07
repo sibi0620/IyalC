@@ -6,9 +6,10 @@ thoguppu fs;
 serku mudivu { Mudivu };
 serku pattiyal { Pattiyal };
 serku sorgal { sorgalSplit };
+serku ninaivu { ninaivuVidu };
 
 serku ffi {
-    free, iyal_fs_exists, iyal_fs_is_dir, iyal_fs_mkdir,
+    iyal_fs_exists, iyal_fs_is_dir, iyal_fs_mkdir,
     iyal_fs_remove, iyal_fs_read_file, iyal_fs_write_file, iyal_fs_list_dir
 };
 
@@ -56,7 +57,7 @@ seyal fsSerSorgal(path : sorgal, content : sorgal) : Mudivu<boolium, en64> {
 seyal fsAzhikkavumSorgal(s : sorgal) : inmai {
     edu p : *ezhuthu = c_sorgal!(s);
     @(p != verumai) enil {
-        free(p);
+        ninaivuVidu(p);
     }
 }
 
@@ -99,7 +100,7 @@ seyal fsFileSize(path : sorgal) : Mudivu<u_alavu, en64> {
     @(buf == verumai) enil {
         thiruppu Mudivu<u_alavu, en64>.Err(-1);
     }
-    free(buf);
+    ninaivuVidu(buf);
     thiruppu Mudivu<u_alavu, en64>.Ok(out_len aaga u_alavu);
 }
 

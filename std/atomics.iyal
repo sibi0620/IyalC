@@ -3,7 +3,7 @@
 
 thoguppu atomics;
 
-serku ffi { malloc, free };
+serku ninaivu { ninaivuPudhu, ninaivuVidu };
 
 vagai AtomicEn vaguppu {
     thani:
@@ -11,7 +11,7 @@ vagai AtomicEn vaguppu {
 
     pothu:
         uruvakku(initial : en64 = 0) {
-            suya.cell = malloc(alavu_of(en64)) aaga *en64;
+            suya.cell = ninaivuPudhu(alavu_of(en64)) aaga *en64;
             atomic_store!(suya.cell, initial);
         }
 
@@ -42,7 +42,7 @@ vagai AtomicEn vaguppu {
 
         azhi() {
             @(suya.cell != verumai) enil {
-                free(suya.cell aaga *ezhuthu);
+                ninaivuVidu(suya.cell aaga *ezhuthu);
                 suya.cell = verumai;
             }
         }

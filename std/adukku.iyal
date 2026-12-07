@@ -3,7 +3,7 @@
 
 thoguppu adukku;
 
-serku ffi { malloc, free };
+serku ninaivu { ninaivuPudhu, ninaivuVidu };
 
 vagai Adukku<T> vaguppu {
     thani:
@@ -16,7 +16,7 @@ vagai Adukku<T> vaguppu {
             suya.cap = initial_cap;
             suya.top = 0;
             edu bytes : u_alavu = (initial_cap aaga u_alavu) * alavu_of(T);
-            suya.data = malloc(bytes) aaga *T;
+            suya.data = ninaivuPudhu(bytes) aaga *T;
         }
 
         // Push onto stack ("thallu")
@@ -52,7 +52,7 @@ vagai Adukku<T> vaguppu {
 
         seyal azhikkavum() : inmai {
             @(suya.data != verumai) enil {
-                free(suya.data aaga *ezhuthu);
+                ninaivuVidu(suya.data aaga *ezhuthu);
                 suya.data = verumai aaga *T;
             }
         }

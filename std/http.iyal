@@ -7,7 +7,7 @@ serku sorgal { SorgalValar, sorgalSamamIgnoreCase, sorgalKanduSub, sorgalTrim, s
 serku mudivu { Mudivu };
 serku net { ValaiThodarbu };
 
-serku ffi { malloc, free };
+serku ninaivu { ninaivuPudhu, ninaivuVidu };
 
 vagai HttpKori kattamaippu {
     method : sorgal;
@@ -139,7 +139,7 @@ seyal httpGetIpv4(ip : sorgal, port : u_en16, host : sorgal, path : sorgal) : Ht
         edu req : sorgal = httpFormatGet(host, path);
         sock.anuppu(req);
         edu maari sb := SorgalValar();
-        edu buf : *ezhuthu = malloc(4096);
+        edu buf : *ezhuthu = ninaivuPudhu(4096);
         @(buf != verumai) enil {
             edu maari expectedTotal : en64 = -1;
             @(aam) varai {
@@ -161,7 +161,7 @@ seyal httpGetIpv4(ip : sorgal, port : u_en16, host : sorgal, path : sorgal) : Ht
                     niruthu;
                 }
             }
-            free(buf);
+            ninaivuVidu(buf);
         }
         thiruppu httpParseResponse(sb.sorgalAakku());
     }

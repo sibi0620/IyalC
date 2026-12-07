@@ -1691,6 +1691,34 @@ seyal thodakkam() : en64 {
     modUri = "file://" + modDoc.generic_string();
 #endif
 
+    std::string richSrc =
+        "serku str aaga sorgal { sorgalKandu };\n"
+        "// Compact 2D point struct\n"
+        "@packed\n"
+        "vagai Pt2 kattamaippu { x : en64; y : thasam64; }\n"
+        "vagai Counter vaguppu {\n"
+        "    pothu:\n"
+        "        count : en64;\n"
+        "        uruvakku(init : en64) { suya.count = init; }\n"
+        "}\n"
+        "// Adds one to val\n"
+        "seyal incOne(val : en64) : en64 => val + 1;\n"
+        "seyal thodakkam() : en64 {\n"
+        "    edu p := Pt2 { x: 4, y: 1.5 };\n"
+        "    edu s : sorgal = \"hi\";\n"
+        "    edu cs := c_sorgal!(s);\n"
+        "    edu out := incOne(p.x) + (s.alavu aaga en64) + (str.sorgalKandu(s, \"i\") aaga en64);\n"
+        "    thiruppu out;\n"
+        "}\n";
+    fs::path richDoc = tmpDir / "rich.iyal";
+    writeTextFile(richDoc, richSrc);
+    std::string richUri = "file:///" + richDoc.generic_string();
+#ifdef _WIN32
+    if (richUri.size() > 10 && richUri[9] == ':') richUri = richUri.substr(0, 9) + "%3A" + richUri.substr(10);
+#else
+    richUri = "file://" + richDoc.generic_string();
+#endif
+
     std::string stdinData;
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{}}");
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
@@ -1715,6 +1743,33 @@ seyal thodakkam() : en64 {
                         esc(modUri) + "\"},\"position\":{\"line\":1,\"character\":7}}}");
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" +
                         esc(modUri) + "\"},\"position\":{\"line\":2,\"character\":0}}}");
+    // Rich LSP hover, doc comments, dot-members, macro/attribute hover, aliased import hover & goto-def
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(richUri) + "\",\"languageId\":\"iyal\",\"version\":1,\"text\":\"" + esc(richSrc) + "\"}}}");
+    // id:10 hover on `Pt2` (line 3, col 7) -> fields preview + doc comment
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":10,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(richUri) + "\"},\"position\":{\"line\":3,\"character\":7}}}");
+    // id:11 hover on `p.x` (`x` at line 15, col 24) -> Pt2.x : en64
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":11,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(richUri) + "\"},\"position\":{\"line\":15,\"character\":24}}}");
+    // id:12 hover on `s.alavu` (`alavu` at line 15, col 33) -> sorgal.alavu : u_alavu
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":12,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(richUri) + "\"},\"position\":{\"line\":15,\"character\":33}}}");
+    // id:13 hover on `c_sorgal!` (`c_sorgal` at line 14, col 16) -> C string conversion macro doc
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":13,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(richUri) + "\"},\"position\":{\"line\":14,\"character\":16}}}");
+    // id:14 hover on `@packed` (`packed` at line 2, col 2) -> layout attribute doc
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":14,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(richUri) + "\"},\"position\":{\"line\":2,\"character\":2}}}");
+    // id:15 hover on `incOne` (`incOne` at line 15, col 17) -> full seyal decl + "Adds one to val"
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":15,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(richUri) + "\"},\"position\":{\"line\":15,\"character\":17}}}");
+    // id:16 definition on `p.x` (`x` at line 15, col 24) -> line 3 (`vagai Pt2 kattamaippu { x : en64; ... }`)
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":16,\"method\":\"textDocument/definition\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(richUri) + "\"},\"position\":{\"line\":15,\"character\":24}}}");
+    // id:17 completion inside `uruvakku` after `suya.` (line 7, col 37) -> `count`
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":17,\"method\":\"textDocument/completion\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(richUri) + "\"},\"position\":{\"line\":7,\"character\":37}}}");
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"shutdown\"}");
     stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
 
@@ -1738,7 +1793,88 @@ seyal thodakkam() : en64 {
     IYAL_ASSERT(lspOut.find("FFI Module") != std::string::npos);
     size_t compPos = lspOut.find("\"id\":9,\"result\":");
     IYAL_ASSERT(compPos != std::string::npos);
-    IYAL_ASSERT(lspOut.find("\"label\":\"thodakkam\"", compPos) == std::string::npos);
+    size_t compEnd = lspOut.find("{\"jsonrpc\":", compPos + 1);
+    std::string compSlice = (compEnd == std::string::npos) ? lspOut.substr(compPos) : lspOut.substr(compPos, compEnd - compPos);
+    IYAL_ASSERT(compSlice.find("\"label\":\"thodakkam\"") == std::string::npos);
+    // Rich hover & completion assertions
+    IYAL_ASSERT(lspOut.find("Compact 2D point struct") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("Pt2.x : en64") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("sorgal.alavu : u_alavu") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("Convert Iyal `sorgal` to C `*ezhuthu` pointer") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("pack fields without alignment padding") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("Adds one to val") != std::string::npos);
+    size_t defPxPos = lspOut.find("\"id\":16,\"result\":");
+    IYAL_ASSERT(defPxPos != std::string::npos);
+    IYAL_ASSERT(lspOut.find("\"line\":3", defPxPos) != std::string::npos);
+    size_t suyaCompPos = lspOut.find("\"id\":17,\"result\":");
+    IYAL_ASSERT(suyaCompPos != std::string::npos);
+    IYAL_ASSERT(lspOut.find("\"label\":\"count\"", suyaCompPos) != std::string::npos);
+    return true;
+}
+
+static bool test_v14_low_level_systems_and_syscalls()
+{
+    std::string iyalcBin = findBuiltTool("iyalc");
+    IYAL_ASSERT(!iyalcBin.empty());
+
+    std::error_code ec;
+    fs::path tmpDir = fs::temp_directory_path() / "iyal_v14_low_level";
+    fs::remove_all(tmpDir, ec);
+    fs::create_directories(tmpDir, ec);
+
+    std::string src =
+        "serku ninaivu { ninaivuPudhu, ninaivuVidu };\n"
+        "serku syscalls { seyalId, ninaivuMap, ninaivuUnmap };\n"
+        "seyal thodakkam() : en64 {\n"
+        "    edu buf : *en64 = ninaivuPudhu(32) aaga *en64;\n"
+        "    edu p0 : *en64 = buf;\n"
+        "    edu p2 : *en64 = p0 + 2;\n"
+        "    *p2 = 77;\n"
+        "    edu p3 : *en64 = ptr_add!(p0, 3);\n"
+        "    *p3 = 88;\n"
+        "    edu p_back : *en64 = p3 - 1;\n"
+        "    edu pb : en64 = *p_back;\n"
+        "    edu d : alavu = ptr_diff!(p3, p0);\n"
+        "    edu d2 : alavu = p3 - p0;\n"
+        "    edu maari mmio : en64 = 0;\n"
+        "    volatile_store!(&mmio, 42);\n"
+        "    memory_fence!();\n"
+        "    cpu_pause!();\n"
+        "    edu v : en64 = volatile_load!(&mmio);\n"
+        "    edu maari asm_sum : en64 = 42;\n"
+        "    @(target_arch!() == \"x86_64\") enil {\n"
+        "        asm_sum = asm!(\"addq $2, $0\", \"=r,0,r\", 15, 27);\n"
+        "    }\n"
+        "    edu maari sys_ok : en64 = 1;\n"
+        "    @(target_os!() == \"linux\") enil {\n"
+        "        edu nr_pid : en64 = (target_arch!() == \"aarch64\") ? 172 : 39;\n"
+        "        edu pid1 := syscall!(nr_pid);\n"
+        "        edu pid2 := seyalId() aaga en64;\n"
+        "        @(pid1 <= 0 || pid1 != pid2) enil { sys_ok = 0; }\n"
+        "    }\n"
+        "    edu page := ninaivuMap(4096);\n"
+        "    @(page == verumai) enil { sys_ok = 0; }\n"
+        "    @(!ninaivuUnmap(page, 4096)) enil { sys_ok = 0; }\n"
+        "    ninaivuVidu(buf aaga *ezhuthu);\n"
+        "    @(pb != 77 || d != 3 || d2 != 3 || v != 42 || asm_sum != 42 || sys_ok != 1) enil {\n"
+        "        thiruppu 1;\n"
+        "    }\n"
+        "    thiruppu 0;\n"
+        "}\n";
+
+    fs::path progPath = tmpDir / "lowlevel.iyal";
+    fs::path outExe = tmpDir /
+#ifdef _WIN32
+        "lowlevel.exe";
+#else
+        "lowlevel";
+#endif
+    writeTextFile(progPath, src);
+    int buildRc = runShellCmd("\"" + iyalcBin + "\" \"" + progPath.string() + "\" -O2 -o \"" + outExe.string() + "\"");
+    IYAL_ASSERT_EQ(buildRc, 0);
+    int runRc = runShellCmd("\"" + outExe.string() + "\"");
+    fs::remove_all(tmpDir, ec);
+    IYAL_ASSERT_EQ(runRc, 0);
     return true;
 }
 
@@ -1758,6 +1894,7 @@ int main()
         {"v122_lsp_hover_and_import_completion", test_lsp_hover_and_import_completion},
         {"v123_bindgen_header_only_and_icon", test_bindgen_header_only_and_icon},
         {"v13_tuples_pipeline_shortfn_safety_and_lsp", test_v13_tuples_pipeline_shortfn_safety_and_lsp},
+        {"v14_low_level_systems_and_syscalls", test_v14_low_level_systems_and_syscalls},
     };
 
     int passed = 0;

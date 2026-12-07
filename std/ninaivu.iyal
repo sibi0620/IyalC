@@ -6,6 +6,20 @@ thoguppu ninaivu;
 
 pothu serku ffi { malloc, realloc, free };
 
+// Heap allocator facade ("ninaivuPudhu", "ninaivuMeelOthukku", "ninaivuVidu")
+// Isolates OS heap FFI behind pure-Iyal stdlib entrypoints.
+seyal ninaivuPudhu(bytes : u_alavu) : *ezhuthu {
+    thiruppu malloc(bytes);
+}
+
+seyal ninaivuMeelOthukku(ptr : *ezhuthu, bytes : u_alavu) : *ezhuthu {
+    thiruppu realloc(ptr, bytes);
+}
+
+seyal ninaivuVidu(ptr : *ezhuthu) : inmai {
+    free(ptr);
+}
+
 // Pure-Iyal memcpy ("ninaivuNagarthu")
 seyal ninaivuNagarthu(dst : *ezhuthu, src : *ezhuthu, n : u_alavu) : inmai {
     edu maari i : u_alavu = 0;

@@ -3,7 +3,7 @@
 
 thoguppu ringbuf;
 
-serku ninaivu { malloc, free };
+serku ninaivu { ninaivuPudhu, ninaivuVidu };
 
 vagai RingBuf<T> vaguppu {
     thani:
@@ -24,7 +24,7 @@ vagai RingBuf<T> vaguppu {
             suya.tail = 0;
             suya.count = 0;
             edu bytes : u_alavu = (suya.cap aaga u_alavu) * alavu_of(T);
-            suya.data = malloc(bytes) aaga *T;
+            suya.data = ninaivuPudhu(bytes) aaga *T;
         }
 
         seyal push(val : T) : boolium {
@@ -53,7 +53,7 @@ vagai RingBuf<T> vaguppu {
 
         seyal azhikkavum() : inmai {
             @(suya.data != verumai) enil {
-                free(suya.data aaga *ezhuthu);
+                ninaivuVidu(suya.data aaga *ezhuthu);
                 suya.data = verumai;
             }
             suya.count = 0;

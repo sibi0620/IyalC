@@ -3,7 +3,7 @@
 
 thoguppu packet;
 
-serku ffi { malloc, realloc, free };
+serku ninaivu { ninaivuPudhu, ninaivuMeelOthukku, ninaivuVidu };
 
 vagai PacketBuf vaguppu {
     thani:
@@ -18,7 +18,7 @@ vagai PacketBuf vaguppu {
             edu maari new_cap : en64 = suya.cap;
             @(new_cap <= 0) enil { new_cap = 64; }
             @(new_cap < need) varai { new_cap *= 2; }
-            suya.buf = realloc(suya.buf, new_cap aaga u_alavu);
+            suya.buf = ninaivuMeelOthukku(suya.buf, new_cap aaga u_alavu);
             suya.cap = new_cap;
         }
 
@@ -28,7 +28,7 @@ vagai PacketBuf vaguppu {
             suya.len = 0;
             suya.rpos = 0;
             suya.read_ok = aam;
-            suya.buf = malloc(suya.cap aaga u_alavu);
+            suya.buf = ninaivuPudhu(suya.cap aaga u_alavu);
         }
 
         seyal fromBytes(ptr : *ezhuthu, byte_len : en64) : inmai {
@@ -152,7 +152,7 @@ vagai PacketBuf vaguppu {
                 suya.read_ok = illai;
                 thiruppu "";
             }
-            edu out_buf : *ezhuthu = malloc((slen + 1) aaga u_alavu);
+            edu out_buf : *ezhuthu = ninaivuPudhu((slen + 1) aaga u_alavu);
             edu maari i : en64 = 0;
             @(i < slen) varai {
                 out_buf[i] = suya.buf[suya.rpos + i];
@@ -165,7 +165,7 @@ vagai PacketBuf vaguppu {
 
         azhi() {
             @(suya.buf != verumai) enil {
-                free(suya.buf);
+                ninaivuVidu(suya.buf);
                 suya.buf = verumai;
             }
         }

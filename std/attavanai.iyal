@@ -3,7 +3,7 @@
 
 thoguppu attavanai;
 
-serku ffi { malloc, free };
+serku ninaivu { ninaivuPudhu, ninaivuVidu };
 
 // Built-in pure-Iyal hash & equality helpers
 seyal hashEn(k : en64) : u_alavu {
@@ -57,9 +57,9 @@ vagai Attavanai<K, V> vaguppu {
 
             suya.cap = newCap;
             suya.count = 0;
-            suya.keys = malloc((newCap aaga u_alavu) * alavu_of(K)) aaga *K;
-            suya.vals = malloc((newCap aaga u_alavu) * alavu_of(V)) aaga *V;
-            suya.states = malloc(newCap aaga u_alavu) aaga *en8;
+            suya.keys = ninaivuPudhu((newCap aaga u_alavu) * alavu_of(K)) aaga *K;
+            suya.vals = ninaivuPudhu((newCap aaga u_alavu) * alavu_of(V)) aaga *V;
+            suya.states = ninaivuPudhu(newCap aaga u_alavu) aaga *en8;
             edu maari i : en64 = 0;
             @(i < newCap) varai {
                 suya.states[i] = 0;
@@ -72,9 +72,9 @@ vagai Attavanai<K, V> vaguppu {
                 }
                 k += 1;
             }
-            @(oldKeys != verumai) enil { free(oldKeys aaga *ezhuthu); }
-            @(oldVals != verumai) enil { free(oldVals aaga *ezhuthu); }
-            @(oldStates != verumai) enil { free(oldStates aaga *ezhuthu); }
+            @(oldKeys != verumai) enil { ninaivuVidu(oldKeys aaga *ezhuthu); }
+            @(oldVals != verumai) enil { ninaivuVidu(oldVals aaga *ezhuthu); }
+            @(oldStates != verumai) enil { ninaivuVidu(oldStates aaga *ezhuthu); }
         }
 
     pothu:
@@ -85,9 +85,9 @@ vagai Attavanai<K, V> vaguppu {
             suya.count = 0;
             suya.hash_fn = hfn;
             suya.eq_fn = efn;
-            suya.keys = malloc((initCap aaga u_alavu) * alavu_of(K)) aaga *K;
-            suya.vals = malloc((initCap aaga u_alavu) * alavu_of(V)) aaga *V;
-            suya.states = malloc(initCap aaga u_alavu) aaga *en8;
+            suya.keys = ninaivuPudhu((initCap aaga u_alavu) * alavu_of(K)) aaga *K;
+            suya.vals = ninaivuPudhu((initCap aaga u_alavu) * alavu_of(V)) aaga *V;
+            suya.states = ninaivuPudhu(initCap aaga u_alavu) aaga *en8;
             edu maari i : en64 = 0;
             @(i < initCap) varai {
                 suya.states[i] = 0;
@@ -216,15 +216,15 @@ vagai Attavanai<K, V> vaguppu {
 
         seyal azhikkavum() : inmai {
             @(suya.keys != verumai) enil {
-                free(suya.keys aaga *ezhuthu);
+                ninaivuVidu(suya.keys aaga *ezhuthu);
                 suya.keys = verumai aaga *K;
             }
             @(suya.vals != verumai) enil {
-                free(suya.vals aaga *ezhuthu);
+                ninaivuVidu(suya.vals aaga *ezhuthu);
                 suya.vals = verumai aaga *V;
             }
             @(suya.states != verumai) enil {
-                free(suya.states aaga *ezhuthu);
+                ninaivuVidu(suya.states aaga *ezhuthu);
                 suya.states = verumai aaga *en8;
             }
             suya.count = 0;

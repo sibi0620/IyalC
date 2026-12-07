@@ -2971,8 +2971,40 @@ namespace iyal
                     result = types::sorgal();
                     break;
                 }
+                if (l->kind == TypeKind::POINTER &&
+                    (r->isInteger() || r->kind == TypeKind::EZHUTHU || dynamic_cast<const IntLitExpr *>(bin->rhs.get())))
+                {
+                    if (dynamic_cast<const IntLitExpr *>(bin->rhs.get()))
+                        exprTypes_[bin->rhs.get()] = types::en64();
+                    result = l;
+                    break;
+                }
+                if (r->kind == TypeKind::POINTER &&
+                    (l->isInteger() || l->kind == TypeKind::EZHUTHU || dynamic_cast<const IntLitExpr *>(bin->lhs.get())))
+                {
+                    if (dynamic_cast<const IntLitExpr *>(bin->lhs.get()))
+                        exprTypes_[bin->lhs.get()] = types::en64();
+                    result = r;
+                    break;
+                }
                 [[fallthrough]];
             case TokenKind::MINUS:
+                if (bin->op == TokenKind::MINUS && l->kind == TypeKind::POINTER)
+                {
+                    if (l->equals(*r))
+                    {
+                        result = types::alavu();
+                        break;
+                    }
+                    if (r->isInteger() || r->kind == TypeKind::EZHUTHU || dynamic_cast<const IntLitExpr *>(bin->rhs.get()))
+                    {
+                        if (dynamic_cast<const IntLitExpr *>(bin->rhs.get()))
+                            exprTypes_[bin->rhs.get()] = types::en64();
+                        result = l;
+                        break;
+                    }
+                }
+                [[fallthrough]];
             case TokenKind::STAR:
             case TokenKind::SLASH:
             case TokenKind::PERCENT:
@@ -3736,22 +3768,180 @@ namespace iyal
             }
             else if (mc->name == "asm")
             {
-                if (mc->args.empty() || mc->args.size() > 2)
+                if (mc->args.empty())
                 {
-                    error(mc->loc, "'asm!' expects 1 or 2 string literal arguments (template [, constraints])");
+                    error(mc->loc, "'asm!' expects at least a template string literal: asm!(template [, constraints [, operands...]])");
                 }
                 else
                 {
-                    for (const auto &a : mc->args)
+                    checkExpr(mc->args[0].get());
+                    if (!dynamic_cast<const StringLitExpr *>(mc->args[0].get()))
                     {
-                        checkExpr(a.get());
-                        if (!dynamic_cast<const StringLitExpr *>(a.get()))
+                        error(mc->args[0]->loc, "'asm!' template must be a string literal");
+                    }
+                    if (mc->args.size() >= 2)
+                    {
+                        checkExpr(mc->args[1].get());
+                        if (!dynamic_cast<const StringLitExpr *>(mc->args[1].get()))
                         {
-                            error(a->loc, "'asm!' template/constraints must be string literals");
+                            error(mc->args[1]->loc, "'asm!' constraints must be a string literal");
+                        }
+                    }
+                    for (size_t i = 2; i < mc->args.size(); ++i)
+                    {
+                        TypePtr opTy = checkExpr(mc->args[i].get());
+                        if (dynamic_cast<const IntLitExpr *>(mc->args[i].get()))
+                        {
+                            exprTypes_[mc->args[i].get()] = types::en64();
+                        }
+                        else if (!opTy->isNumeric() && opTy->kind != TypeKind::BOOLIUM &&
+                                 opTy->kind != TypeKind::POINTER && opTy->kind != TypeKind::ERROR_TYPE)
+                        {
+                            error(mc->args[i]->loc, "'asm!' operand must be numeric, boolium, or pointer");
                         }
                     }
                 }
                 result = types::en64();
+            }
+            else if (mc->name == "syscall")
+            {
+                if (mc->args.empty() || mc->args.size() > 7)
+                {
+                    error(mc->loc, "'syscall!' expects 1 to 7 arguments (nr [, arg0..arg5])");
+                }
+                else
+                {
+                    for (size_t i = 0; i < mc->args.size(); ++i)
+                    {
+                        TypePtr at = checkExpr(mc->args[i].get());
+                        if (dynamic_cast<const IntLitExpr *>(mc->args[i].get()))
+                        {
+                            exprTypes_[mc->args[i].get()] = types::en64();
+                        }
+                        else if (i == 0 && !at->isInteger() && at->kind != TypeKind::ERROR_TYPE)
+                        {
+                            error(mc->args[0]->loc, "'syscall!' number must be integer");
+                        }
+                        else if (i > 0 && !at->isInteger() && at->kind != TypeKind::EZHUTHU &&
+                                 at->kind != TypeKind::BOOLIUM && at->kind != TypeKind::POINTER &&
+                                 at->kind != TypeKind::NULL_TYPE && at->kind != TypeKind::ERROR_TYPE)
+                        {
+                            error(mc->args[i]->loc, "'syscall!' argument must be integer, boolium, or pointer");
+                        }
+                    }
+                }
+                result = types::en64();
+            }
+            else if (mc->name == "volatile_load")
+            {
+                if (mc->args.size() != 1)
+                {
+                    error(mc->loc, "'volatile_load!' expects 1 pointer argument");
+                }
+                else
+                {
+                    TypePtr ptrArg = checkExpr(mc->args[0].get());
+                    if (ptrArg->kind != TypeKind::POINTER || !ptrArg->elementType ||
+                        ptrArg->elementType->kind == TypeKind::INMAI)
+                    {
+                        if (ptrArg->kind != TypeKind::ERROR_TYPE)
+                            error(mc->args[0]->loc, "'volatile_load!' requires a non-void pointer '*T'");
+                    }
+                    else
+                    {
+                        result = ptrArg->elementType;
+                    }
+                }
+            }
+            else if (mc->name == "volatile_store")
+            {
+                if (mc->args.size() != 2)
+                {
+                    error(mc->loc, "'volatile_store!' expects 2 arguments (ptr, val)");
+                }
+                else
+                {
+                    TypePtr ptrArg = checkExpr(mc->args[0].get());
+                    TypePtr valArg = checkExpr(mc->args[1].get());
+                    if (ptrArg->kind != TypeKind::POINTER || !ptrArg->elementType ||
+                        ptrArg->elementType->kind == TypeKind::INMAI)
+                    {
+                        if (ptrArg->kind != TypeKind::ERROR_TYPE)
+                            error(mc->args[0]->loc, "'volatile_store!' first argument must be '*T'");
+                    }
+                    else
+                    {
+                        TypePtr elem = ptrArg->elementType;
+                        bool litOk = (elem->isInteger() && dynamic_cast<const IntLitExpr *>(mc->args[1].get())) ||
+                                     (elem->isFloat() && (dynamic_cast<const FloatLitExpr *>(mc->args[1].get()) ||
+                                                          dynamic_cast<const IntLitExpr *>(mc->args[1].get())));
+                        if (litOk)
+                            exprTypes_[mc->args[1].get()] = elem;
+                        else if (!isAssignable(elem, valArg) && valArg->kind != TypeKind::ERROR_TYPE)
+                            error(mc->args[1]->loc, "'volatile_store!' value type mismatch");
+                    }
+                }
+                result = types::inmai();
+            }
+            else if (mc->name == "memory_fence" || mc->name == "cpu_pause")
+            {
+                if (!mc->args.empty())
+                {
+                    error(mc->loc, "'" + mc->name + "!' takes no arguments");
+                }
+                result = types::inmai();
+            }
+            else if (mc->name == "ptr_add")
+            {
+                if (mc->args.size() != 2)
+                {
+                    error(mc->loc, "'ptr_add!' expects 2 arguments (ptr, offset)");
+                }
+                else
+                {
+                    TypePtr ptrArg = checkExpr(mc->args[0].get());
+                    TypePtr offArg = checkExpr(mc->args[1].get());
+                    if (dynamic_cast<const IntLitExpr *>(mc->args[1].get()))
+                    {
+                        exprTypes_[mc->args[1].get()] = types::en64();
+                    }
+                    else if (!offArg->isInteger() && offArg->kind != TypeKind::EZHUTHU &&
+                             offArg->kind != TypeKind::ERROR_TYPE)
+                    {
+                        error(mc->args[1]->loc, "'ptr_add!' offset must be integer");
+                    }
+                    if (ptrArg->kind != TypeKind::POINTER && ptrArg->kind != TypeKind::ERROR_TYPE)
+                    {
+                        error(mc->args[0]->loc, "'ptr_add!' first argument must be a pointer '*T'");
+                    }
+                    result = ptrArg;
+                }
+            }
+            else if (mc->name == "ptr_diff")
+            {
+                if (mc->args.size() != 2)
+                {
+                    error(mc->loc, "'ptr_diff!' expects 2 pointer arguments");
+                }
+                else
+                {
+                    TypePtr a = checkExpr(mc->args[0].get());
+                    TypePtr b = checkExpr(mc->args[1].get());
+                    if ((a->kind != TypeKind::POINTER || !a->equals(*b)) &&
+                        a->kind != TypeKind::ERROR_TYPE && b->kind != TypeKind::ERROR_TYPE)
+                    {
+                        error(mc->loc, "'ptr_diff!' requires two pointers of the same type");
+                    }
+                }
+                result = types::alavu();
+            }
+            else if (mc->name == "target_os" || mc->name == "target_arch")
+            {
+                if (!mc->args.empty())
+                {
+                    error(mc->loc, "'" + mc->name + "!' takes no arguments");
+                }
+                result = types::sorgal();
             }
             else
             {
