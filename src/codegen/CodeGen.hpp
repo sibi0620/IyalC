@@ -195,6 +195,7 @@ private:
     void genDestructureDecl(const DestructureDeclStmt* decl);
     void genAssign(const AssignStmt* stmt);
     void genIf(const IfStmt* stmt);
+    std::optional<bool> evalTargetCond(const Expr* cond) const;
     void genWhile(const WhileStmt* stmt);
     void genDoWhile(const DoWhileStmt* stmt);
     void genFor(const ForStmt* stmt);

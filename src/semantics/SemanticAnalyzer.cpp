@@ -3860,25 +3860,26 @@ namespace iyal
                     }
                 }
             }
-            else if (mc->name == "asm")
+            else if (mc->name == "asm" || mc->name == "asm_intel")
             {
                 if (mc->args.empty())
                 {
-                    error(mc->loc, "'asm!' expects at least a template string literal: asm!(template [, constraints [, operands...]])");
+                    error(mc->loc, "'" + mc->name + "!' expects at least a template string literal: " +
+                                       mc->name + "!(template [, constraints [, operands...]])");
                 }
                 else
                 {
                     checkExpr(mc->args[0].get());
                     if (!dynamic_cast<const StringLitExpr *>(mc->args[0].get()))
                     {
-                        error(mc->args[0]->loc, "'asm!' template must be a string literal");
+                        error(mc->args[0]->loc, "'" + mc->name + "!' template must be a string literal");
                     }
                     if (mc->args.size() >= 2)
                     {
                         checkExpr(mc->args[1].get());
                         if (!dynamic_cast<const StringLitExpr *>(mc->args[1].get()))
                         {
-                            error(mc->args[1]->loc, "'asm!' constraints must be a string literal");
+                            error(mc->args[1]->loc, "'" + mc->name + "!' constraints must be a string literal");
                         }
                     }
                     for (size_t i = 2; i < mc->args.size(); ++i)
@@ -3891,7 +3892,7 @@ namespace iyal
                         else if (!opTy->isNumeric() && opTy->kind != TypeKind::BOOLIUM &&
                                  opTy->kind != TypeKind::POINTER && opTy->kind != TypeKind::ERROR_TYPE)
                         {
-                            error(mc->args[i]->loc, "'asm!' operand must be numeric, boolium, or pointer");
+                            error(mc->args[i]->loc, "'" + mc->name + "!' operand must be numeric, boolium, or pointer");
                         }
                     }
                 }

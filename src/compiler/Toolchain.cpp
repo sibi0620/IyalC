@@ -248,13 +248,18 @@ bool Toolchain::linkObjects(const std::vector<std::string>& objPaths,
             std::cerr << "Note: '--icon' embeds icons in Windows PE executables; ignored for non-Windows target.\n";
         }
     }
-    fs::path rtPath = findRuntimeBridge(opts.inputPath, exeDir);
+    fs::path rtPath = opts.freestanding ? fs::path{} : findRuntimeBridge(opts.inputPath, exeDir);
     if (!rtPath.empty()) {
         linkCmd += " \"" + rtPath.string() + "\"";
     }
+    if (opts.freestanding) {
+        linkCmd += " -nostdlib";
+    }
     appendCommonLinkFlags(linkCmd, opts, false);
     linkCmd += " -o \"" + exeOut + "\"";
-    appendPlatformSystemLibs(linkCmd);
+    if (!opts.freestanding) {
+        appendPlatformSystemLibs(linkCmd);
+    }
 
     int rc = std::system(linkCmd.c_str());
     std::error_code ec;

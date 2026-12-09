@@ -235,6 +235,7 @@ std::unique_ptr<Stmt> Parser::parseTopLevelDecl() {
     bool isInline = false;
     bool isNoInline = false;
     bool isExportC = false;
+    bool isNaked = false;
     uint32_t alignment = 0;
 
     while (check(TokenKind::AT) && peek(1).kind == TokenKind::IDENT) {
@@ -248,6 +249,8 @@ std::unique_ptr<Stmt> Parser::parseTopLevelDecl() {
             isNoInline = true;
         } else if (attr.lexeme == "export_c") {
             isExportC = true;
+        } else if (attr.lexeme == "naked") {
+            isNaked = true;
         } else if (attr.lexeme == "align") {
             expect(TokenKind::LPAREN, "Expected '(' after '@align'");
             const Token& valTok = expect(TokenKind::INT_LIT, "Expected alignment integer in '@align(N)'");
@@ -286,6 +289,7 @@ std::unique_ptr<Stmt> Parser::parseTopLevelDecl() {
         fn->isInline = isInline;
         fn->isNoInline = isNoInline;
         fn->isExportC = isExportC;
+        fn->isNaked = isNaked;
         return fn;
     }
     if (check(TokenKind::KW_VAGAI)) {
@@ -316,6 +320,22 @@ std::unique_ptr<Stmt> Parser::parseTopLevelDecl() {
     }
     if (check(TokenKind::KW_VIRIVU)) {
         return parseExtBlockDecl(isPublic);
+    }
+    if (check(TokenKind::IDENT) && peek(1).kind == TokenKind::BANG && peek(2).kind == TokenKind::LPAREN &&
+        (peek().lexeme == "asm_global" || peek().lexeme == "asm_global_intel" ||
+         peek().lexeme == "asm" || peek().lexeme == "asm_intel")) {
+        Token nameTok = advance();
+        advance(); // '!'
+        advance(); // '('
+        const Token& codeTok = expect(TokenKind::STRING_LIT, "Expected assembly string literal in top-level assembly block");
+        expect(TokenKind::RPAREN, "Expected ')' after assembly string");
+        match(TokenKind::SEMICOLON); // optional ';'
+        auto ga = std::make_unique<GlobalAsmDecl>();
+        ga->loc = nameTok.loc;
+        ga->isPublic = isPublic;
+        ga->code = codeTok.strVal;
+        ga->isIntel = (nameTok.lexeme == "asm_global_intel" || nameTok.lexeme == "asm_intel");
+        return ga;
     }
     if (!hasVisMod && match(TokenKind::KW_SOTHANAI)) {
         SourceLocation loc = previous().loc;

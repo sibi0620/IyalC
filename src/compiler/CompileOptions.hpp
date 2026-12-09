@@ -38,6 +38,7 @@ struct CompileOptions {
     bool sanitizeAddress = false;
     bool sanitizeUndefined = false;
     bool noIcon = false;
+    bool freestanding = false;
     std::vector<std::string> runArgs;
     std::vector<std::string> extraSearchDirs;
     std::unordered_map<std::string, std::string> packageRoots;

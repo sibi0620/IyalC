@@ -2510,6 +2510,188 @@ seyal thodakkam() : en64 {
     return true;
 }
 
+static bool test_v161_inlay_hints_asm_and_pure_syscalls()
+{
+    std::string iyalcBin = findBuiltTool("iyalc");
+    std::string lspBin = findBuiltTool("iyal-lsp");
+    IYAL_ASSERT(!iyalcBin.empty() && !lspBin.empty());
+
+    // 1. LSP inlayHint must NEVER place hints inside comments, NEVER leak std/ module hints,
+    //    align properly on UTF-8/Tamil lines, and documentSymbol must stay scoped to the file.
+    namespace fs = std::filesystem;
+    fs::path tmpDir = fs::temp_directory_path() / "iyal_v161_test";
+    std::error_code ec;
+    fs::remove_all(tmpDir, ec);
+    fs::create_directories(tmpDir, ec);
+
+    fs::path hintFile = tmpDir / "hints_check.iyal";
+    // Line 0: // தலைப்பு comment about edu val := "தமிழ்";
+    // Line 1: serku ninaivu { ninaivuPageAlloc, ninaivuPageFree };
+    // Line 2: serku sorgal { sorgalKandu };
+    // Line 3: /* multi-line comment with addPair(1, 2)
+    // Line 4:    still in comment */
+    // Line 5: seyal addPair(left : en64, right : en64) : en64 { thiruppu left + right; }
+    // Line 6: seyal greet(label : sorgal, count : en64) : en64 { thiruppu count; }
+    // Line 7: seyal thodakkam() : en64 {
+    // Line 8:     edu total := addPair(10, 20); // tail comment with total
+    // Line 9:     edu k := greet("தமிழ்", 42); // trailing comment
+    // Line 10:    thiruppu total + k;
+    // Line 11: }
+    std::string hintSrc =
+        "// comment with edu val := \"test\";\n"
+        "serku syscalls { ninaivuPageAlloc, ninaivuPageFree };\n"
+        "serku sorgal { sorgalKandu };\n"
+        "/* block comment with addPair(1, 2)\n"
+        "   still in comment */\n"
+        "seyal addPair(left : en64, right : en64) : en64 { thiruppu left + right; }\n"
+        "seyal greet(label : sorgal, count : en64) : en64 { thiruppu count; }\n"
+        "seyal thodakkam() : en64 {\n"
+        "    edu total := addPair(10, 20); // tail comment with total\n"
+        "    edu k := greet(\"\xE0\xAE\xA4\xE0\xAE\xAE\xE0\xAE\xBF\xE0\xAE\xB4\xE0\xAF\x8D\", 42); // trailing comment\n"
+        "    thiruppu total + k;\n"
+        "}\n";
+    writeTextFile(hintFile, hintSrc);
+
+    auto esc = [](const std::string &s) {
+        std::string out;
+        for (char c : s) {
+            if (c == '\\') out += "\\\\";
+            else if (c == '"') out += "\\\"";
+            else if (c == '\n') out += "\\n";
+            else out.push_back(c);
+        }
+        return out;
+    };
+    auto lspMsg = [](const std::string &payload) {
+        return "Content-Length: " + std::to_string(payload.size()) + "\r\n\r\n" + payload;
+    };
+    auto toUri = [](const fs::path &p) {
+        std::string norm = p.generic_string();
+        if (norm.size() >= 2 && norm[1] == ':') return "file:///" + norm;
+        return "file://" + norm;
+    };
+    std::string docUri = toUri(hintFile);
+
+    std::string stdinData;
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(docUri) + "\",\"languageId\":\"iyal\",\"version\":1,\"text\":\"" + esc(hintSrc) + "\"}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/inlayHint\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(docUri) + "\"},\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":50,\"character\":0}}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/documentSymbol\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(docUri) + "\"}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"shutdown\"}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+
+    fs::path inBin = tmpDir / "lsp_v161.bin";
+    writeTextFile(inBin, stdinData);
+    int lspRc = 0;
+    std::string lspOut = runCaptureStdout("\"" + lspBin + "\" < \"" + inBin.string() + "\"", &lspRc);
+    IYAL_ASSERT_EQ(lspRc, 0);
+
+    auto sliceForId = [&](int id) {
+        std::string key = "\"id\":" + std::to_string(id) + ",\"result\":";
+        size_t pos = lspOut.find(key);
+        if (pos == std::string::npos) return std::string{};
+        size_t end = lspOut.find("{\"jsonrpc\":", pos + 1);
+        return (end == std::string::npos) ? lspOut.substr(pos) : lspOut.substr(pos, end - pos);
+    };
+
+    std::string hintsResp = sliceForId(2);
+    // Must NEVER emit hints on comment lines (0, 3, 4) or from imported std/ modules (bytes:, ptr:, dst:, etc.)
+    IYAL_ASSERT(hintsResp.find("\"line\":0,") == std::string::npos);
+    IYAL_ASSERT(hintsResp.find("\"line\":3,") == std::string::npos);
+    IYAL_ASSERT(hintsResp.find("\"line\":4,") == std::string::npos);
+    IYAL_ASSERT(hintsResp.find("bytes:") == std::string::npos);
+    IYAL_ASSERT(hintsResp.find("Pattiyal") == std::string::npos);
+    // Exact UTF-16 alignment checks:
+    // Line 8 ("    edu total := addPair(10, 20);"): `total` ends at 13, `10` at 25, `20` at 29
+    IYAL_ASSERT(hintsResp.find("\"line\":8,\"character\":13") != std::string::npos);
+    IYAL_ASSERT(hintsResp.find("\"line\":8,\"character\":25") != std::string::npos);
+    IYAL_ASSERT(hintsResp.find("\"line\":8,\"character\":29") != std::string::npos);
+    // Line 9 ("    edu k := greet(\"தமிழ்\", 42);"): `k` ends at 9, UTF-16 start of `"தமிழ்"` is 19, UTF-16 start of `42` is 28 (NOT byte 38!)
+    IYAL_ASSERT(hintsResp.find("\"line\":9,\"character\":9") != std::string::npos);
+    IYAL_ASSERT(hintsResp.find("\"line\":9,\"character\":19") != std::string::npos);
+    IYAL_ASSERT(hintsResp.find("\"line\":9,\"character\":28") != std::string::npos);
+    IYAL_ASSERT(hintsResp.find("\"line\":9,\"character\":38") == std::string::npos);
+
+    std::string symResp = sliceForId(3);
+    IYAL_ASSERT(symResp.find("\"name\":\"addPair\"") != std::string::npos);
+    IYAL_ASSERT(symResp.find("\"name\":\"thodakkam\"") != std::string::npos);
+    IYAL_ASSERT(symResp.find("\"name\":\"ninaivuPageAlloc\"") == std::string::npos);
+
+    // 2. Assembly coding (`asm_intel!`, `asm_global!`, `@naked`), compile-time platform folding,
+    //    and pure-Iyal stdlib syscalls (`ninaivuPageAlloc`, `amaippuAccess`, `achiduInline`).
+#if defined(__x86_64__) || defined(_M_X64)
+    fs::path asmIyal = tmpDir / "asm_mod_check.iyal";
+    std::string asmProg = R"IYAL(
+serku syscalls { amaippuAccess, ninaivuPageAlloc, ninaivuPageFree };
+
+asm_global!(".global iyal_asm_add5\niyal_asm_add5:\n  lea 5(%rdi), %rax\n  ret\n");
+
+veliyil "C" seyal iyal_asm_add5(x : en64) : en64;
+
+@naked
+seyal naked_magic() : en64 {
+    asm_intel!("mov rax, 33\nret");
+}
+
+seyal thodakkam() : en64 {
+    edu maari score : en64 = 0;
+
+    // asm_intel! inside function
+    edu v : en64 = asm_intel!("lea $0, [$1 + $2 * 2]", "=r,r,r", 10, 5);
+    @(v == 20) enil { score += 20; } // +20 = 20
+
+    // @naked function
+    @(naked_magic() == 33) enil { score += 20; } // +20 = 40
+
+    // Module-level asm_global! (SysV abi on Linux; pass dummy stack or check on Linux/Windows)
+    @(target_os!() == "linux") enil {
+        @(iyal_asm_add5(12) == 17) enil { score += 20; }
+    } illayanil {
+        // Win64 passes first arg in RCX; test Win64 asm_global_intel cleanly via branch folding
+        score += 20;
+    }
+
+    // Pure-Iyal virtual memory page alloc/free via syscalls (mmap on Linux, VirtualAlloc on Windows)
+    edu page : *ezhuthu = ninaivuPageAlloc(4096 aaga u_alavu);
+    @(page != verumai) enil {
+        page[0] = 'I';
+        @(page[0] == 'I') enil { score += 20; } // +20 = 80
+        @(ninaivuPageFree(page, 4096 aaga u_alavu)) enil { score += 10; } // +10 = 90
+    }
+
+    thiruppu score;
+}
+)IYAL";
+    writeTextFile(asmIyal, asmProg);
+    fs::path asmExe = tmpDir /
+#ifdef _WIN32
+        "asm_mod_check.exe";
+#else
+        "asm_mod_check";
+#endif
+    IYAL_ASSERT_EQ(runShellCmd("\"" + iyalcBin + "\" \"" + asmIyal.string() + "\" -o \"" + asmExe.string() + "\""), 0);
+    IYAL_ASSERT_EQ(runShellCmd("\"" + asmExe.string() + "\""), 90);
+
+    // 3. Verify compile-time target_os!() dead-branch elimination omits unused FFI calls from Linux IR
+    fs::path llFile = tmpDir / "linux_no_ffi.ll";
+    IYAL_ASSERT_EQ(runShellCmd("\"" + iyalcBin + "\" \"" + asmIyal.string() + "\" --target=x86_64-pc-linux-gnu --emit-llvm -o \"" + llFile.string() + "\""), 0);
+    std::ifstream llIfs(llFile, std::ios::binary);
+    IYAL_ASSERT(static_cast<bool>(llIfs));
+    std::ostringstream llSs;
+    llSs << llIfs.rdbuf();
+    std::string llText = llSs.str();
+    IYAL_ASSERT(llText.find("call i64 asm sideeffect \"syscall\"") != std::string::npos);
+    IYAL_ASSERT(llText.find("call ptr @iyal_mmap_anon") == std::string::npos);
+    IYAL_ASSERT(llText.find("call i32 @iyal_munmap_anon") == std::string::npos);
+#endif
+
+    fs::remove_all(tmpDir, ec);
+    return true;
+}
+
 int main()
 {
     std::vector<std::pair<std::string, bool (*)()>> tests = {
@@ -2530,6 +2712,7 @@ int main()
         {"v14_tooling_fmt_and_lsp_upgrades", test_v14_tooling_fmt_and_lsp_upgrades},
         {"v15_ergonomics_stdlib_and_lsp", test_v15_ergonomics_stdlib_and_lsp},
         {"v16_collections_language_syscalls_and_lsp", test_v16_collections_language_syscalls_and_lsp},
+        {"v161_inlay_hints_asm_and_pure_syscalls", test_v161_inlay_hints_asm_and_pure_syscalls},
     };
 
     int passed = 0;

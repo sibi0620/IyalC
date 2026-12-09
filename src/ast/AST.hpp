@@ -404,6 +404,7 @@ struct FuncDecl : Decl {
     bool isNoInline = false;
     bool isExportC = false;
     bool isConst = false; // maradha seyal compile-time function
+    bool isNaked = false; // @naked: raw assembly body without prologue/epilogue
 };
 
 struct ConstructorDecl {
@@ -478,6 +479,11 @@ struct TestDecl : Decl {
 struct TypeAliasDecl : Decl {
     std::string name;
     std::unique_ptr<TypeNode> targetType;
+};
+
+struct GlobalAsmDecl : Decl {
+    std::string code;
+    bool isIntel = false;
 };
 
 struct ImportItem {

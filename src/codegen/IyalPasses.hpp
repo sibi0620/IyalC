@@ -56,6 +56,7 @@ public:
             }
             if (F.getName() != "main" && F.getName() != "__iyal_thodakkam" &&
                 !F.hasFnAttribute(llvm::Attribute::NoInline) &&
+                !F.hasFnAttribute(llvm::Attribute::Naked) &&
                 F.getInstructionCount() <= 32) {
                 if (!F.hasFnAttribute(llvm::Attribute::InlineHint)) {
                     F.addFnAttr(llvm::Attribute::InlineHint);

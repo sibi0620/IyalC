@@ -276,10 +276,126 @@ std::string wordAtPosition(const std::string& text, int line0, int char0) {
 struct DocState {
     std::string text;
     std::string path;
+    bool astValidForText = true;
     std::unordered_map<std::string, iyal::Symbol> symbols;
     std::shared_ptr<iyal::SemanticAnalyzer> sema;
     std::shared_ptr<iyal::Program> program;
 };
+
+bool isDocSourceFile(const std::string& locFile, const std::string& docPath) {
+    if (locFile.empty() || locFile == "<input>") return true;
+    if (docPath.empty()) return false;
+    if (locFile == docPath) return true;
+    std::error_code ec;
+    std::string a = fs::path(locFile).lexically_normal().generic_string();
+    std::string b = fs::path(docPath).lexically_normal().generic_string();
+#ifdef _WIN32
+    auto lowerStr = [](std::string s) {
+        for (char& ch : s) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+        return s;
+    };
+    if (lowerStr(a) == lowerStr(b)) return true;
+#else
+    if (a == b) return true;
+#endif
+    return fs::equivalent(fs::path(locFile), fs::path(docPath), ec);
+}
+
+uint32_t byteCol1ToUtf16Col0(const std::string& text, uint32_t line1, uint32_t byteCol1) {
+    if (line1 == 0 || byteCol1 <= 1) return 0;
+    size_t idx = 0;
+    uint32_t curLine = 1;
+    while (idx < text.size() && curLine < line1) {
+        if (text[idx] == '\n') ++curLine;
+        ++idx;
+    }
+    size_t targetByte = static_cast<size_t>(byteCol1 - 1);
+    uint32_t utf16 = 0;
+    size_t lineByte = 0;
+    while (idx < text.size() && text[idx] != '\n' && text[idx] != '\r' && lineByte < targetByte) {
+        unsigned char c = static_cast<unsigned char>(text[idx]);
+        size_t cpBytes = 1;
+        uint32_t cpUnits = 1;
+        if ((c & 0x80u) == 0) {
+            cpBytes = 1; cpUnits = 1;
+        } else if ((c & 0xE0u) == 0xC0u) {
+            cpBytes = 2; cpUnits = 1;
+        } else if ((c & 0xF0u) == 0xE0u) {
+            cpBytes = 3; cpUnits = 1;
+        } else if ((c & 0xF8u) == 0xF0u) {
+            cpBytes = 4; cpUnits = 2;
+        }
+        if (lineByte + cpBytes > targetByte) break;
+        idx += cpBytes;
+        lineByte += cpBytes;
+        utf16 += cpUnits;
+    }
+    return utf16;
+}
+
+bool isInsideCommentAt(const std::string& text, uint32_t line1, uint32_t byteCol1) {
+    if (line1 == 0 || byteCol1 == 0) return false;
+    uint32_t curLine = 1;
+    uint32_t curCol = 1;
+    bool inStr = false;
+    bool inChar = false;
+    bool inLineComment = false;
+    bool inBlockComment = false;
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (curLine == line1 && curCol >= byteCol1) {
+            return inLineComment || inBlockComment;
+        }
+        if (curLine > line1) return false;
+        char c = text[i];
+        char next = (i + 1 < text.size()) ? text[i + 1] : '\0';
+        if (c == '\n') {
+            if (curLine == line1) return inLineComment || inBlockComment;
+            inLineComment = false;
+            ++curLine;
+            curCol = 1;
+            continue;
+        }
+        if (inLineComment) { ++curCol; continue; }
+        if (inBlockComment) {
+            if (c == '*' && next == '/') {
+                inBlockComment = false;
+                ++i;
+                curCol += 2;
+                continue;
+            }
+            ++curCol;
+            continue;
+        }
+        if (inStr) {
+            if (c == '\\' && i + 1 < text.size()) { ++i; curCol += 2; continue; }
+            if (c == '"') inStr = false;
+            ++curCol;
+            continue;
+        }
+        if (inChar) {
+            if (c == '\\' && i + 1 < text.size()) { ++i; curCol += 2; continue; }
+            if (c == '\'') inChar = false;
+            ++curCol;
+            continue;
+        }
+        if (c == '/' && next == '/') {
+            inLineComment = true;
+            ++i;
+            curCol += 2;
+            continue;
+        }
+        if (c == '/' && next == '*') {
+            inBlockComment = true;
+            ++i;
+            curCol += 2;
+            continue;
+        }
+        if (c == '"') inStr = true;
+        else if (c == '\'') inChar = true;
+        ++curCol;
+    }
+    return inLineComment || inBlockComment;
+}
 
 struct ModuleEntry {
     std::string name;
@@ -897,17 +1013,21 @@ void analyzeAndPublish(const std::string& uri, const std::string& text,
 
     auto fe = iyal::runFrontendPipeline(
         text, filePath, searchDirs, &modCache, true, pkgRoots);
-    if (fe.sema && !fe.sema->allDeclaredSymbols().empty()) {
+    bool hasFreshSema = (fe.sema && !fe.sema->allDeclaredSymbols().empty());
+    if (hasFreshSema) {
         state.symbols = fe.sema->allDeclaredSymbols();
         state.sema = std::shared_ptr<iyal::SemanticAnalyzer>(std::move(fe.sema));
     } else {
         state.symbols = std::move(prevState.symbols);
         state.sema = std::move(prevState.sema);
     }
-    if (fe.program && (fe.program->isModule || !fe.program->declarations.empty())) {
+    bool hasFreshProg = (fe.program && (fe.program->isModule || !fe.program->declarations.empty()));
+    if (hasFreshProg) {
         state.program = std::shared_ptr<iyal::Program>(std::move(fe.program));
+        state.astValidForText = hasFreshSema;
     } else {
         state.program = std::move(prevState.program);
+        state.astValidForText = false;
     }
 
     std::vector<DiagItem> diags;
@@ -1011,7 +1131,10 @@ const std::unordered_map<std::string, std::string>& keywordDocs() {
         {"atomic_cas!", "Atomic compare-and-swap (`atomic_cas!(ptr, expected, desired)`)"},
         {"simd_dot4!", "4-lane SIMD dot product (`simd_dot4!(a, b)`)"},
         {"simd_hadd!", "4-lane SIMD horizontal sum (`simd_hadd!(v)`)"},
-        {"asm!", "Inline assembly (`asm!(template [, constraints [, operands...]]) -> en64`)"},
+        {"asm!", "Inline AT&T assembly expression (`asm!(template [, constraints [, operands...]]) -> en64`)"},
+        {"asm_intel!", "Inline Intel-syntax assembly expression (`asm_intel!(template [, constraints [, operands...]]) -> en64`)"},
+        {"asm_global!", "Module/file-level raw assembly block (`asm_global!(\"...\");`)"},
+        {"@naked", "Function attribute emitting a prologue/epilogue-free naked function for raw `asm!`/`asm_intel!`"},
         {"syscall!", "Direct OS kernel syscall intrinsic on Linux x86_64/aarch64 (`syscall!(nr, a0..a5) -> en64`)"},
         {"volatile_load!", "Volatile MMIO/register read (`volatile_load!(ptr : *T) -> T`)"},
         {"volatile_store!", "Volatile MMIO/register write (`volatile_store!(ptr : *T, val : T)`)"},
@@ -1736,11 +1859,19 @@ bool isValidIdentName(const std::string& name) {
 iyal::SourceLocation findIdentTokenLoc(const std::vector<iyal::Token>& tokens,
                                          const std::string& name,
                                          uint32_t minLine,
-                                         uint32_t minCol = 1) {
-    for (const auto& t : tokens) {
+                                         uint32_t minCol = 1,
+                                         uint32_t maxLine = 0xFFFFFFFFu,
+                                         bool skipMemberOrType = false) {
+    for (size_t i = 0; i < tokens.size(); ++i) {
+        const auto& t = tokens[i];
         if (t.loc.line < minLine) continue;
+        if (t.loc.line > maxLine) break;
         if (t.loc.line == minLine && t.loc.column < minCol) continue;
         if (t.kind == iyal::TokenKind::IDENT && t.lexeme == name) {
+            if (skipMemberOrType && i > 0) {
+                iyal::TokenKind prev = tokens[i - 1].kind;
+                if (prev == iyal::TokenKind::DOT || prev == iyal::TokenKind::COLON) continue;
+            }
             return t.loc;
         }
     }
@@ -2258,6 +2389,7 @@ std::vector<FileOccurrence> collectReferencesForTarget(
 iyal::SourceLocation exprStartLoc(const iyal::Expr* e) {
     if (!e) return {};
     if (auto* b = dynamic_cast<const iyal::BinaryExpr*>(e)) return exprStartLoc(b->lhs.get());
+    if (auto* u = dynamic_cast<const iyal::UnaryExpr*>(e)) return u->loc;
     if (auto* c = dynamic_cast<const iyal::CastExpr*>(e)) return exprStartLoc(c->expr.get());
     if (auto* call = dynamic_cast<const iyal::CallExpr*>(e)) {
         iyal::SourceLocation cl = exprStartLoc(call->callee.get());
@@ -2285,9 +2417,16 @@ void collectInlayHints(const DocState& doc,
                        uint32_t rangeStartLine1,
                        uint32_t rangeEndLine1,
                        std::vector<InlayHintItem>& out) {
-    if (!doc.program || !doc.sema) return;
+    if (!doc.program || !doc.sema || !doc.astValidForText) return;
     iyal::Lexer lex(doc.text, doc.path.empty() ? "<input>" : doc.path);
     auto tokens = lex.tokenizeAll();
+
+    auto emitHint = [&](uint32_t line1, uint32_t col1, const std::string& label,
+                        int kind, bool padLeft, bool padRight) {
+        if (line1 == 0 || col1 == 0) return;
+        if (isInsideCommentAt(doc.text, line1, col1)) return;
+        out.push_back({line1, col1, label, kind, padLeft, padRight});
+    };
 
     auto inRange = [&](uint32_t l1) {
         return l1 >= rangeStartLine1 && l1 <= rangeEndLine1;
@@ -2390,14 +2529,14 @@ void collectInlayHints(const DocState& doc,
                     continue;
                 }
                 iyal::SourceLocation aLoc = exprStartLoc(call->args[i].get());
-                if (aLoc.line == 0 || !inRange(aLoc.line)) continue;
+                if (aLoc.line == 0 || !inRange(aLoc.line) || !isDocSourceFile(aLoc.filename, doc.path)) continue;
                 // Skip piped first argument in `x |> f(...)` where arg precedes callee
                 if (calleeStart.line > 0 &&
                     (aLoc.line < calleeStart.line ||
                      (aLoc.line == calleeStart.line && aLoc.column < calleeStart.column))) {
                     continue;
                 }
-                out.push_back({aLoc.line, aLoc.column, pNames[i] + ":", 2, false, true});
+                emitHint(aLoc.line, aLoc.column, pNames[i] + ":", 2, false, true);
             }
         } else if (auto* bin = dynamic_cast<const iyal::BinaryExpr*>(e)) {
             visitExpr(bin->lhs.get());
@@ -2437,51 +2576,55 @@ void collectInlayHints(const DocState& doc,
         if (auto* blk = dynamic_cast<const iyal::BlockStmt*>(s)) {
             for (const auto& sub : blk->statements) visitStmt(sub.get());
         } else if (auto* vd = dynamic_cast<const iyal::VarDeclStmt*>(s)) {
-            if (!vd->typeAnnotation && inRange(vd->loc.line)) {
+            if (!vd->typeAnnotation && inRange(vd->loc.line) && isDocSourceFile(vd->loc.filename, doc.path)) {
                 iyal::TypePtr vt = doc.sema->getVarType(vd);
                 if (vt && vt->kind != iyal::TypeKind::ERROR_TYPE) {
-                    iyal::SourceLocation idLoc = findIdentTokenLoc(tokens, vd->name, vd->loc.line, vd->loc.column);
+                    iyal::SourceLocation idLoc = findIdentTokenLoc(
+                        tokens, vd->name, vd->loc.line, vd->loc.column, vd->loc.line + 2, true);
                     if (idLoc.line > 0) {
-                        out.push_back({idLoc.line,
-                                       idLoc.column + static_cast<uint32_t>(vd->name.size()),
-                                       ": " + vt->toString(),
-                                       1,
-                                       false,
-                                       false});
+                        emitHint(idLoc.line,
+                                 idLoc.column + static_cast<uint32_t>(vd->name.size()),
+                                 ": " + vt->toString(),
+                                 1,
+                                 false,
+                                 false);
                     }
                 }
             }
             visitExpr(vd->initializer.get());
         } else if (auto* dd = dynamic_cast<const iyal::DestructureDeclStmt*>(s)) {
-            iyal::TypePtr initTy = doc.sema->getDestructureInitType(dd);
-            if (initTy && initTy->kind != iyal::TypeKind::ERROR_TYPE) {
-                for (size_t i = 0; i < dd->bindings.size(); ++i) {
-                    const auto& b = dd->bindings[i];
-                    if (b.localName == "_" || !inRange(b.loc.line)) continue;
-                    iyal::TypePtr bt;
-                    if (initTy->kind == iyal::TypeKind::TUPLE && i < initTy->tupleElements.size()) {
-                        bt = initTy->tupleElements[i];
-                    } else {
-                        for (const auto& f : initTy->fields) {
-                            if (f.name == b.fieldName) { bt = f.type; break; }
+            if (isDocSourceFile(dd->loc.filename, doc.path)) {
+                iyal::TypePtr initTy = doc.sema->getDestructureInitType(dd);
+                if (initTy && initTy->kind != iyal::TypeKind::ERROR_TYPE) {
+                    for (size_t i = 0; i < dd->bindings.size(); ++i) {
+                        const auto& b = dd->bindings[i];
+                        if (b.localName == "_" || !inRange(b.loc.line)) continue;
+                        iyal::TypePtr bt;
+                        if (initTy->kind == iyal::TypeKind::TUPLE && i < initTy->tupleElements.size()) {
+                            bt = initTy->tupleElements[i];
+                        } else {
+                            for (const auto& f : initTy->fields) {
+                                if (f.name == b.fieldName) { bt = f.type; break; }
+                            }
                         }
-                    }
-                    if (bt && bt->kind != iyal::TypeKind::ERROR_TYPE) {
-                        iyal::SourceLocation idLoc = findIdentTokenLoc(tokens, b.localName, b.loc.line, b.loc.column);
-                        if (idLoc.line > 0) {
-                            out.push_back({idLoc.line,
-                                           idLoc.column + static_cast<uint32_t>(b.localName.size()),
-                                           ": " + bt->toString(),
-                                           1,
-                                           false,
-                                           false});
+                        if (bt && bt->kind != iyal::TypeKind::ERROR_TYPE) {
+                            iyal::SourceLocation idLoc = findIdentTokenLoc(
+                                tokens, b.localName, b.loc.line, b.loc.column, b.loc.line + 2, true);
+                            if (idLoc.line > 0) {
+                                emitHint(idLoc.line,
+                                         idLoc.column + static_cast<uint32_t>(b.localName.size()),
+                                         ": " + bt->toString(),
+                                         1,
+                                         false,
+                                         false);
+                            }
                         }
                     }
                 }
             }
             visitExpr(dd->initializer.get());
         } else if (auto* fes = dynamic_cast<const iyal::ForeachStmt*>(s)) {
-            if (inRange(fes->loc.line)) {
+            if (inRange(fes->loc.line) && isDocSourceFile(fes->loc.filename, doc.path)) {
                 iyal::TypePtr elemTy;
                 if (fes->rangeEnd) {
                     elemTy = doc.sema->getExprType(fes->collection.get());
@@ -2503,14 +2646,16 @@ void collectInlayHints(const DocState& doc,
                 }
                 auto emitForeachVarHint = [&](const std::string& vn, const iyal::SourceLocation& vl, const iyal::TypePtr& vt) {
                     if (vn.empty() || vn == "_" || !vt || vt->kind == iyal::TypeKind::ERROR_TYPE) return;
-                    iyal::SourceLocation idLoc = findIdentTokenLoc(tokens, vn, vl.line > 0 ? vl.line : fes->loc.line, vl.column);
+                    uint32_t startL = vl.line > 0 ? vl.line : fes->loc.line;
+                    iyal::SourceLocation idLoc = findIdentTokenLoc(
+                        tokens, vn, startL, vl.column, startL + 1, true);
                     if (idLoc.line > 0) {
-                        out.push_back({idLoc.line,
-                                       idLoc.column + static_cast<uint32_t>(vn.size()),
-                                       ": " + vt->toString(),
-                                       1,
-                                       false,
-                                       false});
+                        emitHint(idLoc.line,
+                                 idLoc.column + static_cast<uint32_t>(vn.size()),
+                                 ": " + vt->toString(),
+                                 1,
+                                 false,
+                                 false);
                     }
                 };
                 if (fes->varNames.empty()) {
@@ -2570,6 +2715,7 @@ void collectInlayHints(const DocState& doc,
     };
 
     for (const auto& d : doc.program->declarations) {
+        if (!isDocSourceFile(d->loc.filename, doc.path)) continue;
         if (auto* fn = dynamic_cast<const iyal::FuncDecl*>(d.get())) {
             visitStmt(fn->body.get());
         } else if (auto* cls = dynamic_cast<const iyal::ClassDecl*>(d.get())) {
@@ -3313,6 +3459,7 @@ int main(int argc, char** argv) {
                                 label = formatTypeSignatureHelp(callee, fnTy, paramLabels);
                             } else if (receiverChain.empty() && it->second.program) {
                                 for (const auto& s : it->second.program->declarations) {
+                            if (!isDocSourceFile(s->loc.filename, it->second.path)) continue;
                                     if (auto* fn = dynamic_cast<const iyal::FuncDecl*>(s.get());
                                         fn && fn->name == callee) {
                                         label = formatDeclSignature("", callee, fn->params, fn->returnType.get(), false, &paramLabels);
@@ -3346,6 +3493,8 @@ int main(int argc, char** argv) {
                                 else if (callee == "simd_dot4!") { label = "simd_dot4!(a : v4f32, b : v4f32) : thasam32"; paramLabels = {"a : v4f32", "b : v4f32"}; }
                                 else if (callee == "simd_hadd!") { label = "simd_hadd!(v : v4f32) : thasam32"; paramLabels = {"v : v4f32"}; }
                                 else if (callee == "asm!") { label = "asm!(template : sorgal, constraints : sorgal, ...) : en64"; paramLabels = {"template : sorgal", "constraints : sorgal", "..."}; }
+                                else if (callee == "asm_intel!") { label = "asm_intel!(template : sorgal, constraints : sorgal, ...) : en64"; paramLabels = {"template : sorgal", "constraints : sorgal", "..."}; }
+                                else if (callee == "asm_global!") { label = "asm_global!(code : sorgal) : inmai"; paramLabels = {"code : sorgal"}; }
                                 else if (callee == "syscall!") { label = "syscall!(nr : en64, ...) : en64"; paramLabels = {"nr : en64", "..."}; }
                                 else if (callee == "volatile_load!") { label = "volatile_load!(ptr : *T) : T"; paramLabels = {"ptr : *T"}; }
                                 else if (callee == "volatile_store!") { label = "volatile_store!(ptr : *T, val : T) : inmai"; paramLabels = {"ptr : *T", "val : T"}; }
@@ -3413,6 +3562,7 @@ int main(int argc, char** argv) {
                                     it->second.program->moduleLoc, nullptr);
                         }
                         for (const auto& s : it->second.program->declarations) {
+                            if (!isDocSourceFile(s->loc.filename, it->second.path)) continue;
                             auto nextComma = [&](bool& flag) {
                                 if (!flag) oss << ",";
                                 flag = false;
@@ -3728,7 +3878,7 @@ int main(int argc, char** argv) {
                         for (size_t i = 0; i < hints.size(); ++i) {
                             if (i > 0) oss << ",";
                             uint32_t l0 = hints[i].line1 > 0 ? hints[i].line1 - 1 : 0;
-                            uint32_t c0 = hints[i].col1 > 0 ? hints[i].col1 - 1 : 0;
+                            uint32_t c0 = byteCol1ToUtf16Col0(it->second.text, hints[i].line1, hints[i].col1);
                             oss << "{\"position\":{\"line\":" << l0 << ",\"character\":" << c0
                                 << "},\"label\":\"" << jsonEscape(hints[i].label)
                                 << "\",\"kind\":" << hints[i].kind

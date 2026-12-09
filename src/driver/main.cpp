@@ -42,6 +42,7 @@ void printUsage() {
               << "  -g                Emit DWARF debug information\n"
               << "  --run             Execute directly in memory via LLVM ORC JIT\n"
               << "  --test            Compile or execute 'sothanai' test blocks\n"
+              << "  --freestanding    Link without C runtime / standard libs (-nostdlib)\n"
               << "  --repl            Start an interactive Iyal REPL session\n"
               << "  --cache           Enable incremental object file caching (.iyal-cache)\n"
               << "  --incremental     Enable per-module separate compilation (.iyal-cache/mods)\n"
@@ -269,6 +270,8 @@ int main(int argc, char** argv) {
             opts.iconPath = argv[++i];
         } else if (arg == "--no-icon") {
             opts.noIcon = true;
+        } else if (arg == "--freestanding" || arg == "-nostdlib") {
+            opts.freestanding = true;
         } else if (arg == "-o" && i + 1 < argc) {
             opts.outputPath = argv[++i];
         } else if (arg[0] != '-') {

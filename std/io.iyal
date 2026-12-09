@@ -5,13 +5,23 @@
 thoguppu io;
 
 serku ffi { putchar, getchar, fopen, fread, fwrite, fclose };
+serku syscalls { FD_STDIN, FD_STDOUT, amaippuPadi, amaippuEzhuthu, amaippuEzhuthuSorgal };
 serku sorgal { SorgalValar };
 
 seyal achiduEzhuthu(c : ezhuthu) : inmai {
+    @(target_os!() == "linux") enil {
+        edu maari ch : ezhuthu = c;
+        amaippuEzhuthu(FD_STDOUT, &ch, 1 aaga u_en32);
+        thiruppu;
+    }
     putchar(c aaga en32);
 }
 
 seyal achiduInline(msg : sorgal) : inmai {
+    @(target_os!() == "linux") enil {
+        amaippuEzhuthuSorgal(FD_STDOUT, msg);
+        thiruppu;
+    }
     edu maari i : u_alavu = 0;
     @(i < msg.alavu) varai {
         putchar(msg[i] aaga en32);
@@ -22,8 +32,7 @@ seyal achiduInline(msg : sorgal) : inmai {
 seyal achiduHex(val : u_en64) : inmai {
     achiduInline("0x");
     @(val == 0) enil {
-        putchar(48);
-        putchar(10);
+        achiduInline("0\n");
         thiruppu;
     }
     edu hex_chars := "0123456789abcdef";
@@ -41,13 +50,24 @@ seyal achiduHex(val : u_en64) : inmai {
     }
     @(idx > 0) varai {
         idx -= 1;
-        putchar(digits[idx] aaga en32);
+        achiduEzhuthu(digits[idx]);
     }
-    putchar(10);
+    achiduEzhuthu('\n');
 }
 
 seyal padiVari() : sorgal {
     edu maari sb := SorgalValar();
+    @(target_os!() == "linux") enil {
+        edu maari ch : ezhuthu = '\0';
+        @(aam) varai {
+            edu got : en32 = amaippuPadi(FD_STDIN, &ch, 1 aaga u_en32);
+            @(got <= 0 || ch == '\n') enil { niruthu; }
+            @(ch != '\r') enil {
+                sb.serkkavumEzhuthu(ch);
+            }
+        }
+        thiruppu sb.sorgalAakku();
+    }
     @(aam) varai {
         edu ch : en32 = getchar();
         @(ch < 0 || ch == 10) enil { niruthu; }

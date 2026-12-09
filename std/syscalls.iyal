@@ -179,3 +179,80 @@ seyal amaippuCwd(buf : *ezhuthu, size : en64) : en64 {
     }
     thiruppu -1;
 }
+
+// Terminate process group ("amaippuExit"), create directory ("amaippuMkdir"),
+// check existence ("amaippuAccess"), pipe ("amaippuPipe"), dup2 ("amaippuDup2"),
+// signal ("amaippuKill"), heap break ("amaippuBrk")
+seyal amaippuExit(code : en32) : inmai {
+    @(target_os!() == "linux") enil {
+        edu nr : en64 = linuxSysNr(231, 94); // exit_group
+        syscall!(nr, code);
+    }
+}
+
+seyal amaippuMkdir(path : sorgal, mode : en32 = 493 aaga en32) : en32 {
+    @(target_os!() == "linux") enil {
+        edu nr : en64 = linuxSysNr(258, 34); // mkdirat(AT_FDCWD=-100, path, mode)
+        edu r : en64 = syscall!(nr, -100, c_sorgal!(path), mode);
+        @(r < 0) enil { thiruppu -1 aaga en32; }
+        thiruppu r aaga en32;
+    }
+    thiruppu -1 aaga en32;
+}
+
+seyal amaippuAccess(path : sorgal) : boolium {
+    @(target_os!() == "linux") enil {
+        edu nr : en64 = linuxSysNr(269, 48); // faccessat(AT_FDCWD=-100, path, F_OK=0, 0)
+        thiruppu syscall!(nr, -100, c_sorgal!(path), 0, 0) == 0;
+    }
+    thiruppu illai;
+}
+
+seyal amaippuPipe(fds : *en32) : en32 {
+    @(target_os!() == "linux") enil {
+        @(fds == verumai) enil { thiruppu -1 aaga en32; }
+        edu nr : en64 = linuxSysNr(293, 59); // pipe2(fds, 0)
+        edu r : en64 = syscall!(nr, fds, 0);
+        @(r < 0) enil { thiruppu -1 aaga en32; }
+        thiruppu r aaga en32;
+    }
+    thiruppu -1 aaga en32;
+}
+
+seyal amaippuDup2(oldfd : en32, newfd : en32) : en32 {
+    @(target_os!() == "linux") enil {
+        @(oldfd == newfd) enil { thiruppu newfd; }
+        edu nr : en64 = linuxSysNr(292, 24); // dup3(oldfd, newfd, 0)
+        edu r : en64 = syscall!(nr, oldfd, newfd, 0);
+        @(r < 0) enil { thiruppu -1 aaga en32; }
+        thiruppu r aaga en32;
+    }
+    thiruppu -1 aaga en32;
+}
+
+seyal amaippuKill(pid : en32, sig : en32) : en32 {
+    @(target_os!() == "linux") enil {
+        edu nr : en64 = linuxSysNr(62, 129); // kill
+        edu r : en64 = syscall!(nr, pid, sig);
+        @(r < 0) enil { thiruppu -1 aaga en32; }
+        thiruppu r aaga en32;
+    }
+    thiruppu -1 aaga en32;
+}
+
+seyal amaippuBrk(addr : en64) : en64 {
+    @(target_os!() == "linux") enil {
+        edu nr : en64 = linuxSysNr(12, 214); // brk
+        thiruppu syscall!(nr, addr);
+    }
+    thiruppu -1;
+}
+
+// Unsigned u_alavu aliases for virtual memory page allocation
+seyal ninaivuPageAlloc(bytes : u_alavu) : *ezhuthu {
+    thiruppu ninaivuMap(bytes aaga en64);
+}
+
+seyal ninaivuPageFree(ptr : *ezhuthu, bytes : u_alavu) : boolium {
+    thiruppu ninaivuUnmap(ptr, bytes aaga en64);
+}

@@ -75,7 +75,6 @@
   "illayanil"
   "varai"
   "sei"
-  "sutri"
   "ovvoru"
   "ovvondraga"
   "ul"

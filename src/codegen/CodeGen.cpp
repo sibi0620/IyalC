@@ -1037,6 +1037,8 @@ namespace iyal
             llvmFn->addFnAttr(llvm::Attribute::AlwaysInline);
         if (fn->isNoInline)
             llvmFn->addFnAttr(llvm::Attribute::NoInline);
+        if (fn->isNaked)
+            llvmFn->addFnAttr(llvm::Attribute::Naked);
         if (sanitizeAsan_)
             llvmFn->addFnAttr(llvm::Attribute::SanitizeAddress);
     }
@@ -1247,6 +1249,16 @@ namespace iyal
                 if (ty && ty->alignment > 0)
                     gv->setAlignment(llvm::Align(ty->alignment));
                 globalValues_[vd->name] = VarSlot{gv, llvmTy, ty};
+            }
+            else if (auto *ga = dynamic_cast<const GlobalAsmDecl *>(d))
+            {
+                if (isOwnedByUnit(ga->loc.filename) && !ga->code.empty())
+                {
+                    std::string asmText = ga->isIntel
+                                              ? (".intel_syntax noprefix\n" + ga->code + "\n.att_syntax prefix\n")
+                                              : (ga->code + "\n");
+                    module_->appendModuleInlineAsm(asmText);
+                }
             }
         };
 
@@ -1514,6 +1526,19 @@ namespace iyal
         }
         TypePtr prevRetTy = currentReturnType_;
         currentReturnType_ = fnIyalTy ? fnIyalTy->returnType : sema_.lookupTypeNode(fn->returnType.get());
+        if (fn->isNaked)
+        {
+            genBlock(fn->body.get(), false);
+            if (!builder_->GetInsertBlock()->hasTerminator())
+            {
+                builder_->CreateUnreachable();
+            }
+            currentReturnType_ = prevRetTy;
+            currentDIScope_ = prevDIScope;
+            builder_->SetCurrentDebugLocation(llvm::DebugLoc());
+            popScope(false);
+            return;
+        }
         bindParamSlots(llvmFn, fn->params, fnIyalTy, ownerClass);
 
         genBlock(fn->body.get(), false);
@@ -1973,36 +1998,141 @@ namespace iyal
             builder_->CreateStore(res, ptr);
     }
 
+    std::optional<bool> CodeGen::evalTargetCond(const Expr *cond) const
+    {
+        if (!cond)
+            return std::nullopt;
+        if (auto *bl = dynamic_cast<const BoolLitExpr *>(cond))
+            return bl->value;
+        if (auto *un = dynamic_cast<const UnaryExpr *>(cond))
+        {
+            if (un->op == TokenKind::BANG)
+            {
+                auto inner = evalTargetCond(un->operand.get());
+                return inner ? std::optional<bool>(!*inner) : std::nullopt;
+            }
+            return std::nullopt;
+        }
+        if (auto *bin = dynamic_cast<const BinaryExpr *>(cond))
+        {
+            if (bin->op == TokenKind::AMP_AMP)
+            {
+                auto l = evalTargetCond(bin->lhs.get());
+                if (l && !*l) return false;
+                auto r = evalTargetCond(bin->rhs.get());
+                if (l && r) return *l && *r;
+                if (r && !*r) return false;
+                return std::nullopt;
+            }
+            if (bin->op == TokenKind::PIPE_PIPE)
+            {
+                auto l = evalTargetCond(bin->lhs.get());
+                if (l && *l) return true;
+                auto r = evalTargetCond(bin->rhs.get());
+                if (l && r) return *l || *r;
+                if (r && *r) return true;
+                return std::nullopt;
+            }
+            if (bin->op == TokenKind::EQ_EQ || bin->op == TokenKind::BANG_EQ)
+            {
+                auto evalTargetStr = [&](const Expr *e) -> std::optional<std::string>
+                {
+                    if (auto *sl = dynamic_cast<const StringLitExpr *>(e))
+                        return sl->value;
+                    if (auto *mc = dynamic_cast<const MacroCallExpr *>(e))
+                    {
+                        llvm::Triple trip(module_->getTargetTriple());
+                        if (mc->name == "target_os")
+                        {
+                            std::string osName = trip.isOSWindows()  ? "windows"
+                                                 : trip.isOSLinux()  ? "linux"
+                                                 : trip.isOSDarwin() ? "macos"
+                                                 : trip.isOSFreeBSD() ? "freebsd"
+                                                                      : trip.getOSName().str();
+                            return osName.empty() ? "unknown" : osName;
+                        }
+                        if (mc->name == "target_arch")
+                        {
+                            std::string arch = trip.getArchName().str();
+                            return arch.empty() ? "unknown" : arch;
+                        }
+                    }
+                    return std::nullopt;
+                };
+                auto ls = evalTargetStr(bin->lhs.get());
+                auto rs = evalTargetStr(bin->rhs.get());
+                if (ls && rs)
+                {
+                    bool eq = (*ls == *rs);
+                    return (bin->op == TokenKind::EQ_EQ) ? eq : !eq;
+                }
+            }
+        }
+        return std::nullopt;
+    }
+
     void CodeGen::genIf(const IfStmt *stmt)
     {
+        std::vector<const IfBranch *> activeBranches;
+        bool hasAlwaysTrue = false;
+        auto considerBranch = [&](const IfBranch *br)
+        {
+            if (hasAlwaysTrue)
+                return;
+            auto cv = evalTargetCond(br->condition.get());
+            if (cv)
+            {
+                if (*cv)
+                {
+                    activeBranches.push_back(br);
+                    hasAlwaysTrue = true;
+                }
+                return; // skip statically false branch
+            }
+            activeBranches.push_back(br);
+        };
+        considerBranch(&stmt->ifBranch);
+        for (const auto &br : stmt->elseIfBranches)
+            considerBranch(&br);
+
+        if (activeBranches.empty())
+        {
+            if (stmt->elseBranch)
+                genBlock(stmt->elseBranch.get(), true);
+            return;
+        }
+        if (activeBranches.size() == 1 && hasAlwaysTrue)
+        {
+            genBlock(activeBranches[0]->body.get(), true);
+            return;
+        }
+
         llvm::Function *fn = builder_->GetInsertBlock()->getParent();
         llvm::BasicBlock *mergeBB = llvm::BasicBlock::Create(*ctx_, "enil.merge", fn);
 
-        // First branch
-        llvm::BasicBlock *thenBB = llvm::BasicBlock::Create(*ctx_, "enil.then", fn);
-        llvm::BasicBlock *nextBB = llvm::BasicBlock::Create(*ctx_, "enil.next", fn);
-        llvm::Value *cond = genExpr(stmt->ifBranch.condition.get());
-        builder_->CreateCondBr(cond, thenBB, nextBB);
-
-        builder_->SetInsertPoint(thenBB);
-        genBlock(stmt->ifBranch.body.get(), true);
-        if (!builder_->GetInsertBlock()->hasTerminator())
-            builder_->CreateBr(mergeBB);
-
-        builder_->SetInsertPoint(nextBB);
-        for (const auto &br : stmt->elseIfBranches)
+        for (size_t idx = 0; idx < activeBranches.size(); ++idx)
         {
-            llvm::BasicBlock *bThen = llvm::BasicBlock::Create(*ctx_, "allathu.then", fn);
-            llvm::BasicBlock *bNext = llvm::BasicBlock::Create(*ctx_, "allathu.next", fn);
-            llvm::Value *bCond = genExpr(br.condition.get());
-            builder_->CreateCondBr(bCond, bThen, bNext);
+            const IfBranch *br = activeBranches[idx];
+            auto cv = evalTargetCond(br->condition.get());
+            if (cv && *cv)
+            {
+                genBlock(br->body.get(), true);
+                if (!builder_->GetInsertBlock()->hasTerminator())
+                    builder_->CreateBr(mergeBB);
+                builder_->SetInsertPoint(mergeBB);
+                return;
+            }
+            llvm::BasicBlock *thenBB = llvm::BasicBlock::Create(*ctx_, idx == 0 ? "enil.then" : "allathu.then", fn);
+            llvm::BasicBlock *nextBB = llvm::BasicBlock::Create(*ctx_, idx == 0 ? "enil.next" : "allathu.next", fn);
+            llvm::Value *cond = genExpr(br->condition.get());
+            builder_->CreateCondBr(cond, thenBB, nextBB);
 
-            builder_->SetInsertPoint(bThen);
-            genBlock(br.body.get(), true);
+            builder_->SetInsertPoint(thenBB);
+            genBlock(br->body.get(), true);
             if (!builder_->GetInsertBlock()->hasTerminator())
                 builder_->CreateBr(mergeBB);
 
-            builder_->SetInsertPoint(bNext);
+            builder_->SetInsertPoint(nextBB);
         }
 
         if (stmt->elseBranch)
@@ -3665,7 +3795,7 @@ namespace iyal
                 }
                 return acc;
             }
-            if (mc->name == "asm" && !mc->args.empty())
+            if ((mc->name == "asm" || mc->name == "asm_intel") && !mc->args.empty())
             {
                 if (auto *tpl = dynamic_cast<const StringLitExpr *>(mc->args[0].get()))
                 {
@@ -3689,7 +3819,9 @@ namespace iyal
                     }
                     bool hasOutput = (constraints.find('=') != std::string::npos);
                     auto *asmFnTy = llvm::FunctionType::get(hasOutput ? i64Ty_ : voidTy_, opTys, false);
-                    llvm::InlineAsm *ia = llvm::InlineAsm::get(asmFnTy, tpl->value, constraints, true);
+                    llvm::InlineAsm::AsmDialect dialect =
+                        (mc->name == "asm_intel") ? llvm::InlineAsm::AD_Intel : llvm::InlineAsm::AD_ATT;
+                    llvm::InlineAsm *ia = llvm::InlineAsm::get(asmFnTy, tpl->value, constraints, true, false, dialect);
                     llvm::Value *callRes = builder_->CreateCall(ia, opVals);
                     return hasOutput ? callRes : llvm::ConstantInt::get(i64Ty_, 0);
                 }

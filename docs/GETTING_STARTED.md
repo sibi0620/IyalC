@@ -105,6 +105,7 @@ iyalc hello.iyal -O2 -o hello
 | `-I <dir>` / `-D <macro>` | Add C include directory / preprocessor macro (for `bindgen` & `--c` shims) |
 | `--c <file.c>` | Compile and link a C source file or generated header-only shim |
 | `--icon <file.ico>` / `--no-icon` | Embed a Windows `.ico` icon into output executables (or skip manifest icon) |
+| `--freestanding` / `-nostdlib` | Link without C runtime or system C libraries (for pure-Iyal syscall/assembly binaries) |
 | `--sanitize=<list>` | Enable Clang sanitizers (e.g., `--sanitize=address,undefined`) |
 | `--target <triple>` | Cross-compile to an LLVM target triple (e.g., `x86_64-linux-gnu`) |
 | `-l<lib>` / `-L<dir>` | Link external C/system libraries and add library search paths |

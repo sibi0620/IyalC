@@ -7,6 +7,7 @@ serku mudivu { Mudivu };
 serku pattiyal { Pattiyal };
 serku sorgal { sorgalSplit };
 serku ninaivu { ninaivuPudhu, ninaivuMeelOthukku, ninaivuVidu };
+serku syscalls { amaippuAccess, amaippuAzhi };
 
 serku ffi {
     fopen, fread, fwrite, fclose, remove,
@@ -14,6 +15,9 @@ serku ffi {
 };
 
 seyal fsUlladha(path : sorgal) : boolium {
+    @(target_os!() == "linux") enil {
+        thiruppu amaippuAccess(path);
+    }
     thiruppu iyal_fs_exists(path) != 0;
 }
 
@@ -26,6 +30,9 @@ seyal fsKooppaiUruvaakku(path : sorgal) : boolium {
 }
 
 seyal fsAzhi(path : sorgal) : boolium {
+    @(target_os!() == "linux") enil {
+        thiruppu amaippuAzhi(path) == 0;
+    }
     thiruppu remove(c_sorgal!(path)) == 0;
 }
 

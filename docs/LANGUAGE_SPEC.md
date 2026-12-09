@@ -311,6 +311,8 @@ edu buf : [en64; ctFib(5)] = [1, 2, 3, 4, 5];
 - `@packed` on `kattamaippu` / `vaguppu` — removes struct padding.
 - `@align(N)` on `kattamaippu` / `vaguppu` — enforces power-of-two byte alignment `N`.
 - `@inline` / `@noinline` on `seyal` — attaches LLVM `AlwaysInline` / `NoInline` hints.
+- `@export_c` on `seyal` — exports unmangled C ABI symbol.
+- `@naked` on `seyal` — emits prologue/epilogue-free naked function for raw `asm!`/`asm_intel!` routines.
 
 ### Hardware SIMD Vectors (`v4f32`, `v4f64`, `v4i32`)
 - Construct with splat or 4-lane initializer: `v4f32!(2.0)` or `v4f32!(1.0, 2.0, 3.0, 4.0)`.
@@ -328,9 +330,11 @@ edu buf : [en64; ctFib(5)] = [1, 2, 3, 4, 5];
   - `memory_fence!()` (sequentially consistent fence), `cpu_pause!()` (`pause` on x86, `yield` on aarch64)
   - `ptr_add!(ptr, offset)` -> `*T`, `ptr_diff!(a, b)` -> `alavu`
   - `target_os!()` -> `sorgal` (`"linux"`, `"windows"`, `"macos"`, `"freebsd"`, ...), `target_arch!()` -> `sorgal` (`"x86_64"`, `"aarch64"`, ...)
-- **Syscall & inline assembly:**
+- **Syscall & inline / module assembly:**
   - `syscall!(nr [, arg0..arg5])` -> `en64` (direct kernel syscall on Linux `x86_64` / `aarch64`)
-  - `asm!("nop")` or `asm!("template", "constraints" [, operands...])` -> `en64` (emits `llvm::InlineAsm`).
+  - `asm!("nop")` or `asm!("template", "constraints" [, operands...])` -> `en64` (emits AT&T `llvm::InlineAsm`)
+  - `asm_intel!("template" [, "constraints" [, operands...]])` -> `en64` (emits Intel-dialect `llvm::InlineAsm`)
+  - `asm_global!("...")` / `asm_global_intel!("...")` at file or module scope (emits module-level assembly via LLVM `ModuleInlineAsm`).
 
 ---
 
@@ -340,7 +344,7 @@ edu buf : [en64; ctFib(5)] = [1, 2, 3, 4, 5];
 Program        := [ ModuleDecl ] { TopLevelDecl } ;
 ModuleDecl     := [ "veliyil" [ STRING_LIT ] ] "thoguppu" IDENT ";" ;
 TopLevelDecl   := { Attribute } ( FuncDecl | ExternDecl | TypeDecl | ExtensionDecl | ConstDecl | ImportDecl | TestDecl ) ;
-Attribute      := "@" ( "packed" | "inline" | "noinline" | "align" "(" INT_LIT ")" ) ;
+Attribute      := "@" ( "packed" | "inline" | "noinline" | "export_c" | "naked" | "align" "(" INT_LIT ")" ) ;
 
 ImportDecl     := "serku" [ IDENT "aaga" ] ( STRING_LIT | ModPath )
                   [ "{" ImportItem { "," ImportItem } "}" ] ";" ;
