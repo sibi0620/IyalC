@@ -83,6 +83,7 @@ iyalc hello.iyal -O2 -o hello
 | `iyalc test [file\|dir]` | Discover and execute `sothanai` unit test blocks |
 | `iyalc clean` | Remove `.iyal-cache` and generated build artifacts |
 | `iyalc fmt [args...]` | Invoke `iyal-fmt` on the project |
+| `iyalc bindgen <hdr.h>` | Generate `.iyal` FFI bindings (and optional C shim) from a C header |
 
 ### Single-File & Advanced Options
 
@@ -90,7 +91,7 @@ iyalc hello.iyal -O2 -o hello
 |---|---|
 | `-o <file>` | Output binary, object, archive, shared library, or IR path |
 | `-O0`, `-O1`, `-O2`, `-O3` | Optimization level (default `-O0`) |
-| `-v`, `--version` | Show compiler version (`iyalc 0.12.1`) |
+| `-v`, `--version` | Show compiler version (`iyalc 0.14.0`) |
 | `-g` | Emit DWARF debug information |
 | `--run` | Execute directly in memory via LLVM ORC JIT (no disk linker needed) |
 | `--test` | Compile and run `sothanai` blocks inside `<input.iyal>` |
@@ -101,6 +102,9 @@ iyalc hello.iyal -O2 -o hello
 | `--lib` | Package output as a static archive (`lib<name>.a`) |
 | `--shared` | Package output as a shared library (`.so` / `.dll`) |
 | `--emit-header <path>` | Generate C/C++ FFI header (`.h`) for exported symbols |
+| `-I <dir>` / `-D <macro>` | Add C include directory / preprocessor macro (for `bindgen` & `--c` shims) |
+| `--c <file.c>` | Compile and link a C source file or generated header-only shim |
+| `--icon <file.ico>` / `--no-icon` | Embed a Windows `.ico` icon into output executables (or skip manifest icon) |
 | `--sanitize=<list>` | Enable Clang sanitizers (e.g., `--sanitize=address,undefined`) |
 | `--target <triple>` | Cross-compile to an LLVM target triple (e.g., `x86_64-linux-gnu`) |
 | `-l<lib>` / `-L<dir>` | Link external C/system libraries and add library search paths |
@@ -130,10 +134,13 @@ version = "0.1.0"
 entry = "src/main.iyal"
 opt = "O2"
 # target = "x86_64-linux-gnu"
+# icon = "assets/app.ico"
 
 [link]
 libs = ["m"]
 lib_dirs = []
+# include_dirs = ["third_party/include"]
+# c_sources = ["third_party/shim.c"]
 
 [dependencies]
 # local_utils = { path = "../local_utils" }
@@ -195,15 +202,19 @@ Formats `.iyal` files consistently (2/4-space indentation, spacing, `$"..."` pre
 iyal-fmt src/main.iyal           # Print formatted source to stdout
 iyal-fmt -w src/                 # Format files in place
 iyal-fmt --check src/            # CI check: non-zero exit if unformatted
+iyal-fmt --version               # Show formatter version
 ```
 
 ### `iyal-lsp`
 
 `iyal-lsp` speaks JSON-RPC over stdio and provides:
 - Live syntax and semantic diagnostics (`pizhai` errors and `echarikkai` warnings)
-- Hover type information
+- Rich hover documentation (types, doc comments, keywords, intrinsics, stdlib symbols)
 - Go-to-definition (`seyal`, `vagai`, variables, module imports)
-- Context-aware completions
+- Find references (`textDocument/references`) and scope-aware rename (`textDocument/prepareRename` & `textDocument/rename`)
+- Inlay hints (`textDocument/inlayHint` for inferred `edu` types and positional call parameter names)
+- Context-aware completions (including `serku` module/symbol & `suya.` completions)
+- Signature help (`textDocument/signatureHelp`) and document outline (`textDocument/documentSymbol`)
 
 ---
 
@@ -216,6 +227,10 @@ Editor integrations live in [`editors/`](../editors):
   - Snippets (`editors/vscode-iyal/snippets/iyal.code-snippets`)
   - Language configuration (auto-closing brackets, comments)
   - Dedicated theme: [`iyal-dark-color-theme.json`](../editors/vscode-iyal/themes/iyal-dark-color-theme.json)
+- **Zed** ([`editors/zed-iyal/`](../editors/zed-iyal)):
+  - Tree-sitter grammar & highlighting, outline, folding, indents, and textobjects
+  - Built-in `iyal-lsp` language server integration, snippets, and task runners
+  - Dedicated **Iyal Dark** theme (`themes/iyal-dark.json`)
 - **Vim / Neovim** ([`editors/vim-iyal/`](../editors/vim-iyal)):
   - Filetype detection (`ftdetect/iyal.vim`) for `.iyal`
   - Vim syntax script (`syntax/iyal.vim`)

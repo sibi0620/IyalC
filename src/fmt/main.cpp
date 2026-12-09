@@ -213,6 +213,7 @@ std::string formatIyalSource(const std::string& input) {
     std::vector<std::string> outLines;
     int braceDepth = 0;
     LexState state = LexState::Normal;
+    bool inInterpString = false;
     std::vector<int> interpBraceStack;
 
     for (const std::string& line : rawLines) {
@@ -243,12 +244,13 @@ std::string formatIyalSource(const std::string& input) {
                     ++i;
                     continue;
                 }
-                if (c == '{') {
+                if (c == '{' && inInterpString) {
                     interpBraceStack.push_back(1);
                     state = LexState::Normal;
                     break;
                 }
                 if (c == '"') {
+                    inInterpString = false;
                     state = LexState::Normal;
                     break;
                 }
@@ -341,12 +343,14 @@ std::string formatIyalSource(const std::string& input) {
                     flushNormal();
                     formattedBody += "$\"";
                     ++i;
+                    inInterpString = true;
                     state = LexState::StringLit;
                     continue;
                 }
                 if (c == '"') {
                     flushNormal();
                     formattedBody.push_back('"');
+                    inInterpString = false;
                     state = LexState::StringLit;
                     continue;
                 }
@@ -391,10 +395,11 @@ std::string formatIyalSource(const std::string& input) {
                 formattedBody.push_back(c);
                 if (c == '\\' && i + 1 < codeLine.size()) {
                     formattedBody.push_back(codeLine[++i]);
-                } else if (c == '{') {
+                } else if (c == '{' && inInterpString) {
                     interpBraceStack.push_back(1);
                     state = LexState::Normal;
                 } else if (c == '"') {
+                    inInterpString = false;
                     state = LexState::Normal;
                 }
             }
@@ -424,6 +429,7 @@ void printUsage() {
               << "Options:\n"
               << "  -w, --write   Rewrite formatted files in place\n"
               << "  --check       Exit with non-zero status if any file needs formatting\n"
+              << "  -v, --version Show formatter version\n"
               << "  -h, --help    Show this help\n";
 }
 
@@ -459,6 +465,9 @@ int main(int argc, char** argv) {
         std::string arg = argv[i];
         if (arg == "-h" || arg == "--help") {
             printUsage();
+            return 0;
+        } else if (arg == "-v" || arg == "--version") {
+            std::cout << "iyal-fmt " << IYAL_VERSION << "\n";
             return 0;
         } else if (arg == "-w" || arg == "--write") {
             writeInPlace = true;

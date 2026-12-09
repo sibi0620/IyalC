@@ -1,6 +1,6 @@
 # Zed Extension for Iyal (`.iyal`)
 
-Official Zed editor support (`v0.13.0`) for the **Iyal (இயல்)** programming language:
+Official Zed editor support (`v0.14.0`) for the **Iyal (இயல்)** programming language:
 - Tree-sitter grammar & queries (`highlights.scm`, `outline.scm`, `folds.scm`, `indents.scm`, `brackets.scm`, `textobjects.scm`)
 - `iyal-lsp` Language Server integration
 - Built-in **Iyal Dark** theme (`themes/iyal-dark.json`)

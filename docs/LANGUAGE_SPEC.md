@@ -1,4 +1,4 @@
-# Iyal Programming Language Specification (v0.12.1)
+# Iyal Programming Language Specification (v0.14.0)
 
 Iyal (**இயல்** — *"nature / chapter / treatise"*) is a statically typed, compiled systems and application language with a **Tanglish** (Tamil-transliterated + English) vocabulary, targeting **LLVM 17+** native machine code and ORC JIT.
 
@@ -108,15 +108,16 @@ The Iyal standard library uses **camelCase** for functions and methods (e.g., `a
 
 From lowest to highest precedence:
 1. Assignment: `=`, `+=`, `-=`, `*=`, `/=`, `%=`
-2. Ternary & Coalescing: `cond ? a : b`, `optOrPtr ?? fallback`
-3. Logical OR / AND: `||`, `&&`
-4. Bitwise OR / XOR / AND: `|`, `^`, `&`
-5. Equality & Relational: `==`, `!=`, `<`, `<=`, `>`, `>=`
-6. Shifts: `<<`, `>>`
-7. Additive & Multiplicative: `+`, `-`, `*`, `/`, `%`
-8. Cast: `expr aaga Type`
-9. Unary: `!`, `-`, `~`, `&` (address-of), `*` (dereference)
-10. Postfix: `call(...)`, `obj.member`, `arr[idx]`, `s[a..b]`, `expr?` (error/option propagation)
+2. Pipeline: `|>` (`x |> f |> g(y)` lowers to `g(f(x), y)`)
+3. Ternary & Coalescing: `cond ? a : b`, `optOrPtr ?? fallback`
+4. Logical OR / AND: `||`, `&&`
+5. Bitwise OR / XOR / AND: `|`, `^`, `&`
+6. Equality & Relational: `==`, `!=`, `<`, `<=`, `>`, `>=`
+7. Shifts: `<<`, `>>`
+8. Additive & Multiplicative: `+`, `-`, `*`, `/`, `%` (supports pointer arithmetic `ptr + int`, `ptr - int`, and `ptr - ptr -> alavu`)
+9. Cast: `expr aaga Type`
+10. Unary: `!`, `-`, `~`, `&` (address-of), `*` (dereference)
+11. Postfix: `call(...)`, `obj.member`, `tup.0`, `arr[idx]`, `s[a..b]`, `expr?` (error/option propagation)
 
 ### Operator Overloading
 
@@ -210,11 +211,25 @@ Unexhaustive matches over plain `pattiyal` enums emit a compiler warning (`echar
 
 ## 6. Functions, Closures, Generics, OOP & Traits
 
-### Functions, Default Args & Named Arguments
+### Functions, Short Functions (`=>`), Default Args & Named Arguments
 ```iyal
+seyal sq(x : en64) : en64 => x * x;   // Expression-bodied short function
 seyal connect(host : sorgal, port : u_en16 = 80, tls : boolium = illai) : boolium { ... }
 
 edu ok := connect("example.com", tls: aam);
+edu res := 5 |> sq;                  // Pipeline operator: sq(5) -> 25
+```
+
+### Tuples `(A, B, ...)`
+First-class fixed-size heterogeneous product types with `.0`, `.1`, ... indexing and positional destructuring:
+
+```iyal
+seyal swap<A, B>(p : (A, B)) : (B, A) => (p.1, p.0);
+
+edu pair : (en32, sorgal) = (7, "Iyal");
+edu (num, maari label) := pair;      // Positional destructuring with optional `maari`
+label = "IyalC";
+edu first := pair.0;
 ```
 
 ### Lambdas / Closures
@@ -304,7 +319,14 @@ edu buf : [en64; ctFib(5)] = [1, 2, 3, 4, 5];
 - **Testing:** `urudhi!(cond)`.
 - **Bit manipulation:** `bit_ctpop!(x)`, `bit_clz!(x)`, `bit_ctz!(x)`, `bit_bswap32!(x)`, `bit_bswap64!(x)`.
 - **Hardware atomics:** `atomic_load!(ptr)`, `atomic_store!(ptr, val)`, `atomic_add!(ptr, delta)`, `atomic_cas!(ptr, expected, desired)`.
-- **Inline assembly:** `asm!("nop")` or `asm!("template", "constraints")` (emits `llvm::InlineAsm`).
+- **Low-level memory, pointer & target intrinsics:**
+  - `volatile_load!(ptr)` -> `T`, `volatile_store!(ptr, val)` -> `inmai`
+  - `memory_fence!()` (sequentially consistent fence), `cpu_pause!()` (`pause` on x86, `yield` on aarch64)
+  - `ptr_add!(ptr, offset)` -> `*T`, `ptr_diff!(a, b)` -> `alavu`
+  - `target_os!()` -> `sorgal` (`"linux"`, `"windows"`, `"macos"`, `"freebsd"`, ...), `target_arch!()` -> `sorgal` (`"x86_64"`, `"aarch64"`, ...)
+- **Syscall & inline assembly:**
+  - `syscall!(nr [, arg0..arg5])` -> `en64` (direct kernel syscall on Linux `x86_64` / `aarch64`)
+  - `asm!("nop")` or `asm!("template", "constraints" [, operands...])` -> `en64` (emits `llvm::InlineAsm`).
 
 ---
 
@@ -323,12 +345,13 @@ ImportItem     := IDENT [ "aaga" IDENT ] ;
 ExternDecl     := "veliyil" [ STRING_LIT ] ( ExternSig | "{" { ExternAliasOrSig } "}" ) ;
 ExternAliasOrSig := [ IDENT "=" ] [ "seyal" ] IDENT "(" [ ExternParams ] ")" [ ":" Type ] ";" ;
 
-FuncDecl       := [ "maradha" ] "seyal" ( IDENT | "thodakkam" ) [ GenParams ] "(" [ ParamList ] ")" [ ":" Type ] Block ;
+FuncDecl       := [ "maradha" ] "seyal" ( IDENT | "thodakkam" ) [ GenParams ] "(" [ ParamList ] ")" [ ":" Type ] ( Block | "=>" Expr ";" ) ;
 ExtensionDecl  := "virivu" IDENT "{" { FuncDecl } "}" ;
 TestDecl       := "sothanai" STRING_LIT Block ;
 
-Type           := PrimitiveType | VectorType | SliceType | ArrayType | PointerType | FuncType | NamedType ;
+Type           := PrimitiveType | VectorType | TupleType | SliceType | ArrayType | PointerType | FuncType | NamedType ;
 VectorType     := "v4f32" | "v4f64" | "v4i32" ;
+TupleType      := "(" Type "," Type { "," Type } ")" ;
 SliceType      := "[" Type "]" ;
 ArrayType      := "[" Type ";" ConstExpr "]" ;
 PointerType    := "*" Type ;

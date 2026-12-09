@@ -1,6 +1,6 @@
 # Iyal Documentation
 
-Welcome to the official documentation for **Iyal (இயல்)** and the **IyalC** compiler toolchain (`v0.12.1`).
+Welcome to the official documentation for **Iyal (இயல்)** and the **IyalC** compiler toolchain (`v0.14.0`).
 
 Iyal is a statically typed, LLVM-compiled systems and application programming language using a **Tanglish** (Tamil-transliterated + English) keyword vocabulary with zero-cost abstractions, RAII destructors, built-in C/C++ FFI modules (`veliyil thoguppu`), hardware SIMD/atomics, and a batteries-included standard library.
 
@@ -11,9 +11,9 @@ Iyal is a statically typed, LLVM-compiled systems and application programming la
 | Guide | What It Covers |
 |---|---|
 | **[Getting Started & Toolchain](GETTING_STARTED.md)** | Building IyalC from source, Hello World, `iyalc` CLI flags, `iyal.toml` projects, JIT `--run`/`--repl`, `sothanai` tests, `iyal-fmt`, `iyal-lsp`, and editor plugins |
-| **[Language Specification](LANGUAGE_SPEC.md)** | Complete reference: lexical rules, keywords, types, print & string interpolation, control flow, structs/classes/extensions (`virivu`), traits (`oppu`), generics, pattern guards, RAII (`azhi`/`mudivil`), SIMD, comptime (`maradha seyal`), attributes, intrinsics, `asm!`, and formal EBNF |
+| **[Language Specification](LANGUAGE_SPEC.md)** | Complete reference: lexical rules, keywords, types, tuples, `|>` pipelines, `=>` short functions, print & string interpolation, control flow, structs/classes/extensions (`virivu`), traits (`oppu`), generics, pattern guards, RAII (`azhi`/`mudivil`), SIMD, comptime (`maradha seyal`), attributes, intrinsics, `asm!`, and formal EBNF |
 | **[Standard Library Reference](STDLIB_REFERENCE.md)** | Complete API reference for all `.iyal` standard library modules including `std/ffi.iyal` (I/O, strings, arenas/pools, collections, math, atomics, time, FS/paths, OS/syscalls, TCP/UDP, epoll/poll Reactor, HTTP, JSON, concurrency) |
-| **[C/C++ FFI & ABI Guide](FFI_CALLING_CONVENTION.md)** | Single & block `veliyil "C"` externs, `desiredName = cFunc` aliasing, `veliyil thoguppu` FFI modules, type marshalling, `c_sorgal!`/`sorgal!`, C callbacks, and exporting C libraries (`--lib`/`--shared`/`--emit-header`) |
+| **[C/C++ FFI & ABI Guide](FFI_CALLING_CONVENTION.md)** | Single & block `veliyil "C"` externs, `desiredName = cFunc` aliasing, `veliyil thoguppu` FFI modules, `iyalc bindgen` header generator, type marshalling, `c_sorgal!`/`sorgal!`, C callbacks, and exporting C libraries (`--lib`/`--shared`/`--emit-header`) |
 
 ---
 

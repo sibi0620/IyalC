@@ -45,6 +45,10 @@ struct JsonVal {
         const JsonVal* v = get(k);
         return (v && v->kind == J_NUM) ? static_cast<int>(v->n) : def;
     }
+    bool getBool(const std::string& k, bool def = false) const {
+        const JsonVal* v = get(k);
+        return (v && v->kind == J_BOOL) ? v->b : def;
+    }
 };
 
 struct JsonParser {
@@ -1688,6 +1692,853 @@ std::string formatTypeSignatureHelp(const std::string& fnName,
     return oss.str();
 }
 
+bool sameFilePath(const std::string& a, const std::string& b) {
+    if (a == b) return true;
+    if (a.empty() || b.empty()) return false;
+    std::error_code ec;
+    if (fs::equivalent(fs::path(a), fs::path(b), ec)) return true;
+    return fs::path(a).lexically_normal().generic_string() == fs::path(b).lexically_normal().generic_string();
+}
+
+bool isValidIdentName(const std::string& name) {
+    if (name.empty()) return false;
+    iyal::Lexer lex(name, "<ident>");
+    auto toks = lex.tokenizeAll();
+    return toks.size() == 2 && toks[0].kind == iyal::TokenKind::IDENT &&
+           toks[0].lexeme == name && toks[1].kind == iyal::TokenKind::END_OF_FILE;
+}
+
+iyal::SourceLocation findIdentTokenLoc(const std::vector<iyal::Token>& tokens,
+                                         const std::string& name,
+                                         uint32_t minLine,
+                                         uint32_t minCol = 1) {
+    for (const auto& t : tokens) {
+        if (t.loc.line < minLine) continue;
+        if (t.loc.line == minLine && t.loc.column < minCol) continue;
+        if (t.kind == iyal::TokenKind::IDENT && t.lexeme == name) {
+            return t.loc;
+        }
+    }
+    return {};
+}
+
+void findEnclosingDeclSpan(const iyal::Program* prog, uint32_t line1,
+                           uint32_t& outStartLine, uint32_t& outEndLine) {
+    outStartLine = 1;
+    outEndLine = 0xFFFFFFFFu;
+    if (!prog) return;
+    int bestIdx = -1;
+    for (size_t i = 0; i < prog->declarations.size(); ++i) {
+        uint32_t dl = prog->declarations[i]->loc.line;
+        if (dl > 0 && dl <= line1) bestIdx = static_cast<int>(i);
+    }
+    if (bestIdx < 0) return;
+    const iyal::Stmt* bestDecl = prog->declarations[static_cast<size_t>(bestIdx)].get();
+    outStartLine = bestDecl->loc.line;
+    for (size_t i = static_cast<size_t>(bestIdx) + 1; i < prog->declarations.size(); ++i) {
+        uint32_t nl = prog->declarations[i]->loc.line;
+        if (nl > outStartLine) {
+            outEndLine = nl - 1;
+            break;
+        }
+    }
+
+    auto narrowToMemberList = [&](const std::vector<uint32_t>& starts) {
+        std::vector<uint32_t> sorted = starts;
+        std::sort(sorted.begin(), sorted.end());
+        uint32_t chosenStart = outStartLine;
+        uint32_t chosenEnd = outEndLine;
+        for (size_t i = 0; i < sorted.size(); ++i) {
+            if (sorted[i] > 0 && sorted[i] <= line1) {
+                chosenStart = sorted[i];
+                chosenEnd = (i + 1 < sorted.size()) ? (sorted[i + 1] - 1) : outEndLine;
+            }
+        }
+        outStartLine = chosenStart;
+        outEndLine = chosenEnd;
+    };
+
+    if (auto* cls = dynamic_cast<const iyal::ClassDecl*>(bestDecl)) {
+        std::vector<uint32_t> starts;
+        for (const auto& c : cls->constructors) starts.push_back(c.loc.line);
+        for (const auto& m : cls->methods) starts.push_back(m->loc.line);
+        if (cls->destructorLoc.line > 0) starts.push_back(cls->destructorLoc.line);
+        narrowToMemberList(starts);
+    } else if (auto* extb = dynamic_cast<const iyal::ExtBlockDecl*>(bestDecl)) {
+        std::vector<uint32_t> starts;
+        for (const auto& m : extb->methods) starts.push_back(m->loc.line);
+        narrowToMemberList(starts);
+    }
+}
+
+enum class SymbolTargetKind { None, Local, Member, TopLevel };
+
+struct ResolvedTarget {
+    SymbolTargetKind kind = SymbolTargetKind::None;
+    std::string name;
+    std::string ownerType;
+    std::string declUri;
+    std::string declPath;
+    iyal::SourceLocation declLoc;
+    uint32_t scopeStartLine = 0;
+    uint32_t scopeEndLine = 0;
+    iyal::SourceLocation cursorTokLoc;
+};
+
+iyal::SourceLocation tokenLocAtCursor(const std::vector<iyal::Token>& tokens, int line0, int char0,
+                                      const std::string& word) {
+    uint32_t targetLine = static_cast<uint32_t>(std::max(0, line0) + 1);
+    uint32_t targetCol = static_cast<uint32_t>(std::max(0, char0) + 1);
+    for (const auto& t : tokens) {
+        if (t.loc.line != targetLine) continue;
+        if (t.kind == iyal::TokenKind::IDENT && t.lexeme == word) {
+            uint32_t len = static_cast<uint32_t>(std::max<size_t>(1, t.lexeme.size()));
+            if (targetCol >= t.loc.column && targetCol <= t.loc.column + len) {
+                return t.loc;
+            }
+        }
+    }
+    return {};
+}
+
+ResolvedTarget resolveTargetAtCursor(const DocState& doc, const std::string& docUri,
+                                     int line0, int char0,
+                                     iyal::ModuleCache& modCache,
+                                     const fs::path& exeDir) {
+    ResolvedTarget out;
+    CursorToken ctok = tokenAtPosition(doc.text, line0, char0);
+    if (ctok.word.empty() || ctok.hasBang || ctok.hasAt || !isValidIdentName(ctok.word)) {
+        return out;
+    }
+
+    iyal::Lexer docLex(doc.text, doc.path.empty() ? "<input>" : doc.path);
+    auto docTokens = docLex.tokenizeAll();
+    iyal::SourceLocation curTokLoc = tokenLocAtCursor(docTokens, line0, char0, ctok.word);
+    if (curTokLoc.line == 0) return out;
+
+    const std::string& word = ctok.word;
+    uint32_t line1 = static_cast<uint32_t>(line0 + 1);
+    EnclosingScopeInfo scope = findEnclosingScope(doc.program.get(), line1, doc.sema.get());
+
+    auto makeUriAndPath = [&](const iyal::SourceLocation& loc, std::string& outUri, std::string& outPath) {
+        if (loc.filename.empty() || loc.filename == "<input>") {
+            outUri = docUri;
+            outPath = doc.path;
+        } else {
+            outUri = pathToUri(loc.filename);
+            outPath = loc.filename;
+        }
+    };
+
+    auto snapLocToIdent = [&](const std::string& filePath, iyal::SourceLocation rawLoc) -> iyal::SourceLocation {
+        if (rawLoc.line == 0) return rawLoc;
+        std::string txt = getSourceTextForFile(filePath, doc.path, doc.text, modCache);
+        if (txt.empty()) return rawLoc;
+        iyal::Lexer l(txt, filePath);
+        auto toks = l.tokenizeAll();
+        iyal::SourceLocation found = findIdentTokenLoc(toks, word, rawLoc.line);
+        return found.line > 0 ? found : rawLoc;
+    };
+
+    // 1. Dot-member access (`obj.member`, `suya.field`, `Enum.Variant`, `Mod.sym`)
+    {
+        std::vector<std::string> chain;
+        std::string tail;
+        if (extractMemberChainAt(doc.text, line0, char0, chain, tail, false) && !tail.empty()) {
+            iyal::TypePtr baseTy = resolveReceiverChain(chain, doc, scope, modCache);
+            if (baseTy) {
+                if (baseTy->kind == iyal::TypeKind::MODULE && doc.sema) {
+                    for (const auto& kv : doc.sema->getModuleMembers(baseTy.get())) {
+                        if (kv.first == tail && kv.second.loc.line > 0) {
+                            out.kind = SymbolTargetKind::TopLevel;
+                            out.name = tail;
+                            makeUriAndPath(kv.second.loc, out.declUri, out.declPath);
+                            out.declLoc = snapLocToIdent(out.declPath, kv.second.loc);
+                            out.cursorTokLoc = curTokLoc;
+                            return out;
+                        }
+                    }
+                    return out;
+                }
+                if (!baseTy->name.empty()) {
+                    bool isMethod = baseTy->methods.count(tail) > 0;
+                    iyal::SourceLocation mloc;
+                    findMemberDefInAst(doc.program.get(), baseTy->name, tail, isMethod, mloc);
+                    if (mloc.line == 0) {
+                        for (const auto& kv : modCache.parsedModules) {
+                            findMemberDefInAst(kv.second.get(), baseTy->name, tail, isMethod, mloc);
+                            if (mloc.line > 0) break;
+                        }
+                    }
+                    if (mloc.line > 0) {
+                        out.kind = SymbolTargetKind::Member;
+                        out.name = tail;
+                        out.ownerType = baseTy->name;
+                        makeUriAndPath(mloc, out.declUri, out.declPath);
+                        out.declLoc = snapLocToIdent(out.declPath, mloc);
+                        out.cursorTokLoc = curTokLoc;
+                        return out;
+                    }
+                }
+            }
+            return out;
+        }
+    }
+
+    // 2. Member declaration directly inside StructDecl / ClassDecl / EnumDecl / InterfaceDecl / ExtBlockDecl
+    if (doc.program) {
+        for (const auto& d : doc.program->declarations) {
+            if (auto* st = dynamic_cast<const iyal::StructDecl*>(d.get())) {
+                for (const auto& f : st->fields) {
+                    if (f.loc.line == line1 && f.name == word) {
+                        out.kind = SymbolTargetKind::Member;
+                        out.name = word;
+                        out.ownerType = st->name;
+                        out.declUri = docUri;
+                        out.declPath = doc.path;
+                        out.declLoc = snapLocToIdent(doc.path, f.loc);
+                        out.cursorTokLoc = curTokLoc;
+                        return out;
+                    }
+                }
+            } else if (auto* cls = dynamic_cast<const iyal::ClassDecl*>(d.get())) {
+                for (const auto& f : cls->fields) {
+                    if (f.loc.line == line1 && f.name == word) {
+                        out.kind = SymbolTargetKind::Member;
+                        out.name = word;
+                        out.ownerType = cls->name;
+                        out.declUri = docUri;
+                        out.declPath = doc.path;
+                        out.declLoc = snapLocToIdent(doc.path, f.loc);
+                        out.cursorTokLoc = curTokLoc;
+                        return out;
+                    }
+                }
+                for (const auto& m : cls->methods) {
+                    if (m->loc.line == line1 && m->name == word) {
+                        out.kind = SymbolTargetKind::Member;
+                        out.name = word;
+                        out.ownerType = cls->name;
+                        out.declUri = docUri;
+                        out.declPath = doc.path;
+                        out.declLoc = snapLocToIdent(doc.path, m->loc);
+                        out.cursorTokLoc = curTokLoc;
+                        return out;
+                    }
+                }
+            } else if (auto* en = dynamic_cast<const iyal::EnumDecl*>(d.get())) {
+                for (const auto& v : en->variants) {
+                    if (v.loc.line == line1 && v.name == word) {
+                        out.kind = SymbolTargetKind::Member;
+                        out.name = word;
+                        out.ownerType = en->name;
+                        out.declUri = docUri;
+                        out.declPath = doc.path;
+                        out.declLoc = snapLocToIdent(doc.path, v.loc);
+                        out.cursorTokLoc = curTokLoc;
+                        return out;
+                    }
+                }
+            } else if (auto* ifc = dynamic_cast<const iyal::InterfaceDecl*>(d.get())) {
+                for (const auto& m : ifc->methods) {
+                    if (m->loc.line == line1 && m->name == word) {
+                        out.kind = SymbolTargetKind::Member;
+                        out.name = word;
+                        out.ownerType = ifc->name;
+                        out.declUri = docUri;
+                        out.declPath = doc.path;
+                        out.declLoc = snapLocToIdent(doc.path, m->loc);
+                        out.cursorTokLoc = curTokLoc;
+                        return out;
+                    }
+                }
+            } else if (auto* extb = dynamic_cast<const iyal::ExtBlockDecl*>(d.get())) {
+                for (const auto& m : extb->methods) {
+                    if (m->loc.line == line1 && m->name == word) {
+                        out.kind = SymbolTargetKind::Member;
+                        out.name = word;
+                        out.ownerType = extb->targetName;
+                        out.declUri = docUri;
+                        out.declPath = doc.path;
+                        out.declLoc = snapLocToIdent(doc.path, m->loc);
+                        out.cursorTokLoc = curTokLoc;
+                        return out;
+                    }
+                }
+            }
+        }
+    }
+
+    // 3. Local variable / parameter inside enclosing scope
+    for (auto lit = scope.locals.rbegin(); lit != scope.locals.rend(); ++lit) {
+        if (lit->name == word && lit->loc.line > 0) {
+            uint32_t sLine = 1, eLine = 0xFFFFFFFFu;
+            findEnclosingDeclSpan(doc.program.get(), line1, sLine, eLine);
+            out.kind = SymbolTargetKind::Local;
+            out.name = word;
+            makeUriAndPath(lit->loc, out.declUri, out.declPath);
+            out.declLoc = snapLocToIdent(out.declPath, lit->loc);
+            out.scopeStartLine = sLine;
+            out.scopeEndLine = eLine;
+            out.cursorTokLoc = curTokLoc;
+            return out;
+        }
+    }
+
+    // 4. Import header symbol (`serku mod { sym }`)
+    {
+        std::string fullLine;
+        linePrefixAt(doc.text, line0, char0, &fullLine);
+        std::string importAlias;
+        std::string importMod = extractImportModFromFullLine(fullLine, &importAlias);
+        if (!importMod.empty()) {
+            std::unordered_map<std::string, std::string> pkgRoots;
+            auto dirs = collectSearchDirs(doc.path, exeDir, pkgRoots);
+            std::string modFilePath;
+            auto exports = listModuleExports(importMod, dirs, modCache, &modFilePath);
+            if (!modFilePath.empty()) {
+                for (const auto& ex : exports) {
+                    if (ex.name == word && ex.loc.line > 0) {
+                        out.kind = SymbolTargetKind::TopLevel;
+                        out.name = word;
+                        makeUriAndPath(ex.loc, out.declUri, out.declPath);
+                        out.declLoc = snapLocToIdent(out.declPath, ex.loc);
+                        out.cursorTokLoc = curTokLoc;
+                        return out;
+                    }
+                }
+            }
+        }
+    }
+
+    // 5. Top-level / imported symbol in semantic table
+    if (auto symIt = doc.symbols.find(word); symIt != doc.symbols.end() && symIt->second.loc.line > 0) {
+        out.kind = SymbolTargetKind::TopLevel;
+        out.name = word;
+        makeUriAndPath(symIt->second.loc, out.declUri, out.declPath);
+        out.declLoc = snapLocToIdent(out.declPath, symIt->second.loc);
+        out.cursorTokLoc = curTokLoc;
+        return out;
+    }
+
+    return out;
+}
+
+struct FileOccurrence {
+    std::string uri;
+    iyal::SourceLocation loc;
+};
+
+bool isBuiltinStdPath(const std::string& filePath, const fs::path& exeDir) {
+    if (filePath.empty()) return false;
+    std::string norm = fs::path(filePath).lexically_normal().generic_string();
+    auto hasSubdir = [&](const fs::path& base) {
+        if (base.empty()) return false;
+        std::string b = (base / "std").lexically_normal().generic_string();
+        return norm.rfind(b, 0) == 0;
+    };
+#ifdef IYAL_BUILTIN_SOURCE_DIR
+    if (hasSubdir(fs::path(IYAL_BUILTIN_SOURCE_DIR))) return true;
+#endif
+    if (!exeDir.empty() && (hasSubdir(exeDir) || hasSubdir(exeDir.parent_path()))) return true;
+    return false;
+}
+
+std::vector<FileOccurrence> collectReferencesForTarget(
+    const ResolvedTarget& target,
+    const std::unordered_map<std::string, DocState>& docs,
+    iyal::ModuleCache& modCache,
+    const fs::path& exeDir,
+    bool includeDeclaration,
+    bool forRename) {
+    std::vector<FileOccurrence> results;
+    if (target.kind == SymbolTargetKind::None) return results;
+
+    struct FileEntry {
+        std::string uri;
+        std::string path;
+        std::string text;
+        const DocState* docPtr = nullptr;
+        const iyal::Program* progPtr = nullptr;
+    };
+    std::vector<FileEntry> files;
+
+    if (target.kind == SymbolTargetKind::Local) {
+        for (const auto& kv : docs) {
+            if (kv.first == target.declUri || sameFilePath(kv.second.path, target.declPath)) {
+                files.push_back({kv.first, kv.second.path, kv.second.text, &kv.second, kv.second.program.get()});
+                break;
+            }
+        }
+    } else {
+        for (const auto& kv : docs) {
+            files.push_back({kv.first, kv.second.path, kv.second.text, &kv.second, kv.second.program.get()});
+        }
+        for (const auto& kv : modCache.sourceFiles) {
+            if (forRename && isBuiltinStdPath(kv.first, exeDir)) continue;
+            bool alreadyOpen = false;
+            for (const auto& f : files) {
+                if (sameFilePath(f.path, kv.first)) { alreadyOpen = true; break; }
+            }
+            if (!alreadyOpen) {
+                const iyal::Program* mp = nullptr;
+                if (auto pit = modCache.parsedModules.find(kv.first); pit != modCache.parsedModules.end()) {
+                    mp = pit->second.get();
+                }
+                files.push_back({pathToUri(kv.first), kv.first, kv.second, nullptr, mp});
+            }
+        }
+    }
+
+    auto isSameLoc = [&](const std::string& uri, const std::string& path, uint32_t line1, uint32_t col1) {
+        if (line1 != target.declLoc.line) return false;
+        if (target.declLoc.column > 0 && col1 != target.declLoc.column) return false;
+        return uri == target.declUri || sameFilePath(path, target.declPath);
+    };
+
+    for (const auto& f : files) {
+        iyal::Lexer lex(f.text, f.path.empty() ? "<input>" : f.path);
+        auto tokens = lex.tokenizeAll();
+        bool isDeclFile = (f.uri == target.declUri || sameFilePath(f.path, target.declPath));
+
+        if (target.kind == SymbolTargetKind::TopLevel && !isDeclFile) {
+            if (!f.docPtr) continue;
+            // Check whether this open doc actually knows about target.declLoc (via import or module member)
+            bool fileKnowsTarget = false;
+            if (auto symIt = f.docPtr->symbols.find(target.name); symIt != f.docPtr->symbols.end()) {
+                if (symIt->second.loc.line == target.declLoc.line &&
+                    sameFilePath(symIt->second.loc.filename, target.declPath)) {
+                    fileKnowsTarget = true;
+                }
+            }
+            if (!fileKnowsTarget && f.docPtr->sema) {
+                for (const auto& sym : f.docPtr->symbols) {
+                    if (sym.second.type && sym.second.type->kind == iyal::TypeKind::MODULE) {
+                        for (const auto& kv : f.docPtr->sema->getModuleMembers(sym.second.type.get())) {
+                            if (kv.first == target.name && kv.second.loc.line == target.declLoc.line &&
+                                sameFilePath(kv.second.loc.filename, target.declPath)) {
+                                fileKnowsTarget = true;
+                                break;
+                            }
+                        }
+                    }
+                    if (fileKnowsTarget) break;
+                }
+            }
+            if (!fileKnowsTarget) continue;
+        }
+
+        for (size_t i = 0; i < tokens.size(); ++i) {
+            const auto& t = tokens[i];
+            if (t.kind != iyal::TokenKind::IDENT || t.lexeme != target.name) continue;
+            if (i + 1 < tokens.size() && tokens[i + 1].kind == iyal::TokenKind::BANG) continue;
+
+            bool isDotRhs = (i > 0 && tokens[i - 1].kind == iyal::TokenKind::DOT);
+            bool atDecl = isSameLoc(f.uri, f.path, t.loc.line, t.loc.column);
+            if (atDecl && !includeDeclaration && !forRename) continue;
+
+            if (target.kind == SymbolTargetKind::Local) {
+                if (t.loc.line < target.scopeStartLine || t.loc.line > target.scopeEndLine) continue;
+                if (isDotRhs) continue;
+                // Avoid struct field init `Point { x: 1 }` when renaming local `x`
+                if (i > 0 && (tokens[i - 1].kind == iyal::TokenKind::LBRACE || tokens[i - 1].kind == iyal::TokenKind::COMMA) &&
+                    i + 1 < tokens.size() && tokens[i + 1].kind == iyal::TokenKind::COLON) {
+                    int braceBal = 0;
+                    bool isDestructureBrace = false;
+                    for (size_t k = i; k > 0; --k) {
+                        if (tokens[k - 1].kind == iyal::TokenKind::RBRACE) ++braceBal;
+                        else if (tokens[k - 1].kind == iyal::TokenKind::LBRACE) {
+                            if (braceBal == 0) {
+                                isDestructureBrace = (k >= 2 && tokens[k - 2].kind == iyal::TokenKind::KW_EDU);
+                                break;
+                            }
+                            --braceBal;
+                        }
+                    }
+                    if (!isDestructureBrace) continue;
+                }
+                if (f.docPtr) {
+                    EnclosingScopeInfo sc = findEnclosingScope(f.progPtr, t.loc.line, f.docPtr->sema.get());
+                    uint32_t boundLine = 0;
+                    for (auto lit = sc.locals.rbegin(); lit != sc.locals.rend(); ++lit) {
+                        if (lit->name == target.name) {
+                            iyal::SourceLocation bLoc = findIdentTokenLoc(tokens, target.name, lit->loc.line);
+                            boundLine = bLoc.line > 0 ? bLoc.line : lit->loc.line;
+                            break;
+                        }
+                    }
+                    if (boundLine > 0 && boundLine != target.declLoc.line) continue;
+                }
+                results.push_back({f.uri, t.loc});
+            } else if (target.kind == SymbolTargetKind::Member) {
+                if (atDecl) {
+                    results.push_back({f.uri, t.loc});
+                    continue;
+                }
+                if (isDotRhs && f.docPtr) {
+                    int line0 = static_cast<int>(t.loc.line) - 1;
+                    int char0 = static_cast<int>(t.loc.column) - 1;
+                    std::vector<std::string> chain;
+                    std::string tail;
+                    if (extractMemberChainAt(f.text, line0, char0, chain, tail, false) && !tail.empty()) {
+                        EnclosingScopeInfo sc = findEnclosingScope(f.progPtr, t.loc.line, f.docPtr->sema.get());
+                        iyal::TypePtr baseTy = resolveReceiverChain(chain, *f.docPtr, sc, modCache);
+                        if (baseTy && baseTy->name == target.ownerType) {
+                            results.push_back({f.uri, t.loc});
+                        }
+                    }
+                }
+            } else if (target.kind == SymbolTargetKind::TopLevel) {
+                if (atDecl) {
+                    results.push_back({f.uri, t.loc});
+                    continue;
+                }
+                if (isDotRhs) {
+                    if (f.docPtr && f.docPtr->sema) {
+                        int line0 = static_cast<int>(t.loc.line) - 1;
+                        int char0 = static_cast<int>(t.loc.column) - 1;
+                        std::vector<std::string> chain;
+                        std::string tail;
+                        if (extractMemberChainAt(f.text, line0, char0, chain, tail, false) && !tail.empty()) {
+                            EnclosingScopeInfo sc = findEnclosingScope(f.progPtr, t.loc.line, f.docPtr->sema.get());
+                            iyal::TypePtr baseTy = resolveReceiverChain(chain, *f.docPtr, sc, modCache);
+                            if (baseTy && baseTy->kind == iyal::TypeKind::MODULE) {
+                                for (const auto& kv : f.docPtr->sema->getModuleMembers(baseTy.get())) {
+                                    if (kv.first == target.name && kv.second.loc.line == target.declLoc.line &&
+                                        sameFilePath(kv.second.loc.filename, target.declPath)) {
+                                        results.push_back({f.uri, t.loc});
+                                        break;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    continue;
+                }
+                if (f.docPtr) {
+                    EnclosingScopeInfo sc = findEnclosingScope(f.progPtr, t.loc.line, f.docPtr->sema.get());
+                    bool shadowedByLocal = false;
+                    for (const auto& lb : sc.locals) {
+                        if (lb.name == target.name) { shadowedByLocal = true; break; }
+                    }
+                    if (shadowedByLocal) continue;
+                }
+                results.push_back({f.uri, t.loc});
+            }
+        }
+    }
+    return results;
+}
+
+iyal::SourceLocation exprStartLoc(const iyal::Expr* e) {
+    if (!e) return {};
+    if (auto* b = dynamic_cast<const iyal::BinaryExpr*>(e)) return exprStartLoc(b->lhs.get());
+    if (auto* c = dynamic_cast<const iyal::CastExpr*>(e)) return exprStartLoc(c->expr.get());
+    if (auto* call = dynamic_cast<const iyal::CallExpr*>(e)) {
+        iyal::SourceLocation cl = exprStartLoc(call->callee.get());
+        return cl.line > 0 ? cl : call->loc;
+    }
+    if (auto* m = dynamic_cast<const iyal::MemberExpr*>(e)) return exprStartLoc(m->object.get());
+    if (auto* idx = dynamic_cast<const iyal::IndexExpr*>(e)) return exprStartLoc(idx->array.get());
+    if (auto* sl = dynamic_cast<const iyal::SliceExpr*>(e)) return exprStartLoc(sl->target.get());
+    if (auto* tr = dynamic_cast<const iyal::TryExpr*>(e)) return exprStartLoc(tr->expr.get());
+    if (auto* tn = dynamic_cast<const iyal::TernaryExpr*>(e)) return exprStartLoc(tn->cond.get());
+    return e->loc;
+}
+
+struct InlayHintItem {
+    uint32_t line1 = 1;
+    uint32_t col1 = 1;
+    std::string label;
+    int kind = 1; // 1 = Type, 2 = Parameter
+    bool paddingLeft = false;
+    bool paddingRight = false;
+};
+
+void collectInlayHints(const DocState& doc,
+                       iyal::ModuleCache& modCache,
+                       uint32_t rangeStartLine1,
+                       uint32_t rangeEndLine1,
+                       std::vector<InlayHintItem>& out) {
+    if (!doc.program || !doc.sema) return;
+    iyal::Lexer lex(doc.text, doc.path.empty() ? "<input>" : doc.path);
+    auto tokens = lex.tokenizeAll();
+
+    auto inRange = [&](uint32_t l1) {
+        return l1 >= rangeStartLine1 && l1 <= rangeEndLine1;
+    };
+
+    auto resolveCallParamNames = [&](const iyal::CallExpr* call) -> std::vector<std::string> {
+        std::vector<std::string> names;
+        auto fillFromParams = [&](const std::vector<iyal::Param>& ps) {
+            for (const auto& p : ps) names.push_back(p.name);
+        };
+        if (auto* id = dynamic_cast<const iyal::IdentExpr*>(call->callee.get())) {
+            auto findInProg = [&](const iyal::Program* p) -> bool {
+                if (!p) return false;
+                for (const auto& d : p->declarations) {
+                    if (auto* fn = dynamic_cast<const iyal::FuncDecl*>(d.get()); fn && fn->name == id->name) {
+                        fillFromParams(fn->params);
+                        return true;
+                    }
+                    if (auto* ext = dynamic_cast<const iyal::ExternDecl*>(d.get()); ext && ext->name == id->name) {
+                        fillFromParams(ext->params);
+                        return true;
+                    }
+                    if (auto* cls = dynamic_cast<const iyal::ClassDecl*>(d.get());
+                        cls && cls->name == id->name && !cls->constructors.empty()) {
+                        fillFromParams(cls->constructors.front().params);
+                        return true;
+                    }
+                }
+                return false;
+            };
+            if (!findInProg(doc.program.get())) {
+                if (auto sIt = doc.symbols.find(id->name); sIt != doc.symbols.end() && sIt->second.loc.line > 0) {
+                    const iyal::Program* mp = findAstProgramForFile(sIt->second.loc.filename, doc, modCache);
+                    findInProg(mp);
+                }
+            }
+        } else if (auto* mem = dynamic_cast<const iyal::MemberExpr*>(call->callee.get())) {
+            iyal::TypePtr recvTy = doc.sema->getExprType(mem->object.get());
+            while (recvTy && recvTy->kind == iyal::TypeKind::POINTER) recvTy = recvTy->elementType;
+            if (recvTy && recvTy->kind == iyal::TypeKind::MODULE) {
+                for (const auto& kv : doc.sema->getModuleMembers(recvTy.get())) {
+                    if (kv.first == mem->member && kv.second.loc.line > 0) {
+                        if (const iyal::Program* mp = findAstProgramForFile(kv.second.loc.filename, doc, modCache)) {
+                            for (const auto& d : mp->declarations) {
+                                if (auto* fn = dynamic_cast<const iyal::FuncDecl*>(d.get()); fn && fn->name == mem->member) {
+                                    fillFromParams(fn->params);
+                                    break;
+                                }
+                                if (auto* ext = dynamic_cast<const iyal::ExternDecl*>(d.get()); ext && ext->name == mem->member) {
+                                    fillFromParams(ext->params);
+                                    break;
+                                }
+                            }
+                        }
+                        break;
+                    }
+                }
+            } else if (recvTy && !recvTy->name.empty()) {
+                auto searchMethods = [&](const iyal::Program* p) -> bool {
+                    if (!p) return false;
+                    for (const auto& d : p->declarations) {
+                        if (auto* cls = dynamic_cast<const iyal::ClassDecl*>(d.get()); cls && cls->name == recvTy->name) {
+                            for (const auto& m : cls->methods) {
+                                if (m->name == mem->member) { fillFromParams(m->params); return true; }
+                            }
+                        } else if (auto* extb = dynamic_cast<const iyal::ExtBlockDecl*>(d.get()); extb && extb->targetName == recvTy->name) {
+                            for (const auto& m : extb->methods) {
+                                if (m->name == mem->member) { fillFromParams(m->params); return true; }
+                            }
+                        } else if (auto* ifc = dynamic_cast<const iyal::InterfaceDecl*>(d.get()); ifc && ifc->name == recvTy->name) {
+                            for (const auto& m : ifc->methods) {
+                                if (m->name == mem->member) { fillFromParams(m->params); return true; }
+                            }
+                        }
+                    }
+                    return false;
+                };
+                if (!searchMethods(doc.program.get())) {
+                    for (const auto& kv : modCache.parsedModules) {
+                        if (searchMethods(kv.second.get())) break;
+                    }
+                }
+            }
+        }
+        return names;
+    };
+
+    std::function<void(const iyal::Expr*)> visitExpr = [&](const iyal::Expr* e) {
+        if (!e) return;
+        if (auto* call = dynamic_cast<const iyal::CallExpr*>(e)) {
+            visitExpr(call->callee.get());
+            iyal::SourceLocation calleeStart = exprStartLoc(call->callee.get());
+            auto pNames = resolveCallParamNames(call);
+            for (size_t i = 0; i < call->args.size(); ++i) {
+                visitExpr(call->args[i].get());
+                if (i >= pNames.size() || pNames[i].empty()) continue;
+                if (i < call->argNames.size() && !call->argNames[i].empty()) continue;
+                if (auto* argId = dynamic_cast<const iyal::IdentExpr*>(call->args[i].get());
+                    argId && argId->name == pNames[i]) {
+                    continue;
+                }
+                iyal::SourceLocation aLoc = exprStartLoc(call->args[i].get());
+                if (aLoc.line == 0 || !inRange(aLoc.line)) continue;
+                // Skip piped first argument in `x |> f(...)` where arg precedes callee
+                if (calleeStart.line > 0 &&
+                    (aLoc.line < calleeStart.line ||
+                     (aLoc.line == calleeStart.line && aLoc.column < calleeStart.column))) {
+                    continue;
+                }
+                out.push_back({aLoc.line, aLoc.column, pNames[i] + ":", 2, false, true});
+            }
+        } else if (auto* bin = dynamic_cast<const iyal::BinaryExpr*>(e)) {
+            visitExpr(bin->lhs.get());
+            visitExpr(bin->rhs.get());
+        } else if (auto* un = dynamic_cast<const iyal::UnaryExpr*>(e)) {
+            visitExpr(un->operand.get());
+        } else if (auto* ca = dynamic_cast<const iyal::CastExpr*>(e)) {
+            visitExpr(ca->expr.get());
+        } else if (auto* mem = dynamic_cast<const iyal::MemberExpr*>(e)) {
+            visitExpr(mem->object.get());
+        } else if (auto* idx = dynamic_cast<const iyal::IndexExpr*>(e)) {
+            visitExpr(idx->array.get());
+            visitExpr(idx->index.get());
+        } else if (auto* sl = dynamic_cast<const iyal::SliceExpr*>(e)) {
+            visitExpr(sl->target.get());
+            visitExpr(sl->start.get());
+            visitExpr(sl->end.get());
+        } else if (auto* stl = dynamic_cast<const iyal::StructLitExpr*>(e)) {
+            for (const auto& f : stl->fields) visitExpr(f.value.get());
+        } else if (auto* arr = dynamic_cast<const iyal::ArrayLitExpr*>(e)) {
+            for (const auto& el : arr->elements) visitExpr(el.get());
+        } else if (auto* tup = dynamic_cast<const iyal::TupleLitExpr*>(e)) {
+            for (const auto& el : tup->elements) visitExpr(el.get());
+        } else if (auto* mc = dynamic_cast<const iyal::MacroCallExpr*>(e)) {
+            for (const auto& a : mc->args) visitExpr(a.get());
+        } else if (auto* tr = dynamic_cast<const iyal::TryExpr*>(e)) {
+            visitExpr(tr->expr.get());
+        } else if (auto* tn = dynamic_cast<const iyal::TernaryExpr*>(e)) {
+            visitExpr(tn->cond.get());
+            visitExpr(tn->thenExpr.get());
+            visitExpr(tn->elseExpr.get());
+        }
+    };
+
+    std::function<void(const iyal::Stmt*)> visitStmt = [&](const iyal::Stmt* s) {
+        if (!s) return;
+        if (auto* blk = dynamic_cast<const iyal::BlockStmt*>(s)) {
+            for (const auto& sub : blk->statements) visitStmt(sub.get());
+        } else if (auto* vd = dynamic_cast<const iyal::VarDeclStmt*>(s)) {
+            if (!vd->typeAnnotation && inRange(vd->loc.line)) {
+                iyal::TypePtr vt = doc.sema->getVarType(vd);
+                if (vt && vt->kind != iyal::TypeKind::ERROR_TYPE) {
+                    iyal::SourceLocation idLoc = findIdentTokenLoc(tokens, vd->name, vd->loc.line, vd->loc.column);
+                    if (idLoc.line > 0) {
+                        out.push_back({idLoc.line,
+                                       idLoc.column + static_cast<uint32_t>(vd->name.size()),
+                                       ": " + vt->toString(),
+                                       1,
+                                       false,
+                                       false});
+                    }
+                }
+            }
+            visitExpr(vd->initializer.get());
+        } else if (auto* dd = dynamic_cast<const iyal::DestructureDeclStmt*>(s)) {
+            iyal::TypePtr initTy = doc.sema->getDestructureInitType(dd);
+            if (initTy && initTy->kind != iyal::TypeKind::ERROR_TYPE) {
+                for (size_t i = 0; i < dd->bindings.size(); ++i) {
+                    const auto& b = dd->bindings[i];
+                    if (!inRange(b.loc.line)) continue;
+                    iyal::TypePtr bt;
+                    if (initTy->kind == iyal::TypeKind::TUPLE && i < initTy->tupleElements.size()) {
+                        bt = initTy->tupleElements[i];
+                    } else {
+                        for (const auto& f : initTy->fields) {
+                            if (f.name == b.fieldName) { bt = f.type; break; }
+                        }
+                    }
+                    if (bt && bt->kind != iyal::TypeKind::ERROR_TYPE) {
+                        iyal::SourceLocation idLoc = findIdentTokenLoc(tokens, b.localName, b.loc.line, b.loc.column);
+                        if (idLoc.line > 0) {
+                            out.push_back({idLoc.line,
+                                           idLoc.column + static_cast<uint32_t>(b.localName.size()),
+                                           ": " + bt->toString(),
+                                           1,
+                                           false,
+                                           false});
+                        }
+                    }
+                }
+            }
+            visitExpr(dd->initializer.get());
+        } else if (auto* fes = dynamic_cast<const iyal::ForeachStmt*>(s)) {
+            if (!fes->varName.empty() && inRange(fes->loc.line)) {
+                iyal::TypePtr elemTy;
+                if (fes->rangeEnd) {
+                    elemTy = doc.sema->getExprType(fes->collection.get());
+                } else {
+                    iyal::TypePtr colTy = doc.sema->getExprType(fes->collection.get());
+                    if (colTy && (colTy->kind == iyal::TypeKind::ARRAY || colTy->kind == iyal::TypeKind::SLICE ||
+                                  colTy->kind == iyal::TypeKind::POINTER)) {
+                        elemTy = colTy->elementType;
+                    } else if (colTy && colTy->kind == iyal::TypeKind::SORGAL) {
+                        elemTy = iyal::types::makePrim(iyal::TypeKind::EZHUTHU);
+                    }
+                }
+                if (elemTy && elemTy->kind != iyal::TypeKind::ERROR_TYPE) {
+                    iyal::SourceLocation idLoc = findIdentTokenLoc(tokens, fes->varName, fes->loc.line, fes->loc.column);
+                    if (idLoc.line > 0) {
+                        out.push_back({idLoc.line,
+                                       idLoc.column + static_cast<uint32_t>(fes->varName.size()),
+                                       ": " + elemTy->toString(),
+                                       1,
+                                       false,
+                                       false});
+                    }
+                }
+            }
+            visitExpr(fes->collection.get());
+            visitExpr(fes->rangeEnd.get());
+            visitStmt(fes->body.get());
+        } else if (auto* ifs = dynamic_cast<const iyal::IfStmt*>(s)) {
+            visitExpr(ifs->ifBranch.condition.get());
+            visitStmt(ifs->ifBranch.body.get());
+            for (const auto& eb : ifs->elseIfBranches) {
+                visitExpr(eb.condition.get());
+                visitStmt(eb.body.get());
+            }
+            visitStmt(ifs->elseBranch.get());
+        } else if (auto* ws = dynamic_cast<const iyal::WhileStmt*>(s)) {
+            visitExpr(ws->condition.get());
+            visitStmt(ws->body.get());
+        } else if (auto* dws = dynamic_cast<const iyal::DoWhileStmt*>(s)) {
+            visitStmt(dws->body.get());
+            visitExpr(dws->condition.get());
+        } else if (auto* ls = dynamic_cast<const iyal::LoopStmt*>(s)) {
+            visitStmt(ls->body.get());
+        } else if (auto* fs = dynamic_cast<const iyal::ForStmt*>(s)) {
+            visitStmt(fs->init.get());
+            visitExpr(fs->condition.get());
+            visitStmt(fs->step.get());
+            visitStmt(fs->body.get());
+        } else if (auto* ms = dynamic_cast<const iyal::MatchStmt*>(s)) {
+            visitExpr(ms->scrutinee.get());
+            for (const auto& arm : ms->arms) {
+                visitExpr(arm.guard.get());
+                visitStmt(arm.body.get());
+            }
+            visitStmt(ms->defaultArm.get());
+        } else if (auto* ds = dynamic_cast<const iyal::DeferStmt*>(s)) {
+            visitStmt(ds->action.get());
+        } else if (auto* rs = dynamic_cast<const iyal::ReturnStmt*>(s)) {
+            visitExpr(rs->value.get());
+        } else if (auto* es = dynamic_cast<const iyal::ExprStmt*>(s)) {
+            visitExpr(es->expr.get());
+        } else if (auto* as = dynamic_cast<const iyal::AssignStmt*>(s)) {
+            visitExpr(as->target.get());
+            visitExpr(as->value.get());
+        }
+    };
+
+    for (const auto& d : doc.program->declarations) {
+        if (auto* fn = dynamic_cast<const iyal::FuncDecl*>(d.get())) {
+            visitStmt(fn->body.get());
+        } else if (auto* cls = dynamic_cast<const iyal::ClassDecl*>(d.get())) {
+            for (const auto& c : cls->constructors) visitStmt(c.body.get());
+            for (const auto& m : cls->methods) visitStmt(m->body.get());
+            visitStmt(cls->destructor.get());
+        } else if (auto* extb = dynamic_cast<const iyal::ExtBlockDecl*>(d.get())) {
+            for (const auto& m : extb->methods) visitStmt(m->body.get());
+        } else if (auto* td = dynamic_cast<const iyal::TestDecl*>(d.get())) {
+            visitStmt(td->body.get());
+        }
+    }
+}
+
 } // namespace
 
 int main(int argc, char** argv) {
@@ -1727,6 +2578,9 @@ int main(int argc, char** argv) {
             std::string resp = "{\"jsonrpc\":\"2.0\",\"id\":" + idJson +
                                ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,"
                                "\"hoverProvider\":true,\"definitionProvider\":true,"
+                               "\"referencesProvider\":true,"
+                               "\"renameProvider\":{\"prepareProvider\":true},"
+                               "\"inlayHintProvider\":true,"
                                "\"documentSymbolProvider\":true,"
                                "\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\",\"]},"
                                "\"completionProvider\":{\"triggerCharacters\":[\".\",\":\",\" \",\"{\",\",\"]}},"
@@ -2354,6 +3208,126 @@ int main(int argc, char** argv) {
                                     sym.second.loc.line);
                                 emitItem(sym.first, kind, detail, d);
                             }
+                        }
+                    }
+                }
+            }
+            oss << "]}";
+            sendLspMessage(oss.str());
+        } else if (method == "textDocument/references" && !idJson.empty()) {
+            std::ostringstream oss;
+            oss << "{\"jsonrpc\":\"2.0\",\"id\":" << idJson << ",\"result\":[";
+            bool firstRef = true;
+            if (const JsonVal* params = msg.get("params")) {
+                const JsonVal* td = params->get("textDocument");
+                const JsonVal* pos = params->get("position");
+                const JsonVal* ctx = params->get("context");
+                bool includeDecl = ctx ? ctx->getBool("includeDeclaration", true) : true;
+                if (td && pos) {
+                    std::string docUri = td->getStr("uri");
+                    auto it = docs.find(docUri);
+                    if (it != docs.end()) {
+                        ResolvedTarget tgt = resolveTargetAtCursor(
+                            it->second, docUri, pos->getInt("line"), pos->getInt("character"), modCache, exeDir);
+                        auto occs = collectReferencesForTarget(tgt, docs, modCache, exeDir, includeDecl, false);
+                        for (const auto& o : occs) {
+                            if (!firstRef) oss << ",";
+                            firstRef = false;
+                            oss << "{\"uri\":\"" << jsonEscape(o.uri)
+                                << "\",\"range\":" << lspRangeJson(o.loc.line, o.loc.column, tgt.name.size()) << "}";
+                        }
+                    }
+                }
+            }
+            oss << "]}";
+            sendLspMessage(oss.str());
+        } else if (method == "textDocument/prepareRename" && !idJson.empty()) {
+            std::string resultJson = "null";
+            if (const JsonVal* params = msg.get("params")) {
+                const JsonVal* td = params->get("textDocument");
+                const JsonVal* pos = params->get("position");
+                if (td && pos) {
+                    std::string docUri = td->getStr("uri");
+                    auto it = docs.find(docUri);
+                    if (it != docs.end()) {
+                        ResolvedTarget tgt = resolveTargetAtCursor(
+                            it->second, docUri, pos->getInt("line"), pos->getInt("character"), modCache, exeDir);
+                        if (tgt.kind != SymbolTargetKind::None && tgt.cursorTokLoc.line > 0) {
+                            resultJson = "{\"range\":" +
+                                         lspRangeJson(tgt.cursorTokLoc.line, tgt.cursorTokLoc.column, tgt.name.size()) +
+                                         ",\"placeholder\":\"" + jsonEscape(tgt.name) + "\"}";
+                        }
+                    }
+                }
+            }
+            sendLspMessage("{\"jsonrpc\":\"2.0\",\"id\":" + idJson + ",\"result\":" + resultJson + "}");
+        } else if (method == "textDocument/rename" && !idJson.empty()) {
+            std::string resultJson = "null";
+            if (const JsonVal* params = msg.get("params")) {
+                const JsonVal* td = params->get("textDocument");
+                const JsonVal* pos = params->get("position");
+                std::string newName = params->getStr("newName");
+                if (td && pos && isValidIdentName(newName)) {
+                    std::string docUri = td->getStr("uri");
+                    auto it = docs.find(docUri);
+                    if (it != docs.end()) {
+                        ResolvedTarget tgt = resolveTargetAtCursor(
+                            it->second, docUri, pos->getInt("line"), pos->getInt("character"), modCache, exeDir);
+                        if (tgt.kind != SymbolTargetKind::None) {
+                            auto occs = collectReferencesForTarget(tgt, docs, modCache, exeDir, true, true);
+                            std::unordered_map<std::string, std::vector<iyal::SourceLocation>> byUri;
+                            std::vector<std::string> uriOrder;
+                            for (const auto& o : occs) {
+                                if (byUri.find(o.uri) == byUri.end()) uriOrder.push_back(o.uri);
+                                byUri[o.uri].push_back(o.loc);
+                            }
+                            std::ostringstream woss;
+                            woss << "{\"changes\":{";
+                            for (size_t ui = 0; ui < uriOrder.size(); ++ui) {
+                                if (ui > 0) woss << ",";
+                                const std::string& u = uriOrder[ui];
+                                woss << "\"" << jsonEscape(u) << "\":[";
+                                const auto& locs = byUri[u];
+                                for (size_t li = 0; li < locs.size(); ++li) {
+                                    if (li > 0) woss << ",";
+                                    woss << "{\"range\":"
+                                         << lspRangeJson(locs[li].line, locs[li].column, tgt.name.size())
+                                         << ",\"newText\":\"" << jsonEscape(newName) << "\"}";
+                                }
+                                woss << "]";
+                            }
+                            woss << "}}";
+                            resultJson = woss.str();
+                        }
+                    }
+                }
+            }
+            sendLspMessage("{\"jsonrpc\":\"2.0\",\"id\":" + idJson + ",\"result\":" + resultJson + "}");
+        } else if (method == "textDocument/inlayHint" && !idJson.empty()) {
+            std::ostringstream oss;
+            oss << "{\"jsonrpc\":\"2.0\",\"id\":" << idJson << ",\"result\":[";
+            if (const JsonVal* params = msg.get("params")) {
+                const JsonVal* td = params->get("textDocument");
+                if (td) {
+                    auto it = docs.find(td->getStr("uri"));
+                    if (it != docs.end()) {
+                        uint32_t sLine1 = 1;
+                        uint32_t eLine1 = 0xFFFFFFFFu;
+                        if (const JsonVal* rng = params->get("range")) {
+                            if (const JsonVal* st = rng->get("start")) sLine1 = static_cast<uint32_t>(st->getInt("line") + 1);
+                            if (const JsonVal* en = rng->get("end")) eLine1 = static_cast<uint32_t>(en->getInt("line") + 1);
+                        }
+                        std::vector<InlayHintItem> hints;
+                        collectInlayHints(it->second, modCache, sLine1, eLine1, hints);
+                        for (size_t i = 0; i < hints.size(); ++i) {
+                            if (i > 0) oss << ",";
+                            uint32_t l0 = hints[i].line1 > 0 ? hints[i].line1 - 1 : 0;
+                            uint32_t c0 = hints[i].col1 > 0 ? hints[i].col1 - 1 : 0;
+                            oss << "{\"position\":{\"line\":" << l0 << ",\"character\":" << c0
+                                << "},\"label\":\"" << jsonEscape(hints[i].label)
+                                << "\",\"kind\":" << hints[i].kind
+                                << ",\"paddingLeft\":" << (hints[i].paddingLeft ? "true" : "false")
+                                << ",\"paddingRight\":" << (hints[i].paddingRight ? "true" : "false") << "}";
                         }
                     }
                 }

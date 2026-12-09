@@ -150,3 +150,20 @@ Cross-compile object files or binaries for another architecture/OS:
 ```bash
 iyalc app.iyal -c --target x86_64-linux-gnu -o app_linux.o
 ```
+
+---
+
+## 5. Automated C Header Bindgen (`iyalc bindgen`)
+
+Generate a ready-to-import `veliyil thoguppu` `.iyal` FFI module (structs, typedefs, `#define`/enum constants, and `extern` functions) directly from a C header via Clang:
+
+```bash
+# Generate sqlite3.iyal from sqlite3.h (with optional camelCase aliases)
+iyalc bindgen third_party/sqlite3.h -I third_party --lib sqlite3 --camel -o sqlite3.iyal
+
+# Header-only C library (e.g. stb_image.h): emit both bindings and a C wrapper shim
+iyalc bindgen stb_image.h --impl STB_IMAGE_IMPLEMENTATION --emit-shim stb_shim.c -o stb_image.iyal
+iyalc app.iyal --c stb_shim.c -I . -o app
+```
+
+Common `bindgen` flags: `-o <file.iyal>`, `-I <dir>`, `-D <macro[=val]>`, `--impl <MACRO>`, `--emit-shim <file.c>`, `--lib <name>`, `--target <triple>`, `--all` (transitive headers), and `--camel`. You can also list `include_dirs` and `c_sources` under `[link]` in `iyal.toml`.

@@ -1878,6 +1878,181 @@ static bool test_v14_low_level_systems_and_syscalls()
     return true;
 }
 
+static bool test_v14_tooling_fmt_and_lsp_upgrades()
+{
+    std::string iyalcBin = findBuiltTool("iyalc");
+    std::string fmtBin = findBuiltTool("iyal-fmt");
+    std::string lspBin = findBuiltTool("iyal-lsp");
+    IYAL_ASSERT(!iyalcBin.empty() && !fmtBin.empty() && !lspBin.empty());
+
+    // 1. Version flags across toolchain
+    int rc = 0;
+    std::string vCompiler = runCaptureStdout("\"" + iyalcBin + "\" --version", &rc);
+    IYAL_ASSERT_EQ(rc, 0);
+    IYAL_ASSERT(vCompiler.find("iyalc 0.14.0") != std::string::npos);
+
+    std::string vFmt = runCaptureStdout("\"" + fmtBin + "\" --version", &rc);
+    IYAL_ASSERT_EQ(rc, 0);
+    IYAL_ASSERT(vFmt.find("iyal-fmt 0.14.0") != std::string::npos);
+
+    std::string vLsp = runCaptureStdout("\"" + lspBin + "\" --version", &rc);
+    IYAL_ASSERT_EQ(rc, 0);
+    IYAL_ASSERT(vLsp.find("iyal-lsp 0.14.0") != std::string::npos);
+
+    // 2. iyal-fmt preserves raw "{...}" in plain "..." strings while formatting $"..." interpolation
+    std::error_code ec;
+    fs::path tmpDir = fs::temp_directory_path() / "iyal_v14_tooling";
+    fs::remove_all(tmpDir, ec);
+    fs::create_directories(tmpDir, ec);
+
+    fs::path fmtFile = tmpDir / "raw_vs_interp.iyal";
+    writeTextFile(fmtFile,
+                  "seyal add(a:en64,b:en64):en64=>a+b;\n"
+                  "seyal thodakkam():en64{\n"
+                  "edu raw:=\"{\\\"a\\\":1,\\\"b\\\":2}\";\n"
+                  "edu msg:=$\"val={add(1,2)}\";\n"
+                  "thiruppu 0;\n"
+                  "}\n");
+    std::string fmtOut = runCaptureStdout("\"" + fmtBin + "\" \"" + fmtFile.string() + "\"", &rc);
+    IYAL_ASSERT_EQ(rc, 0);
+    IYAL_ASSERT(fmtOut.find("edu raw := \"{\\\"a\\\":1,\\\"b\\\":2}\";") != std::string::npos);
+    IYAL_ASSERT(fmtOut.find("edu msg := $\"val={add(1, 2)}\";") != std::string::npos);
+
+    // 3. iyal-lsp references, prepareRename, rename, and inlayHint
+    fs::path modPath = tmpDir / "math_mod.iyal";
+    fs::path appPath = tmpDir / "app.iyal";
+    std::string modSrc =
+        "thoguppu math_mod;\n"
+        "seyal addTwo(x : en64, y : en64) : en64 => x + y;\n";
+    std::string appSrc =
+        "serku math_mod { addTwo };\n"
+        "vagai Box kattamaippu {\n"
+        "    val : en64;\n"
+        "}\n"
+        "seyal bump(b : *Box, delta : en64) : en64 {\n"
+        "    edu maari val := b.val + delta;\n"
+        "    edu next := addTwo(val, 3);\n"
+        "    thiruppu next;\n"
+        "}\n"
+        "seyal thodakkam() : en64 {\n"
+        "    edu box := Box { val: 10 };\n"
+        "    edu (a, b) := (1, 2);\n"
+        "    thiruppu bump(&box, a + b);\n"
+        "}\n";
+    writeTextFile(modPath, modSrc);
+    writeTextFile(appPath, appSrc);
+
+    auto toUri = [](const fs::path &p) {
+        std::string g = fs::weakly_canonical(p).generic_string();
+#ifdef _WIN32
+        if (g.size() >= 2 && g[1] == ':') return "file:///" + g;
+#endif
+        return "file://" + g;
+    };
+    auto esc = [](const std::string &s) {
+        std::string o;
+        for (char c : s) {
+            if (c == '\\') o += "\\\\";
+            else if (c == '"') o += "\\\"";
+            else if (c == '\n') o += "\\n";
+            else if (c == '\r') o += "\\r";
+            else o.push_back(c);
+        }
+        return o;
+    };
+    auto lspMsg = [](const std::string &payload) {
+        return "Content-Length: " + std::to_string(payload.size()) + "\r\n\r\n" + payload;
+    };
+
+    std::string modUri = toUri(modPath);
+    std::string appUri = toUri(appPath);
+
+    std::string stdinData;
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(modUri) + "\",\"languageId\":\"iyal\",\"version\":1,\"text\":\"" + esc(modSrc) + "\"}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(appUri) + "\",\"languageId\":\"iyal\",\"version\":1,\"text\":\"" + esc(appSrc) + "\"}}}");
+    // id:2 references on local `val` (line 5, col 15) -> line 5 decl + line 6 arg (not b.val or Box.val)
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/references\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(appUri) + "\"},\"position\":{\"line\":5,\"character\":15},\"context\":{\"includeDeclaration\":true}}}");
+    // id:3 references on member `b.val` (line 5, col 24) -> line 2 Box.val + line 5 b.val
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/references\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(appUri) + "\"},\"position\":{\"line\":5,\"character\":24},\"context\":{\"includeDeclaration\":true}}}");
+    // id:4 prepareRename on keyword `edu` (line 5, col 5) -> null
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/prepareRename\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(appUri) + "\"},\"position\":{\"line\":5,\"character\":5}}}");
+    // id:5 prepareRename on local `val` (line 5, col 15) -> placeholder "val"
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/prepareRename\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(appUri) + "\"},\"position\":{\"line\":5,\"character\":15}}}");
+    // id:6 rename local `val` -> `total`
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"textDocument/rename\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(appUri) + "\"},\"position\":{\"line\":5,\"character\":15},\"newName\":\"total\"}}");
+    // id:7 rename imported `addTwo` (line 6, col 18) -> `sumTwo` across app.iyal & math_mod.iyal
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":7,\"method\":\"textDocument/rename\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(appUri) + "\"},\"position\":{\"line\":6,\"character\":18},\"newName\":\"sumTwo\"}}");
+    // id:8 inlayHint on app.iyal
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":8,\"method\":\"textDocument/inlayHint\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(appUri) + "\"},\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":20,\"character\":0}}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":9,\"method\":\"shutdown\"}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+
+    fs::path inBin = tmpDir / "lsp_v14.bin";
+    writeTextFile(inBin, stdinData);
+    int lspRc = 0;
+    std::string lspOut = runCaptureStdout("\"" + lspBin + "\" < \"" + inBin.string() + "\"", &lspRc);
+    fs::remove_all(tmpDir, ec);
+
+    IYAL_ASSERT_EQ(lspRc, 0);
+    IYAL_ASSERT(lspOut.find("\"referencesProvider\":true") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("\"renameProvider\":{\"prepareProvider\":true}") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("\"inlayHintProvider\":true") != std::string::npos);
+
+    auto sliceForId = [&](int id) {
+        std::string key = "\"id\":" + std::to_string(id) + ",\"result\":";
+        size_t pos = lspOut.find(key);
+        if (pos == std::string::npos) return std::string{};
+        size_t end = lspOut.find("{\"jsonrpc\":", pos + 1);
+        return (end == std::string::npos) ? lspOut.substr(pos) : lspOut.substr(pos, end - pos);
+    };
+
+    std::string refLocal = sliceForId(2);
+    IYAL_ASSERT(!refLocal.empty());
+    IYAL_ASSERT(refLocal.find("\"line\":5") != std::string::npos);
+    IYAL_ASSERT(refLocal.find("\"line\":6") != std::string::npos);
+    IYAL_ASSERT(refLocal.find("\"line\":2") == std::string::npos); // Must NOT match Box.val
+
+    std::string refMember = sliceForId(3);
+    IYAL_ASSERT(!refMember.empty());
+    IYAL_ASSERT(refMember.find("\"line\":2") != std::string::npos);
+    IYAL_ASSERT(refMember.find("\"line\":5") != std::string::npos);
+    IYAL_ASSERT(refMember.find("\"line\":6") == std::string::npos); // Must NOT match local val
+
+    std::string prepKw = sliceForId(4);
+    IYAL_ASSERT(prepKw.find("\"result\":null") != std::string::npos);
+
+    std::string prepLocal = sliceForId(5);
+    IYAL_ASSERT(prepLocal.find("\"placeholder\":\"val\"") != std::string::npos);
+
+    std::string renLocal = sliceForId(6);
+    IYAL_ASSERT(renLocal.find("\"newText\":\"total\"") != std::string::npos);
+    IYAL_ASSERT(renLocal.find("\"line\":2") == std::string::npos);
+
+    std::string renCross = sliceForId(7);
+    IYAL_ASSERT(renCross.find("\"newText\":\"sumTwo\"") != std::string::npos);
+    IYAL_ASSERT(renCross.find("math_mod.iyal") != std::string::npos);
+    IYAL_ASSERT(renCross.find("app.iyal") != std::string::npos);
+
+    std::string hints = sliceForId(8);
+    IYAL_ASSERT(!hints.empty());
+    IYAL_ASSERT(hints.find("\": en64\"") != std::string::npos);
+    IYAL_ASSERT(hints.find("\": Box\"") != std::string::npos);
+    IYAL_ASSERT(hints.find("\"label\":\"y:\"") != std::string::npos);
+    IYAL_ASSERT(hints.find("\"label\":\"b:\"") != std::string::npos);
+
+    return true;
+}
+
 int main()
 {
     std::vector<std::pair<std::string, bool (*)()>> tests = {
@@ -1895,6 +2070,7 @@ int main()
         {"v123_bindgen_header_only_and_icon", test_bindgen_header_only_and_icon},
         {"v13_tuples_pipeline_shortfn_safety_and_lsp", test_v13_tuples_pipeline_shortfn_safety_and_lsp},
         {"v14_low_level_systems_and_syscalls", test_v14_low_level_systems_and_syscalls},
+        {"v14_tooling_fmt_and_lsp_upgrades", test_v14_tooling_fmt_and_lsp_upgrades},
     };
 
     int passed = 0;

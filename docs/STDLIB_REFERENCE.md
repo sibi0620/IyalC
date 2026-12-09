@@ -14,7 +14,7 @@ All public functions and methods follow **camelCase** naming.
 | [`std/sorgal.iyal`](../std/sorgal.iyal) | `serku sorgal { ... };` | `sorgalTrim`, `sorgalSplit`, `sorgalMaattru`, `sorgalToEn`, `SorgalValar` |
 | [`std/mudivu.iyal`](../std/mudivu.iyal) | `serku mudivu { ... };` | `Thervu<T>` (`Ulladhu`, `Illai`), `Mudivu<T, E>` (`Ok`, `Err`) |
 | [`std/cli.iyal`](../std/cli.iyal) | `serku cli { CliArgs };` | `CliArgs` (`hasFlag`, `getOpt`, `posCount`, `posAt`) |
-| [`std/ninaivu.iyal`](../std/ninaivu.iyal) | `serku ninaivu { ... };` | `BytesView`, `NinaivuOthukki`, `AdukkuNinaivu`, `KuttaiNinaivu` |
+| [`std/ninaivu.iyal`](../std/ninaivu.iyal) | `serku ninaivu { ... };` | `ninaivuPudhu`/`ninaivuMeelOthukku`/`ninaivuVidu`, `BytesView`, `NinaivuOthukki`, `AdukkuNinaivu`, `KuttaiNinaivu` |
 | [`std/pattiyal.iyal`](../std/pattiyal.iyal) | `serku pattiyal { ... };` | `Pattiyal<T>`, `thiraippu<T>`, `enNerpaduthu`, `enBsearch` |
 | [`std/adukku.iyal`](../std/adukku.iyal) | `serku adukku { Adukku };` | `Adukku<T>` LIFO stack |
 | [`std/attavanai.iyal`](../std/attavanai.iyal) | `serku attavanai { ... };` | `Attavanai<K, V>` auto-rehashing hash map, `hashEn`, `eqEn`, `hashSorgal`, `eqSorgal` |
@@ -25,7 +25,7 @@ All public functions and methods follow **camelCase** naming.
 | [`std/path.iyal`](../std/path.iyal) | `serku path { ... };` | `pathJoin`, `pathFilename`, `pathParent`, `pathExt`, `pathIsAbs` |
 | [`std/fs.iyal`](../std/fs.iyal) | `serku fs { ... };` | `fsUlladha`, `fsPadiSorgal`, `fsPadiVarigal`, `fsEzhuthuSorgal`, `fsListDir` |
 | [`std/os.iyal`](../std/os.iyal) | `serku os { ... };` | `soozhalMadhippu`, `kattalaiIyakku`, `kattalaiVeliyidu`, `nadappuIdam` |
-| [`std/syscalls.iyal`](../std/syscalls.iyal) | `serku syscalls { ... };` | POSIX/Win32 fd wrappers + `ninaivuMap`, `ninaivuUnmap` |
+| [`std/syscalls.iyal`](../std/syscalls.iyal) | `serku syscalls { ... };` | Kernel `syscall!` on Linux (`x86_64`/`aarch64`) + Win/macOS FFI wrappers, `ninaivuMap`, `ninaivuUnmap` |
 | [`std/net.iyal`](../std/net.iyal) | `serku net { ... };` | `ValaiThodarbu` (TCP), `UdpThodarbu` (UDP), DNS, timeouts, non-blocking |
 | [`std/reactor.iyal`](../std/reactor.iyal) | `serku reactor { ... };` | `Reactor` (`addFd`, `modFd`, `wait`, `isReady`, `firstReadyFd`) |
 | [`std/packet.iyal`](../std/packet.iyal) | `serku packet { PacketBuf };` | `PacketBuf` binary big/little-endian serializer |
@@ -98,6 +98,7 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
 ## 3. Memory, Buffers & Collections
 
 ### `std/ninaivu.iyal`
+- **Heap allocator facade:** `ninaivuPudhu(bytes)`, `ninaivuMeelOthukku(ptr, bytes)`, `ninaivuVidu(ptr)` (isolates stdlib heap FFI behind pure-Iyal entrypoints).
 - **Byte utilities:** `ninaivuNagarthu`, `ninaivuAmaippu`, `ninaivuPoojyam`, `ninaivuOppeedu`.
 - **`BytesView` (`kattamaippu` + `virivu`):** `{ ptr : *ezhuthu, alavu_len : u_alavu }` with `isEmpty()`, `byteAt(idx)`, `slice(start, end)`, `equals(other)`, `startsWith(prefix)`, plus `sorgalToBytes(s)` and `bytesViewToSorgal(bv)`.
 - **`NinaivuOthukki` (`oppu`):** Allocator interface `seyal othukku(bytes : u_alavu) : *ezhuthu`.
@@ -147,7 +148,7 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
 - **`std/path.iyal`:** `pathIsSep`, `pathJoin`, `pathFilename`, `pathParent`, `pathExt`, `pathStem`, `pathHasExt`, `pathIsAbs`, `pathNormalize`.
 - **`std/fs.iyal`:** `fsUlladha`, `fsAdaippuUlladha`, `fsAdaippuUruvaakku`, `fsAzhi`, `fsPadiSorgal(path) : Mudivu<sorgal, en64>`, `fsPadiVarigal(path) : Mudivu<Pattiyal<sorgal>, en64>`, `fsEzhuthuSorgal`, `fsSerSorgal`, `fsCopyFile(src, dst)`, `fsFileSize(path)`, `fsListDir`, `fsAzhikkavumSorgal`.
 - **`std/os.iyal`:** `soozhalMadhippu`, `soozhalUlladha`, `soozhalAmaippu`, `nadappuIdam`, `kattalaiIyakku`, `kattalaiVeliyidu` (`KattalaiResult { output, exit_code }`), `neramSec`, `iyakkuClock`, `veliyeru`.
-- **`std/syscalls.iyal`:** `FD_STDIN`/`FD_STDOUT`/`FD_STDERR`, `O_*_IYAL`, `amaippuThira`, `amaippuPadi`, `amaippuEzhuthu`, `amaippuEzhuthuSorgal`, `stdoutEzhuthu`, `stderrEzhuthu`, `amaippuMoodu`, `amaippuNagar`, `seyalId`, `ninaivuMap`, `ninaivuUnmap`.
+- **`std/syscalls.iyal`:** Uses direct Linux kernel `syscall!` on `x86_64` and `aarch64` (falling back to ABI FFI on Windows/macOS). Exports `FD_STDIN`/`FD_STDOUT`/`FD_STDERR`, `O_*_IYAL`, `amaippuThira`, `amaippuPadi`, `amaippuEzhuthu`, `amaippuEzhuthuSorgal`, `stdoutEzhuthu`, `stderrEzhuthu`, `amaippuMoodu`, `amaippuNagar`, `seyalId`, `ninaivuMap`, `ninaivuUnmap`.
 
 ---
 
