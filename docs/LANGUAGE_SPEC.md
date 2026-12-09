@@ -1,4 +1,4 @@
-# Iyal Programming Language Specification (v0.14.0)
+# Iyal Programming Language Specification (v0.15.0)
 
 Iyal (**இயல்** — *"nature / chapter / treatise"*) is a statically typed, compiled systems and application language with a **Tanglish** (Tamil-transliterated + English) vocabulary, targeting **LLVM 17+** native machine code and ORC JIT.
 
@@ -186,7 +186,8 @@ ovvoru (edu maari i : en64 = 0; i < 10; i += 1) {
 // Range, slice, sorgal, or Pattiyal foreach (0..n exclusive, 0..=n inclusive)
 ovvondraga i ul 0..10 { achidu("% ", i); }
 ovvondraga j ul 0..=5 { achidu("% ", j); }
-ovvondraga item ul mySlice { ... }
+ovvondraga (idx, item) ul mySlice { ... }     // Indexed loop (0-based idx + item)
+ovvondraga (k, v) ul myPairs { ... }          // Tuple-destructured loop
 ovvondraga item ul myPattiyal { ... }   // Any class with alavuKandu() & edukkavum(idx)
 
 // Unconditional infinite loop
@@ -232,9 +233,12 @@ label = "IyalC";
 edu first := pair.0;
 ```
 
-### Lambdas / Closures
-- Anonymous lambdas `(a : en64, b : en64) => a + b` can capture surrounding locals into heap/stack closure environments (`TypeKind::FUNCTION`).
+### Lambdas / Closures & Type Inference
+- Anonymous closures support explicit `seyal(a : en64, b : en64) : en64 => a + b` or concise arrow syntax (`x => x * 2`, `(a, b) => a + b`) with bidirectional parameter/return type inference from call arguments, typed `edu` bindings, struct fields, assignments, and `thiruppu` statements.
 - Captureless lambdas decay directly to C-ABI function pointers for `veliyil "C"` callbacks.
+
+### Structs (`kattamaippu`) & Default Field Values
+Fields in `kattamaippu` may specify optional default expressions (`port : en64 = 8080;`) used automatically when omitted in struct literals (`Config {}`).
 
 ### Classes (`vaguppu`), RAII Destructors (`azhi`) & Extensions (`virivu`)
 

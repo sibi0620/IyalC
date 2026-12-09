@@ -3,7 +3,7 @@
 
 thoguppu syscalls;
 
-serku ffi { open, read, write, close, lseek, getpid, iyal_mmap_anon, iyal_munmap_anon };
+serku ffi { open, read, write, close, lseek, getpid, remove, iyal_mmap_anon, iyal_munmap_anon };
 
 maradha FD_STDIN  : en32 = 0;
 maradha FD_STDOUT : en32 = 1;
@@ -100,6 +100,16 @@ seyal seyalId() : en32 {
         thiruppu syscall!(nr) aaga en32;
     }
     thiruppu getpid();
+}
+
+seyal amaippuAzhi(path : sorgal) : en32 {
+    @(target_os!() == "linux") enil {
+        edu nr : en64 = linuxSysNr(263, 35); // unlinkat(AT_FDCWD=-100, path, 0)
+        edu r : en64 = syscall!(nr, -100, c_sorgal!(path), 0);
+        @(r < 0) enil { thiruppu -1 aaga en32; }
+        thiruppu r aaga en32;
+    }
+    thiruppu remove(c_sorgal!(path));
 }
 
 // Virtual memory mapping ("ninaivuMap" / "ninaivuUnmap")

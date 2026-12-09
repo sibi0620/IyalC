@@ -87,5 +87,40 @@
       "$0"
     ],
     "description": "Import symbols from an Iyal module"
+  },
+  "Struct with Default Values": {
+    "prefix": "kattamaippu",
+    "body": [
+      "vagai ${1:Name} kattamaippu {",
+      "    ${2:field} : ${3:en64} = ${4:0};",
+      "}"
+    ],
+    "description": "Define a kattamaippu struct with optional default field values"
+  },
+  "Indexed Foreach Loop": {
+    "prefix": "ovvondraga",
+    "body": [
+      "ovvondraga (${1:i}, ${2:item}) ul ${3:items} {",
+      "    $0",
+      "}"
+    ],
+    "description": "Indexed or tuple-destructured ovvondraga loop"
+  },
+  "Pattern Match": {
+    "prefix": "poruthu",
+    "body": [
+      "poruthu ${1:expr} {",
+      "    nilai ${2:pattern} { $3 }",
+      "    matravai { $0 }",
+      "}"
+    ],
+    "description": "Pattern match (poruthu) with fallback"
+  },
+  "Short Arrow Function": {
+    "prefix": "seyalarrow",
+    "body": [
+      "seyal ${1:name}(${2:x : en64}) : ${3:en64} => ${0:x};"
+    ],
+    "description": "Expression-bodied short function (=>)"
   }
 }

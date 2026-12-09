@@ -272,53 +272,6 @@ int32_t iyal_fs_mkdir(const char* path) {
 #endif
 }
 
-int32_t iyal_fs_remove(const char* path) {
-    if (!path) return -1;
-    return (int32_t)remove(path);
-}
-
-char* iyal_fs_read_file(const char* path, int64_t* out_len) {
-    if (out_len) *out_len = 0;
-    if (!path) return NULL;
-    FILE* f = fopen(path, "rb");
-    if (!f) return NULL;
-    if (fseek(f, 0, SEEK_END) != 0) {
-        fclose(f);
-        return NULL;
-    }
-    long sz = ftell(f);
-    if (sz < 0) {
-        fclose(f);
-        return NULL;
-    }
-    rewind(f);
-    char* buf = (char*)malloc((size_t)sz + 1);
-    if (!buf) {
-        fclose(f);
-        return NULL;
-    }
-    size_t got = (sz > 0) ? fread(buf, 1, (size_t)sz, f) : 0;
-    fclose(f);
-    buf[got] = '\0';
-    if (out_len) *out_len = (int64_t)got;
-    return buf;
-}
-
-int32_t iyal_fs_write_file(const char* path, const char* data, int64_t len, int32_t append) {
-    if (!path) return -1;
-    FILE* f = fopen(path, append ? "ab" : "wb");
-    if (!f) return -1;
-    if (data && len > 0) {
-        size_t written = fwrite(data, 1, (size_t)len, f);
-        if (written != (size_t)len) {
-            fclose(f);
-            return -1;
-        }
-    }
-    fclose(f);
-    return 0;
-}
-
 char* iyal_fs_list_dir(const char* path) {
     if (!path) return NULL;
     size_t cap = 256;

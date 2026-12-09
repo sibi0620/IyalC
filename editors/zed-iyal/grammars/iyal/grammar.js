@@ -404,7 +404,7 @@ module.exports = grammar({
       choice(
         seq(
           choice("ovvoru", "ovvondraga"),
-          field("binding", $.identifier),
+          field("binding", choice($.identifier, seq("(", commaSep1($.identifier), ")"))),
           "ul",
           field("iterable", $.expression),
           field("body", $.block)
@@ -519,7 +519,7 @@ module.exports = grammar({
     range_expression: ($) =>
       prec.left(
         PREC.REL,
-        seq($.expression, "..", $.expression)
+        seq($.expression, choice("..", "..="), $.expression)
       ),
 
     binary_expression: ($) => {

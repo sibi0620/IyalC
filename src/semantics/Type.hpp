@@ -53,6 +53,7 @@ struct FieldInfo {
     TypePtr type;
     bool isPublic = true;
     size_t index = 0;
+    const Expr* defaultValue = nullptr;
 };
 
 struct MethodInfo {

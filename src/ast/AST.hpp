@@ -339,6 +339,8 @@ struct ForStmt : Stmt {
 
 struct ForeachStmt : Stmt {
     std::string varName;
+    std::vector<std::string> varNames;
+    std::vector<SourceLocation> varLocs;
     std::unique_ptr<Expr> collection;
     std::unique_ptr<Expr> rangeEnd; // non-null for a..b or a..=b range loops
     bool rangeInclusive = false;
@@ -392,6 +394,7 @@ struct FieldDecl {
     std::string name;
     std::unique_ptr<TypeNode> type;
     bool isPublic = true;
+    std::unique_ptr<Expr> defaultValue;
 };
 
 struct FuncDecl : Decl {

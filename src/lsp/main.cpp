@@ -1,3 +1,4 @@
+#include "fmt/Formatter.hpp"
 #include "semantics/Frontend.hpp"
 
 #include <algorithm>
@@ -1116,21 +1117,41 @@ void collectLocalsInStmt(const iyal::Stmt* stmt, uint32_t maxLine1,
         collectLocalsInStmt(fs->init.get(), maxLine1, sema, out);
         collectLocalsInStmt(fs->body.get(), maxLine1, sema, out);
     } else if (auto* fes = dynamic_cast<const iyal::ForeachStmt*>(stmt)) {
-        if (!fes->varName.empty()) {
-            iyal::TypePtr elemTy;
-            if (fes->rangeEnd) {
-                elemTy = sema ? sema->getExprType(fes->collection.get()) : nullptr;
-            } else if (sema) {
-                iyal::TypePtr colTy = sema->getExprType(fes->collection.get());
-                if (colTy && (colTy->kind == iyal::TypeKind::ARRAY || colTy->kind == iyal::TypeKind::SLICE ||
-                              colTy->kind == iyal::TypeKind::POINTER)) {
-                    elemTy = colTy->elementType;
-                } else if (colTy && colTy->kind == iyal::TypeKind::SORGAL) {
-                    elemTy = iyal::types::makePrim(iyal::TypeKind::EZHUTHU);
+        iyal::TypePtr elemTy;
+        if (fes->rangeEnd) {
+            elemTy = sema ? sema->getExprType(fes->collection.get()) : nullptr;
+        } else if (sema) {
+            iyal::TypePtr colTy = sema->getExprType(fes->collection.get());
+            if (colTy && (colTy->kind == iyal::TypeKind::ARRAY || colTy->kind == iyal::TypeKind::SLICE ||
+                          colTy->kind == iyal::TypeKind::POINTER)) {
+                elemTy = colTy->elementType;
+            } else if (colTy && colTy->kind == iyal::TypeKind::SORGAL) {
+                elemTy = iyal::types::makePrim(iyal::TypeKind::EZHUTHU);
+            } else if (colTy) {
+                iyal::TypePtr clsTy = (colTy->kind == iyal::TypeKind::POINTER && colTy->elementType) ? colTy->elementType : colTy;
+                if (clsTy && clsTy->kind == iyal::TypeKind::CLASS && clsTy->methods.count("edukkavum")) {
+                    const auto& gfn = clsTy->methods.at("edukkavum").funcType;
+                    if (gfn) elemTy = gfn->returnType;
                 }
             }
-            out.push_back({fes->varName, elemTy, elemTy ? elemTy->toString() : "en64",
-                           fes->loc, false, false, false});
+        }
+        if (fes->varNames.empty()) {
+            if (!fes->varName.empty()) {
+                out.push_back({fes->varName, elemTy, elemTy ? elemTy->toString() : "en64",
+                               fes->loc, false, false, false});
+            }
+        } else if (elemTy && elemTy->kind == iyal::TypeKind::TUPLE &&
+                   fes->varNames.size() == elemTy->tupleElements.size()) {
+            for (size_t i = 0; i < fes->varNames.size(); ++i) {
+                iyal::SourceLocation vl = (i < fes->varLocs.size()) ? fes->varLocs[i] : fes->loc;
+                out.push_back({fes->varNames[i], elemTy->tupleElements[i], elemTy->tupleElements[i]->toString(),
+                               vl, false, false, false});
+            }
+        } else if (fes->varNames.size() == 2) {
+            iyal::SourceLocation l0 = (!fes->varLocs.empty()) ? fes->varLocs[0] : fes->loc;
+            iyal::SourceLocation l1 = (fes->varLocs.size() > 1) ? fes->varLocs[1] : fes->loc;
+            out.push_back({fes->varNames[0], iyal::types::en64(), "en64", l0, false, false, false});
+            out.push_back({fes->varNames[1], elemTy, elemTy ? elemTy->toString() : "?", l1, false, false, false});
         }
         collectLocalsInStmt(fes->body.get(), maxLine1, sema, out);
     } else if (auto* ms = dynamic_cast<const iyal::MatchStmt*>(stmt)) {
@@ -2456,7 +2477,7 @@ void collectInlayHints(const DocState& doc,
             }
             visitExpr(dd->initializer.get());
         } else if (auto* fes = dynamic_cast<const iyal::ForeachStmt*>(s)) {
-            if (!fes->varName.empty() && inRange(fes->loc.line)) {
+            if (inRange(fes->loc.line)) {
                 iyal::TypePtr elemTy;
                 if (fes->rangeEnd) {
                     elemTy = doc.sema->getExprType(fes->collection.get());
@@ -2467,18 +2488,39 @@ void collectInlayHints(const DocState& doc,
                         elemTy = colTy->elementType;
                     } else if (colTy && colTy->kind == iyal::TypeKind::SORGAL) {
                         elemTy = iyal::types::makePrim(iyal::TypeKind::EZHUTHU);
+                    } else if (colTy) {
+                        iyal::TypePtr clsTy = (colTy->kind == iyal::TypeKind::POINTER && colTy->elementType) ? colTy->elementType : colTy;
+                        if (clsTy && clsTy->kind == iyal::TypeKind::CLASS && clsTy->methods.count("edukkavum")) {
+                            const auto& gfn = clsTy->methods.at("edukkavum").funcType;
+                            if (gfn) elemTy = gfn->returnType;
+                        }
                     }
                 }
-                if (elemTy && elemTy->kind != iyal::TypeKind::ERROR_TYPE) {
-                    iyal::SourceLocation idLoc = findIdentTokenLoc(tokens, fes->varName, fes->loc.line, fes->loc.column);
+                auto emitForeachVarHint = [&](const std::string& vn, const iyal::SourceLocation& vl, const iyal::TypePtr& vt) {
+                    if (vn.empty() || !vt || vt->kind == iyal::TypeKind::ERROR_TYPE) return;
+                    iyal::SourceLocation idLoc = findIdentTokenLoc(tokens, vn, vl.line > 0 ? vl.line : fes->loc.line, vl.column);
                     if (idLoc.line > 0) {
                         out.push_back({idLoc.line,
-                                       idLoc.column + static_cast<uint32_t>(fes->varName.size()),
-                                       ": " + elemTy->toString(),
+                                       idLoc.column + static_cast<uint32_t>(vn.size()),
+                                       ": " + vt->toString(),
                                        1,
                                        false,
                                        false});
                     }
+                };
+                if (fes->varNames.empty()) {
+                    emitForeachVarHint(fes->varName, fes->loc, elemTy);
+                } else if (elemTy && elemTy->kind == iyal::TypeKind::TUPLE &&
+                           fes->varNames.size() == elemTy->tupleElements.size()) {
+                    for (size_t i = 0; i < fes->varNames.size(); ++i) {
+                        iyal::SourceLocation vl = (i < fes->varLocs.size()) ? fes->varLocs[i] : fes->loc;
+                        emitForeachVarHint(fes->varNames[i], vl, elemTy->tupleElements[i]);
+                    }
+                } else if (fes->varNames.size() == 2) {
+                    iyal::SourceLocation l0 = (!fes->varLocs.empty()) ? fes->varLocs[0] : fes->loc;
+                    iyal::SourceLocation l1 = (fes->varLocs.size() > 1) ? fes->varLocs[1] : fes->loc;
+                    emitForeachVarHint(fes->varNames[0], l0, iyal::types::en64());
+                    emitForeachVarHint(fes->varNames[1], l1, elemTy);
                 }
             }
             visitExpr(fes->collection.get());
@@ -2581,6 +2623,9 @@ int main(int argc, char** argv) {
                                "\"referencesProvider\":true,"
                                "\"renameProvider\":{\"prepareProvider\":true},"
                                "\"inlayHintProvider\":true,"
+                               "\"documentFormattingProvider\":true,"
+                               "\"workspaceSymbolProvider\":true,"
+                               "\"codeActionProvider\":true,"
                                "\"documentSymbolProvider\":true,"
                                "\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\",\"]},"
                                "\"completionProvider\":{\"triggerCharacters\":[\".\",\":\",\" \",\"{\",\",\"]}},"
@@ -3328,6 +3373,225 @@ int main(int argc, char** argv) {
                                 << "\",\"kind\":" << hints[i].kind
                                 << ",\"paddingLeft\":" << (hints[i].paddingLeft ? "true" : "false")
                                 << ",\"paddingRight\":" << (hints[i].paddingRight ? "true" : "false") << "}";
+                        }
+                    }
+                }
+            }
+            oss << "]}";
+            sendLspMessage(oss.str());
+        } else if (method == "textDocument/formatting" && !idJson.empty()) {
+            std::ostringstream oss;
+            oss << "{\"jsonrpc\":\"2.0\",\"id\":" << idJson << ",\"result\":[";
+            if (const JsonVal* params = msg.get("params")) {
+                if (const JsonVal* td = params->get("textDocument")) {
+                    auto it = docs.find(td->getStr("uri"));
+                    if (it != docs.end()) {
+                        const std::string& orig = it->second.text;
+                        std::string formatted = iyal::formatIyalSource(orig);
+                        if (formatted != orig) {
+                            uint32_t endLine0 = 0;
+                            uint32_t endChar0 = 0;
+                            for (char ch : orig) {
+                                if (ch == '\n') {
+                                    ++endLine0;
+                                    endChar0 = 0;
+                                } else {
+                                    ++endChar0;
+                                }
+                            }
+                            oss << "{\"range\":{\"start\":{\"line\":0,\"character\":0},"
+                                << "\"end\":{\"line\":" << endLine0 << ",\"character\":" << endChar0 << "}},"
+                                << "\"newText\":\"" << jsonEscape(formatted) << "\"}";
+                        }
+                    }
+                }
+            }
+            oss << "]}";
+            sendLspMessage(oss.str());
+        } else if (method == "workspace/symbol" && !idJson.empty()) {
+            std::ostringstream oss;
+            oss << "{\"jsonrpc\":\"2.0\",\"id\":" << idJson << ",\"result\":[";
+            std::string queryLower;
+            if (const JsonVal* params = msg.get("params")) {
+                queryLower = params->getStr("query");
+                for (char& ch : queryLower) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+            }
+            auto matchesQuery = [&](const std::string& name) {
+                if (queryLower.empty()) return true;
+                std::string nl = name;
+                for (char& ch : nl) ch = static_cast<char>(std::tolower(static_cast<unsigned char>(ch)));
+                return nl.find(queryLower) != std::string::npos;
+            };
+            bool firstWs = true;
+            size_t emittedCount = 0;
+            auto emitWsSym = [&](const std::string& name, int kind, const std::string& container,
+                                 const std::string& uri, uint32_t line1, uint32_t col1) {
+                if (emittedCount >= 200 || name.empty() || !matchesQuery(name)) return;
+                if (!firstWs) oss << ",";
+                firstWs = false;
+                ++emittedCount;
+                oss << "{\"name\":\"" << jsonEscape(name) << "\",\"kind\":" << kind;
+                if (!container.empty()) oss << ",\"containerName\":\"" << jsonEscape(container) << "\"";
+                oss << ",\"location\":{\"uri\":\"" << jsonEscape(uri) << "\",\"range\":"
+                    << lspRangeJson(line1, col1, name.size()) << "}}";
+            };
+            auto collectFromProg = [&](const iyal::Program* prog, const std::string& uri) {
+                if (!prog) return;
+                std::string modContainer = prog->moduleName;
+                for (const auto& s : prog->declarations) {
+                    if (auto* fn = dynamic_cast<const iyal::FuncDecl*>(s.get())) {
+                        emitWsSym(fn->name, 12, modContainer, uri, fn->loc.line, fn->loc.column);
+                    } else if (auto* ext = dynamic_cast<const iyal::ExternDecl*>(s.get())) {
+                        emitWsSym(ext->name, 12, modContainer, uri, ext->loc.line, ext->loc.column);
+                    } else if (auto* st = dynamic_cast<const iyal::StructDecl*>(s.get())) {
+                        emitWsSym(st->name, 23, modContainer, uri, st->loc.line, st->loc.column);
+                    } else if (auto* cls = dynamic_cast<const iyal::ClassDecl*>(s.get())) {
+                        emitWsSym(cls->name, 5, modContainer, uri, cls->loc.line, cls->loc.column);
+                        for (const auto& m : cls->methods) {
+                            emitWsSym(m->name, 6, cls->name, uri, m->loc.line, m->loc.column);
+                        }
+                    } else if (auto* en = dynamic_cast<const iyal::EnumDecl*>(s.get())) {
+                        emitWsSym(en->name, 10, modContainer, uri, en->loc.line, en->loc.column);
+                    } else if (auto* ifc = dynamic_cast<const iyal::InterfaceDecl*>(s.get())) {
+                        emitWsSym(ifc->name, 11, modContainer, uri, ifc->loc.line, ifc->loc.column);
+                    } else if (auto* ta = dynamic_cast<const iyal::TypeAliasDecl*>(s.get())) {
+                        emitWsSym(ta->name, 26, modContainer, uri, ta->loc.line, ta->loc.column);
+                    } else if (auto* vd = dynamic_cast<const iyal::VarDeclStmt*>(s.get())) {
+                        emitWsSym(vd->name, vd->isConst ? 14 : 13, modContainer, uri, vd->loc.line, vd->loc.column);
+                    } else if (auto* extb = dynamic_cast<const iyal::ExtBlockDecl*>(s.get())) {
+                        for (const auto& m : extb->methods) {
+                            emitWsSym(m->name, 6, extb->targetName, uri, m->loc.line, m->loc.column);
+                        }
+                    }
+                }
+            };
+            for (const auto& kv : docs) {
+                collectFromProg(kv.second.program.get(), kv.first);
+            }
+            for (const auto& kv : modCache.parsedModules) {
+                if (isBuiltinStdPath(kv.first, exeDir)) continue;
+                bool alreadyOpen = false;
+                for (const auto& dkv : docs) {
+                    if (sameFilePath(dkv.second.path, kv.first)) { alreadyOpen = true; break; }
+                }
+                if (!alreadyOpen) {
+                    collectFromProg(kv.second.get(), pathToUri(kv.first));
+                }
+            }
+            oss << "]}";
+            sendLspMessage(oss.str());
+        } else if (method == "textDocument/codeAction" && !idJson.empty()) {
+            std::ostringstream oss;
+            oss << "{\"jsonrpc\":\"2.0\",\"id\":" << idJson << ",\"result\":[";
+            bool firstAct = true;
+            auto emitAction = [&](const std::string& title, const std::string& kind,
+                                  const std::string& docUri, uint32_t sLine0, uint32_t sChar0,
+                                  uint32_t eLine0, uint32_t eChar0, const std::string& newText) {
+                if (!firstAct) oss << ",";
+                firstAct = false;
+                oss << "{\"title\":\"" << jsonEscape(title) << "\",\"kind\":\"" << jsonEscape(kind)
+                    << "\",\"edit\":{\"changes\":{\"" << jsonEscape(docUri) << "\":[{\"range\":"
+                    << "{\"start\":{\"line\":" << sLine0 << ",\"character\":" << sChar0
+                    << "},\"end\":{\"line\":" << eLine0 << ",\"character\":" << eChar0 << "}},"
+                    << "\"newText\":\"" << jsonEscape(newText) << "\"}]}}}";
+            };
+            if (const JsonVal* params = msg.get("params")) {
+                const JsonVal* td = params->get("textDocument");
+                const JsonVal* ctx = params->get("context");
+                if (td) {
+                    std::string docUri = td->getStr("uri");
+                    auto it = docs.find(docUri);
+                    if (it != docs.end()) {
+                        iyal::Lexer lex(it->second.text, it->second.path.empty() ? "<input>" : it->second.path);
+                        auto tokens = lex.tokenizeAll();
+                        if (ctx) {
+                            if (const JsonVal* diagsArr = ctx->get("diagnostics");
+                                diagsArr && diagsArr->kind == JsonVal::J_ARR) {
+                                for (const auto& d : diagsArr->arr) {
+                                    std::string dmsg = d.getStr("message");
+                                    const JsonVal* rng = d.get("range");
+                                    const JsonVal* st = rng ? rng->get("start") : nullptr;
+                                    if (!st) continue;
+                                    uint32_t dLine1 = static_cast<uint32_t>(st->getInt("line") + 1);
+
+                                    // 1. Unused variable '<name>' -> prefix with '_'
+                                    const std::string unusedPref = "Unused variable '";
+                                    if (dmsg.rfind(unusedPref, 0) == 0) {
+                                        size_t endQ = dmsg.find('\'', unusedPref.size());
+                                        if (endQ != std::string::npos) {
+                                            std::string varName = dmsg.substr(unusedPref.size(), endQ - unusedPref.size());
+                                            if (!varName.empty() && varName[0] != '_') {
+                                                iyal::SourceLocation idLoc = findIdentTokenLoc(tokens, varName, dLine1);
+                                                if (idLoc.line > 0) {
+                                                    emitAction("Prefix '" + varName + "' with '_'", "quickfix",
+                                                               docUri, idLoc.line - 1, idLoc.column - 1,
+                                                               idLoc.line - 1, idLoc.column - 1, "_");
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // 2. Immutable 'edu' variable '<name>' -> change 'edu' to 'edu maari'
+                                    const std::string immutPref = "Cannot assign to immutable 'edu' variable '";
+                                    if (dmsg.rfind(immutPref, 0) == 0) {
+                                        size_t endQ = dmsg.find('\'', immutPref.size());
+                                        if (endQ != std::string::npos) {
+                                            std::string varName = dmsg.substr(immutPref.size(), endQ - immutPref.size());
+                                            EnclosingScopeInfo sc = findEnclosingScope(
+                                                it->second.program.get(), dLine1, it->second.sema.get());
+                                            for (auto lit = sc.locals.rbegin(); lit != sc.locals.rend(); ++lit) {
+                                                if (lit->name == varName && lit->loc.line > 0) {
+                                                    for (const auto& t : tokens) {
+                                                        if (t.loc.line == lit->loc.line &&
+                                                            t.kind == iyal::TokenKind::KW_EDU) {
+                                                            emitAction("Make '" + varName + "' mutable ('edu maari')",
+                                                                       "quickfix", docUri, t.loc.line - 1, t.loc.column - 1,
+                                                                       t.loc.line - 1, t.loc.column - 1 + 3, "edu maari");
+                                                            break;
+                                                        }
+                                                    }
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                    }
+
+                                    // 3. Non-exhaustive 'poruthu' match -> insert 'matravai {}' fallback
+                                    if (dmsg.rfind("Non-exhaustive 'poruthu' match", 0) == 0) {
+                                        int depth = 0;
+                                        bool sawOpen = false;
+                                        for (const auto& t : tokens) {
+                                            if (t.loc.line < dLine1) continue;
+                                            if (t.kind == iyal::TokenKind::LBRACE) {
+                                                ++depth;
+                                                sawOpen = true;
+                                            } else if (t.kind == iyal::TokenKind::RBRACE && sawOpen) {
+                                                --depth;
+                                                if (depth == 0) {
+                                                    emitAction("Add 'matravai { }' fallback arm", "quickfix",
+                                                               docUri, t.loc.line - 1, t.loc.column - 1,
+                                                               t.loc.line - 1, t.loc.column - 1,
+                                                               "    matravai { }\n    ");
+                                                    break;
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        // 4. Offer 'Format document' when source differs from iyal::formatIyalSource
+                        std::string formatted = iyal::formatIyalSource(it->second.text);
+                        if (formatted != it->second.text) {
+                            uint32_t endLine0 = 0;
+                            uint32_t endChar0 = 0;
+                            for (char ch : it->second.text) {
+                                if (ch == '\n') { ++endLine0; endChar0 = 0; }
+                                else { ++endChar0; }
+                            }
+                            emitAction("Format document with iyal-fmt", "source.format",
+                                       docUri, 0, 0, endLine0, endChar0, formatted);
                         }
                     }
                 }

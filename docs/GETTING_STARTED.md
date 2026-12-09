@@ -91,7 +91,7 @@ iyalc hello.iyal -O2 -o hello
 |---|---|
 | `-o <file>` | Output binary, object, archive, shared library, or IR path |
 | `-O0`, `-O1`, `-O2`, `-O3` | Optimization level (default `-O0`) |
-| `-v`, `--version` | Show compiler version (`iyalc 0.14.0`) |
+| `-v`, `--version` | Show compiler version (`iyalc 0.15.0`) |
 | `-g` | Emit DWARF debug information |
 | `--run` | Execute directly in memory via LLVM ORC JIT (no disk linker needed) |
 | `--test` | Compile and run `sothanai` blocks inside `<input.iyal>` |
@@ -213,6 +213,7 @@ iyal-fmt --version               # Show formatter version
 - Go-to-definition (`seyal`, `vagai`, variables, module imports)
 - Find references (`textDocument/references`) and scope-aware rename (`textDocument/prepareRename` & `textDocument/rename`)
 - Inlay hints (`textDocument/inlayHint` for inferred `edu` types and positional call parameter names)
+- Document formatting (`textDocument/formatting`), workspace symbol search (`workspace/symbol`), and quick-fix code actions (`textDocument/codeAction`)
 - Context-aware completions (including `serku` module/symbol & `suya.` completions)
 - Signature help (`textDocument/signatureHelp`) and document outline (`textDocument/documentSymbol`)
 

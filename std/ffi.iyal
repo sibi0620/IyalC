@@ -20,6 +20,7 @@ fopen(path : *ezhuthu, mode : *ezhuthu) : *ezhuthu;
 fread(buf : *ezhuthu, sz : u_alavu, cnt : u_alavu, fp : *ezhuthu) : u_alavu;
 fwrite(buf : *ezhuthu, sz : u_alavu, cnt : u_alavu, fp : *ezhuthu) : u_alavu;
 fclose(fp : *ezhuthu) : en32;
+remove(path : *ezhuthu) : en32;
 
 // OS / Process / Environment / Raw FD Syscalls
 open(path : *ezhuthu, flags : en32, mode : en32) : en32;
@@ -59,9 +60,6 @@ iyal_cond_free(c : *ezhuthu) : inmai;
 iyal_fs_exists(path : sorgal) : en32;
 iyal_fs_is_dir(path : sorgal) : en32;
 iyal_fs_mkdir(path : sorgal) : en32;
-iyal_fs_remove(path : sorgal) : en32;
-iyal_fs_read_file(path : sorgal, out_len : *en64) : *ezhuthu;
-iyal_fs_write_file(path : sorgal, data : *ezhuthu, len : en64, append : en32) : en32;
 iyal_fs_list_dir(path : sorgal) : *ezhuthu;
 
 // Networking & Multi-FD Reactor

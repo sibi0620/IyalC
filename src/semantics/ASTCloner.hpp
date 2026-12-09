@@ -214,6 +214,8 @@ public:
             auto n = std::make_unique<ForeachStmt>();
             n->loc = fes->loc;
             n->varName = fes->varName;
+            n->varNames = fes->varNames;
+            n->varLocs = fes->varLocs;
             n->collection = cloneExpr(fes->collection.get());
             n->rangeEnd = cloneExpr(fes->rangeEnd.get());
             n->rangeInclusive = fes->rangeInclusive;
@@ -308,7 +310,7 @@ public:
         n->isPacked = st->isPacked;
         n->alignment = st->alignment;
         for (const auto& f : st->fields) {
-            n->fields.push_back({f.loc, f.name, cloneType(f.type.get()), f.isPublic});
+            n->fields.push_back({f.loc, f.name, cloneType(f.type.get()), f.isPublic, cloneExpr(f.defaultValue.get())});
         }
         return n;
     }
@@ -341,7 +343,7 @@ public:
         n->alignment = cls->alignment;
         n->interfaces = cls->interfaces;
         for (const auto& f : cls->fields) {
-            n->fields.push_back({f.loc, f.name, cloneType(f.type.get()), f.isPublic});
+            n->fields.push_back({f.loc, f.name, cloneType(f.type.get()), f.isPublic, cloneExpr(f.defaultValue.get())});
         }
         for (const auto& ctor : cls->constructors) {
             ConstructorDecl nc;

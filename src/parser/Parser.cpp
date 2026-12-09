@@ -667,8 +667,12 @@ std::unique_ptr<StructDecl> Parser::parseStructDecl(const std::string& name, con
         const Token& fieldName = expect(TokenKind::IDENT, "Expected field name");
         expect(TokenKind::COLON, "Expected ':' after field name");
         auto fieldType = parseType();
+        std::unique_ptr<Expr> defVal;
+        if (match(TokenKind::EQ)) {
+            defVal = parseExpr();
+        }
         expect(TokenKind::SEMICOLON, "Expected ';' after struct field");
-        st->fields.push_back(FieldDecl{fieldName.loc, fieldName.lexeme, std::move(fieldType), true});
+        st->fields.push_back(FieldDecl{fieldName.loc, fieldName.lexeme, std::move(fieldType), true, std::move(defVal)});
     }
     expect(TokenKind::RBRACE, "Expected '}' at end of 'kattamaippu'");
     return st;
@@ -786,7 +790,7 @@ std::unique_ptr<ClassDecl> Parser::parseClassDecl(const std::string& name, const
         expect(TokenKind::COLON, "Expected ':' after field name");
         auto fieldType = parseType();
         expect(TokenKind::SEMICOLON, "Expected ';' after class field");
-        cls->fields.push_back(FieldDecl{fieldName.loc, fieldName.lexeme, std::move(fieldType), currentPublic});
+        cls->fields.push_back(FieldDecl{fieldName.loc, fieldName.lexeme, std::move(fieldType), currentPublic, nullptr});
     }
     expect(TokenKind::RBRACE, "Expected '}' at end of 'vaguppu'");
     return cls;
@@ -1176,7 +1180,22 @@ std::unique_ptr<ForStmt> Parser::parseForStmt() {
 std::unique_ptr<ForeachStmt> Parser::parseForeachStmt() {
     SourceLocation loc = peek().loc;
     expect(TokenKind::KW_OVVONDRAGA, "Expected 'ovvondraga'");
-    const Token& varTok = expect(TokenKind::IDENT, "Expected loop variable name after 'ovvondraga'");
+    std::string varName;
+    std::vector<std::string> varNames;
+    std::vector<SourceLocation> varLocs;
+    if (match(TokenKind::LPAREN)) {
+        do {
+            const Token& vt = expect(TokenKind::IDENT, "Expected loop variable name inside '(...)'");
+            varNames.push_back(vt.lexeme);
+            varLocs.push_back(vt.loc);
+        } while (match(TokenKind::COMMA));
+        expect(TokenKind::RPAREN, "Expected ')' after loop variables in 'ovvondraga'");
+        varName = varNames.front();
+    } else {
+        const Token& varTok = expect(TokenKind::IDENT, "Expected loop variable name after 'ovvondraga'");
+        varName = varTok.lexeme;
+        varLocs.push_back(varTok.loc);
+    }
     expect(TokenKind::KW_UL, "Expected 'ul' after loop variable in 'ovvondraga'");
     bool prevSuppress = suppressStructLit_;
     suppressStructLit_ = true;
@@ -1192,7 +1211,9 @@ std::unique_ptr<ForeachStmt> Parser::parseForeachStmt() {
 
     auto stmt = std::make_unique<ForeachStmt>();
     stmt->loc = loc;
-    stmt->varName = varTok.lexeme;
+    stmt->varName = std::move(varName);
+    stmt->varNames = std::move(varNames);
+    stmt->varLocs = std::move(varLocs);
     stmt->collection = std::move(coll);
     stmt->rangeEnd = std::move(rangeEnd);
     stmt->rangeInclusive = rangeInclusive;
@@ -1642,6 +1663,63 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
     return expr;
 }
 
+bool Parser::isArrowLambdaAhead() const {
+    if (!check(TokenKind::LPAREN)) return false;
+    size_t i = 1;
+    if (peek(i).kind != TokenKind::RPAREN) {
+        while (true) {
+            if (peek(i).kind != TokenKind::IDENT) return false;
+            ++i;
+            if (peek(i).kind == TokenKind::COLON) {
+                ++i;
+                int parenD = 0, angleD = 0, brackD = 0;
+                while (peek(i).kind != TokenKind::END_OF_FILE) {
+                    TokenKind k = peek(i).kind;
+                    if (parenD == 0 && angleD == 0 && brackD == 0 &&
+                        (k == TokenKind::COMMA || k == TokenKind::RPAREN)) {
+                        break;
+                    }
+                    if (k == TokenKind::LPAREN) ++parenD;
+                    else if (k == TokenKind::RPAREN) { if (parenD > 0) --parenD; else break; }
+                    else if (k == TokenKind::LT) ++angleD;
+                    else if (k == TokenKind::GT) { if (angleD > 0) --angleD; }
+                    else if (k == TokenKind::LBRACKET) ++brackD;
+                    else if (k == TokenKind::RBRACKET) { if (brackD > 0) --brackD; }
+                    ++i;
+                }
+            }
+            if (peek(i).kind == TokenKind::COMMA) {
+                ++i;
+                continue;
+            }
+            if (peek(i).kind == TokenKind::RPAREN) break;
+            return false;
+        }
+    }
+    ++i; // past ')'
+    if (peek(i).kind == TokenKind::FAT_ARROW) return true;
+    if (peek(i).kind == TokenKind::COLON) {
+        ++i;
+        int parenD = 0, angleD = 0, brackD = 0;
+        while (peek(i).kind != TokenKind::END_OF_FILE) {
+            TokenKind k = peek(i).kind;
+            if (parenD == 0 && angleD == 0 && brackD == 0 && k == TokenKind::FAT_ARROW) return true;
+            if (parenD == 0 && angleD == 0 && brackD == 0 &&
+                (k == TokenKind::SEMICOLON || k == TokenKind::COMMA || k == TokenKind::RPAREN || k == TokenKind::LBRACE)) {
+                return false;
+            }
+            if (k == TokenKind::LPAREN) ++parenD;
+            else if (k == TokenKind::RPAREN) { if (parenD > 0) --parenD; }
+            else if (k == TokenKind::LT) ++angleD;
+            else if (k == TokenKind::GT) { if (angleD > 0) --angleD; }
+            else if (k == TokenKind::LBRACKET) ++brackD;
+            else if (k == TokenKind::RBRACKET) { if (brackD > 0) --brackD; }
+            ++i;
+        }
+    }
+    return false;
+}
+
 std::unique_ptr<Expr> Parser::parsePrimary() {
     const Token& tok = peek();
     if (match(TokenKind::INT_LIT)) {
@@ -1700,6 +1778,22 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
         return std::make_unique<MacroCallExpr>(tok.loc, std::move(name), std::move(args));
     }
     if (check(TokenKind::IDENT)) {
+        if (peek(1).kind == TokenKind::FAT_ARROW) {
+            std::string pname = advance().lexeme;
+            advance(); // '=>'
+            SourceLocation exprLoc = peek().loc;
+            auto retExpr = parseExpr();
+            auto lam = std::make_unique<LambdaExpr>();
+            lam->loc = tok.loc;
+            lam->params.push_back({pname, nullptr});
+            auto blk = std::make_unique<BlockStmt>(exprLoc);
+            auto retStmt = std::make_unique<ReturnStmt>();
+            retStmt->loc = exprLoc;
+            retStmt->value = std::move(retExpr);
+            blk->statements.push_back(std::move(retStmt));
+            lam->body = std::move(blk);
+            return lam;
+        }
         std::string name = advance().lexeme;
         // Macro invocation: name!(args...)
         if (check(TokenKind::BANG) && peek(1).kind == TokenKind::LPAREN) {
@@ -1724,6 +1818,35 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
             return std::make_unique<StructLitExpr>(tok.loc, std::move(name), std::move(fields), std::move(typeArgs));
         }
         return std::make_unique<IdentExpr>(tok.loc, std::move(name), std::move(typeArgs));
+    }
+    if (isArrowLambdaAhead()) {
+        expect(TokenKind::LPAREN, "Expected '('");
+        auto lam = std::make_unique<LambdaExpr>();
+        lam->loc = tok.loc;
+        if (!check(TokenKind::RPAREN)) {
+            do {
+                const Token& pName = expect(TokenKind::IDENT, "Expected parameter name");
+                std::unique_ptr<TypeNode> pTy;
+                if (match(TokenKind::COLON)) {
+                    pTy = parseType();
+                }
+                lam->params.push_back({pName.lexeme, std::move(pTy)});
+            } while (match(TokenKind::COMMA));
+        }
+        expect(TokenKind::RPAREN, "Expected ')' after lambda parameters");
+        if (match(TokenKind::COLON)) {
+            lam->returnType = parseType();
+        }
+        expect(TokenKind::FAT_ARROW, "Expected '=>' in arrow lambda");
+        SourceLocation exprLoc = peek().loc;
+        auto retExpr = parseExpr();
+        auto blk = std::make_unique<BlockStmt>(exprLoc);
+        auto retStmt = std::make_unique<ReturnStmt>();
+        retStmt->loc = exprLoc;
+        retStmt->value = std::move(retExpr);
+        blk->statements.push_back(std::move(retStmt));
+        lam->body = std::move(blk);
+        return lam;
     }
     if (match(TokenKind::LPAREN)) {
         auto inner = parseExpr();
@@ -1764,8 +1887,10 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
         if (!check(TokenKind::RPAREN)) {
             do {
                 const Token& pName = expect(TokenKind::IDENT, "Expected parameter name");
-                expect(TokenKind::COLON, "Expected ':' after parameter name");
-                auto pTy = parseType();
+                std::unique_ptr<TypeNode> pTy;
+                if (match(TokenKind::COLON)) {
+                    pTy = parseType();
+                }
                 lam->params.push_back({pName.lexeme, std::move(pTy)});
             } while (match(TokenKind::COMMA));
         }

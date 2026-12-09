@@ -111,7 +111,7 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
   - `reserve(minCap : en64)`
   - `serkkavum(val : T)`, `edukkavum(idx : en64) : T` (bounds-guarded), `maattru(idx : en64, val : T)` (bounds-guarded)
   - `neekkuKadaisi() : T`, `tryPop(outVal : *T) : boolium`, `neekkuKadaisiOpt() : Thervu<T>`, `firstOpt() : Thervu<T>`, `lastOpt() : Thervu<T>`
-  - `clear()`, `alavuKandu() : en64`, `ulloorPtr() : *T`, `azhikkavum()`
+  - `clear()`, `isEmpty() : boolium`, `alavuKandu() : en64`, `ulloorPtr() : *T`, `azhikkavum()`
 - **Algorithms:**
   - `thiraippu<T>(arr : *T, len : en64)` — generic in-place reverse
   - `enNerpaduthu(arr : *en64, len : en64)` — hybrid `O(n log n)` quicksort + insertion sort (`enQsortRange`)
@@ -146,9 +146,9 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
 ## 5. Paths, Filesystem, OS & Syscalls
 
 - **`std/path.iyal`:** `pathIsSep`, `pathJoin`, `pathFilename`, `pathParent`, `pathExt`, `pathStem`, `pathHasExt`, `pathIsAbs`, `pathNormalize`.
-- **`std/fs.iyal`:** `fsUlladha`, `fsAdaippuUlladha`, `fsAdaippuUruvaakku`, `fsAzhi`, `fsPadiSorgal(path) : Mudivu<sorgal, en64>`, `fsPadiVarigal(path) : Mudivu<Pattiyal<sorgal>, en64>`, `fsEzhuthuSorgal`, `fsSerSorgal`, `fsCopyFile(src, dst)`, `fsFileSize(path)`, `fsListDir`, `fsAzhikkavumSorgal`.
-- **`std/os.iyal`:** `soozhalMadhippu`, `soozhalUlladha`, `soozhalAmaippu`, `nadappuIdam`, `kattalaiIyakku`, `kattalaiVeliyidu` (`KattalaiResult { output, exit_code }`), `neramSec`, `iyakkuClock`, `veliyeru`.
-- **`std/syscalls.iyal`:** Uses direct Linux kernel `syscall!` on `x86_64` and `aarch64` (falling back to ABI FFI on Windows/macOS). Exports `FD_STDIN`/`FD_STDOUT`/`FD_STDERR`, `O_*_IYAL`, `amaippuThira`, `amaippuPadi`, `amaippuEzhuthu`, `amaippuEzhuthuSorgal`, `stdoutEzhuthu`, `stderrEzhuthu`, `amaippuMoodu`, `amaippuNagar`, `seyalId`, `ninaivuMap`, `ninaivuUnmap`.
+- **`std/fs.iyal`:** Pure-Iyal chunked `fopen`/`fread`/`fwrite`/`fclose` file I/O (`fsPadiBytes`, `fsWriteBytes`), `fsUlladha`, `fsKooppaga`, `fsKooppaiUruvaakku`, `fsAzhi` (via `remove`), `fsPadiSorgal(path) : Mudivu<sorgal, en64>`, `fsPadiVarigal(path) : Mudivu<Pattiyal<sorgal>, en64>`, `fsEzhuthuSorgal`, `fsSerSorgal`, `fsCopyFile(src, dst)`, `fsFileSize(path)`, `fsListDir`, `fsListDirLines`, `fsAzhikkavumSorgal`.
+- **`std/os.iyal`:** `soozhalMadhippu`, `soozhalUlladha`, `soozhalAmaippu`, `nadappuIdam`, `kattalaiIyakku`, `kattalaiVeliyidu` (`KattalaiResult { exit_code, stdout }`), `neramSec`, `iyakkuClock`, `veliyeru`.
+- **`std/syscalls.iyal`:** Uses direct Linux kernel `syscall!` on `x86_64` and `aarch64` (falling back to ABI FFI on Windows/macOS). Exports `FD_STDIN`/`FD_STDOUT`/`FD_STDERR`, `O_*_IYAL`, `amaippuThira`, `amaippuPadi`, `amaippuEzhuthu`, `amaippuEzhuthuSorgal`, `stdoutEzhuthu`, `stderrEzhuthu`, `amaippuMoodu`, `amaippuNagar`, `amaippuAzhi`, `seyalId`, `ninaivuMap`, `ninaivuUnmap`.
 
 ---
 

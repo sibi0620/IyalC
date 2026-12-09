@@ -83,6 +83,7 @@ private:
     // Expressions
     bool hasTernaryColonAhead() const;
     bool isStructLitAhead() const;
+    bool isArrowLambdaAhead() const;
     std::vector<FieldInit> parseStructLitFields();
     std::unique_ptr<Expr> parseExpr();
     std::unique_ptr<Expr> parsePipeline();

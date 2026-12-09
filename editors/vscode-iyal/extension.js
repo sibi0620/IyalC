@@ -564,7 +564,24 @@ function activate(context) {
     }),
 
     vscode.languages.registerDocumentFormattingEditProvider({ language: 'iyal' }, {
-      provideDocumentFormattingEdits(doc) {
+      async provideDocumentFormattingEdits(doc) {
+        if (await client.syncDocument(doc)) {
+          const res = await client.sendRequest('textDocument/formatting', {
+            textDocument: { uri: doc.uri.toString() },
+            options: { tabSize: 4, insertSpaces: true },
+          });
+          if (Array.isArray(res)) {
+            return res.map((ed) => vscode.TextEdit.replace(
+              new vscode.Range(
+                new vscode.Position((ed.range && ed.range.start && ed.range.start.line) || 0,
+                  (ed.range && ed.range.start && ed.range.start.character) || 0),
+                new vscode.Position((ed.range && ed.range.end && ed.range.end.line) || 0,
+                  (ed.range && ed.range.end && ed.range.end.character) || 0)
+              ),
+              ed.newText || ''
+            ));
+          }
+        }
         const fmtBin = resolveToolBinary('fmt.path', 'iyal-fmt', doc.uri.fsPath);
         if (!fmtBin) return [];
         const tmpFile = path.join(os.tmpdir(), `iyal_vsc_fmt_${process.pid}_${Date.now()}.iyal`);
@@ -581,6 +598,160 @@ function activate(context) {
         } finally {
           try { fs.unlinkSync(tmpFile); } catch {}
         }
+      },
+    }),
+
+    vscode.languages.registerReferenceProvider(selector, {
+      async provideReferences(doc, position, context) {
+        if (!(await client.syncDocument(doc))) return [];
+        const res = await client.sendRequest('textDocument/references', {
+          textDocument: { uri: doc.uri.toString() },
+          position: { line: position.line, character: position.character },
+          context: { includeDeclaration: context ? context.includeDeclaration !== false : true },
+        });
+        if (!Array.isArray(res)) return [];
+        return res
+          .filter((loc) => loc && loc.uri && loc.range)
+          .map((loc) => new vscode.Location(
+            vscode.Uri.parse(loc.uri),
+            new vscode.Range(
+              new vscode.Position(loc.range.start.line || 0, loc.range.start.character || 0),
+              new vscode.Position(loc.range.end.line || 0, loc.range.end.character || 0)
+            )
+          ));
+      },
+    }),
+
+    vscode.languages.registerRenameProvider(selector, {
+      async prepareRename(doc, position) {
+        if (!(await client.syncDocument(doc))) throw new Error('LSP not ready');
+        const res = await client.sendRequest('textDocument/prepareRename', {
+          textDocument: { uri: doc.uri.toString() },
+          position: { line: position.line, character: position.character },
+        });
+        if (!res || !res.range) throw new Error('Cannot rename this symbol');
+        return {
+          range: new vscode.Range(
+            new vscode.Position(res.range.start.line || 0, res.range.start.character || 0),
+            new vscode.Position(res.range.end.line || 0, res.range.end.character || 0)
+          ),
+          placeholder: res.placeholder || '',
+        };
+      },
+      async provideRenameEdits(doc, position, newName) {
+        if (!(await client.syncDocument(doc))) return null;
+        const res = await client.sendRequest('textDocument/rename', {
+          textDocument: { uri: doc.uri.toString() },
+          position: { line: position.line, character: position.character },
+          newName,
+        });
+        if (!res || !res.changes) return null;
+        const we = new vscode.WorkspaceEdit();
+        for (const [uriStr, edits] of Object.entries(res.changes)) {
+          const targetUri = vscode.Uri.parse(uriStr);
+          for (const ed of edits || []) {
+            we.replace(
+              targetUri,
+              new vscode.Range(
+                new vscode.Position(ed.range.start.line || 0, ed.range.start.character || 0),
+                new vscode.Position(ed.range.end.line || 0, ed.range.end.character || 0)
+              ),
+              ed.newText
+            );
+          }
+        }
+        return we;
+      },
+    }),
+
+    vscode.languages.registerInlayHintsProvider(selector, {
+      async provideInlayHints(doc, range) {
+        if (!(await client.syncDocument(doc))) return [];
+        const res = await client.sendRequest('textDocument/inlayHint', {
+          textDocument: { uri: doc.uri.toString() },
+          range: {
+            start: { line: range.start.line, character: range.start.character },
+            end: { line: range.end.line, character: range.end.character },
+          },
+        });
+        if (!Array.isArray(res)) return [];
+        return res.map((h) => {
+          const pos = new vscode.Position((h.position && h.position.line) || 0, (h.position && h.position.character) || 0);
+          const kind = h.kind === 2 ? vscode.InlayHintKind.Parameter : vscode.InlayHintKind.Type;
+          const hint = new vscode.InlayHint(pos, h.label || '', kind);
+          hint.paddingLeft = Boolean(h.paddingLeft);
+          hint.paddingRight = Boolean(h.paddingRight);
+          return hint;
+        });
+      },
+    }),
+
+    vscode.languages.registerWorkspaceSymbolProvider({
+      async provideWorkspaceSymbols(query) {
+        const res = await client.sendRequest('workspace/symbol', { query: query || '' });
+        if (!Array.isArray(res)) return [];
+        return res
+          .filter((s) => s && s.location && s.location.uri && s.location.range)
+          .map((s) => new vscode.SymbolInformation(
+            s.name || '?',
+            mapSymbolKind(s.kind),
+            s.containerName || '',
+            new vscode.Location(
+              vscode.Uri.parse(s.location.uri),
+              new vscode.Range(
+                new vscode.Position(s.location.range.start.line || 0, s.location.range.start.character || 0),
+                new vscode.Position(s.location.range.end.line || 0, s.location.range.end.character || 0)
+              )
+            )
+          ));
+      },
+    }),
+
+    vscode.languages.registerCodeActionsProvider(selector, {
+      async provideCodeActions(doc, range, context) {
+        if (!(await client.syncDocument(doc))) return [];
+        const diags = (context && Array.isArray(context.diagnostics))
+          ? context.diagnostics.map((d) => ({
+            message: d.message,
+            range: {
+              start: { line: d.range.start.line, character: d.range.start.character },
+              end: { line: d.range.end.line, character: d.range.end.character },
+            },
+          }))
+          : [];
+        const res = await client.sendRequest('textDocument/codeAction', {
+          textDocument: { uri: doc.uri.toString() },
+          range: {
+            start: { line: range.start.line, character: range.start.character },
+            end: { line: range.end.line, character: range.end.character },
+          },
+          context: { diagnostics: diags },
+        });
+        if (!Array.isArray(res)) return [];
+        return res.map((a) => {
+          const kind = a.kind === 'source.format'
+            ? vscode.CodeActionKind.SourceFixAll
+            : vscode.CodeActionKind.QuickFix;
+          const ca = new vscode.CodeAction(a.title || 'Fix', kind);
+          if (a.edit && a.edit.changes) {
+            const we = new vscode.WorkspaceEdit();
+            for (const [uriStr, edits] of Object.entries(a.edit.changes)) {
+              const targetUri = vscode.Uri.parse(uriStr);
+              for (const ed of edits || []) {
+                we.replace(
+                  targetUri,
+                  new vscode.Range(
+                    new vscode.Position(ed.range.start.line || 0, ed.range.start.character || 0),
+                    new vscode.Position(ed.range.end.line || 0, ed.range.end.character || 0)
+                  ),
+                  ed.newText
+                );
+              }
+            }
+            ca.edit = we;
+          }
+          return ca;
+        });
       },
     }),
 

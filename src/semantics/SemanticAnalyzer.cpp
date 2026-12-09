@@ -204,8 +204,28 @@ namespace iyal
     {
         if (!fnTy || fnTy->kind != TypeKind::FUNCTION)
             return;
+
+        std::vector<const Expr *> preMapped;
+        mapCallArguments(call, fnTy, false, preMapped, nullptr);
+        std::unordered_map<const Expr *, TypePtr> argExpectedTypes;
+        for (size_t j = 0; j < preMapped.size() && j < fnTy->paramTypes.size(); ++j)
+        {
+            if (preMapped[j])
+                argExpectedTypes[preMapped[j]] = fnTy->paramTypes[j];
+        }
         for (const auto &arg : call->args)
-            checkExpr(arg.get());
+        {
+            auto expIt = argExpectedTypes.find(arg.get());
+            if (expIt != argExpectedTypes.end() && expIt->second &&
+                expIt->second->kind == TypeKind::FUNCTION)
+            {
+                checkExprWithExpected(arg.get(), expIt->second);
+            }
+            else
+            {
+                checkExpr(arg.get());
+            }
+        }
 
         size_t paramCount = fnTy->paramTypes.size();
         std::vector<const Expr *> resolved;
@@ -1066,6 +1086,17 @@ namespace iyal
             }
             return;
         }
+        if (auto *ft = dynamic_cast<const FuncTypeNode *>(pat))
+        {
+            if (argTy->kind == TypeKind::FUNCTION && ft->paramTypes.size() == argTy->paramTypes.size())
+            {
+                for (size_t i = 0; i < ft->paramTypes.size(); ++i)
+                    unifyGenericParamPattern(ft->paramTypes[i].get(), argTy->paramTypes[i], tparams, inferred);
+                if (ft->returnType && argTy->returnType)
+                    unifyGenericParamPattern(ft->returnType.get(), argTy->returnType, tparams, inferred);
+            }
+            return;
+        }
     }
     } // namespace
 
@@ -1537,9 +1568,20 @@ namespace iyal
                 error(f.loc, "Duplicate field '" + f.name + "' in '" + kindLabel + " " + ownerName + "'");
                 continue;
             }
+            TypePtr fTy = resolveTypeNode(f.type.get());
+            if (f.defaultValue)
+            {
+                TypePtr dvTy = checkExprWithExpected(f.defaultValue.get(), fTy);
+                if (!tryNarrowLiteralExpr(fTy, f.defaultValue.get()) && !isAssignable(fTy, dvTy))
+                {
+                    error(f.defaultValue->loc,
+                          "Default value for field '" + f.name + "' expected '" +
+                              fTy->toString() + "', got '" + dvTy->toString() + "'");
+                }
+            }
             targetTy->fieldIndex[f.name] = targetTy->fields.size();
             targetTy->fields.push_back(FieldInfo{
-                f.name, resolveTypeNode(f.type.get()), forcePublic ? true : f.isPublic, targetTy->fields.size()});
+                f.name, fTy, forcePublic ? true : f.isPublic, targetTy->fields.size(), f.defaultValue.get()});
         }
     }
 
@@ -1923,7 +1965,10 @@ namespace iyal
         }
         else if (auto *rs = dynamic_cast<const ReturnStmt *>(stmt))
         {
-            TypePtr retTy = rs->value ? checkExpr(rs->value.get()) : types::inmai();
+            TypePtr retTy = rs->value
+                                ? (currentReturnType_ ? checkExprWithExpected(rs->value.get(), currentReturnType_)
+                                                      : checkExpr(rs->value.get()))
+                                : types::inmai();
             bool litOk = rs->value && currentReturnType_ &&
                          tryNarrowLiteralExpr(currentReturnType_, rs->value.get());
             if (currentReturnType_ && !litOk && !isAssignable(currentReturnType_, retTy))
@@ -1986,7 +2031,9 @@ namespace iyal
         }
         if (!initTy)
         {
-            initTy = checkExpr(decl->initializer.get());
+            initTy = (varTy && varTy->kind == TypeKind::FUNCTION)
+                         ? checkExprWithExpected(decl->initializer.get(), varTy)
+                         : checkExpr(decl->initializer.get());
             if (!varTy)
                 varTy = initTy;
         }
@@ -2112,7 +2159,9 @@ namespace iyal
     void SemanticAnalyzer::checkAssign(const AssignStmt *stmt)
     {
         TypePtr targetTy = checkExpr(stmt->target.get());
-        TypePtr valTy = checkExpr(stmt->value.get());
+        TypePtr valTy = (stmt->op == TokenKind::EQ && targetTy && targetTy->kind == TypeKind::FUNCTION)
+                            ? checkExprWithExpected(stmt->value.get(), targetTy)
+                            : checkExpr(stmt->value.get());
 
         std::string reason;
         if (!isLValueMutable(stmt->target.get(), reason))
@@ -2402,7 +2451,35 @@ namespace iyal
             }
         }
         pushScope();
-        declareSymbol({stmt->varName, elemTy, false, false, false, stmt->loc});
+        if (stmt->varNames.empty())
+        {
+            declareSymbol({stmt->varName, elemTy, false, false, false, stmt->loc});
+        }
+        else if (elemTy && elemTy->kind == TypeKind::TUPLE &&
+                 stmt->varNames.size() == elemTy->tupleElements.size())
+        {
+            for (size_t i = 0; i < stmt->varNames.size(); ++i)
+            {
+                SourceLocation vLoc = (i < stmt->varLocs.size()) ? stmt->varLocs[i] : stmt->loc;
+                declareSymbol({stmt->varNames[i], elemTy->tupleElements[i], false, false, false, vLoc});
+            }
+        }
+        else if (stmt->varNames.size() == 2)
+        {
+            SourceLocation loc0 = (!stmt->varLocs.empty()) ? stmt->varLocs[0] : stmt->loc;
+            SourceLocation loc1 = (stmt->varLocs.size() > 1) ? stmt->varLocs[1] : stmt->loc;
+            declareSymbol({stmt->varNames[0], types::en64(), false, false, false, loc0});
+            declareSymbol({stmt->varNames[1], elemTy, false, false, false, loc1});
+        }
+        else
+        {
+            error(stmt->loc, "Expected 2 variables '(index, value)' or matching tuple arity in 'ovvondraga'");
+            for (size_t i = 0; i < stmt->varNames.size(); ++i)
+            {
+                SourceLocation vLoc = (i < stmt->varLocs.size()) ? stmt->varLocs[i] : stmt->loc;
+                declareSymbol({stmt->varNames[i], types::error(), false, false, false, vLoc});
+            }
+        }
         loopDepth_++;
         checkBlock(stmt->body.get(), false);
         loopDepth_--;
@@ -3292,6 +3369,15 @@ namespace iyal
                     std::unordered_map<std::string, TypePtr> inferred;
                     for (size_t i = 0; i < call->args.size() && i < tmpl->params.size(); ++i)
                     {
+                        if (auto *lamArg = dynamic_cast<const LambdaExpr *>(call->args[i].get()))
+                        {
+                            bool hasUntyped = false;
+                            for (const auto &lp : lamArg->params)
+                            {
+                                if (!lp.second) { hasUntyped = true; break; }
+                            }
+                            if (hasUntyped) continue;
+                        }
                         TypePtr aTy = checkExpr(call->args[i].get());
                         unifyGenericParamPattern(tmpl->params[i].type.get(), aTy, tpSet, inferred);
                     }
@@ -3509,15 +3595,18 @@ namespace iyal
             {
                 for (const auto &fi : sl->fields)
                 {
-                    TypePtr vTy = checkExpr(fi.value.get());
                     auto it = stTy->fieldIndex.find(fi.name);
                     if (it == stTy->fieldIndex.end())
                     {
+                        checkExpr(fi.value.get());
                         error(fi.loc, "Unknown field '" + fi.name + "' in '" + sl->typeName + "'");
                     }
                     else
                     {
                         const TypePtr &fieldTy = stTy->fields[it->second].type;
+                        TypePtr vTy = (fieldTy && fieldTy->kind == TypeKind::FUNCTION)
+                                          ? checkExprWithExpected(fi.value.get(), fieldTy)
+                                          : checkExpr(fi.value.get());
                         if (!tryNarrowLiteralExpr(fieldTy, fi.value.get()) && !isAssignable(fieldTy, vTy))
                         {
                             error(fi.loc, "Field '" + fi.name + "' expected '" +
@@ -4055,31 +4144,93 @@ namespace iyal
         }
         else if (auto *lam = dynamic_cast<const LambdaExpr *>(expr))
         {
-            auto ft = std::make_shared<Type>();
-            ft->kind = TypeKind::FUNCTION;
-            for (const auto &p : lam->params)
-            {
-                ft->paramTypes.push_back(resolveTypeNode(p.second.get()));
-            }
-            ft->returnType = resolveTypeNode(lam->returnType.get());
-
-            TypePtr prevRet = currentReturnType_;
-            currentReturnType_ = ft->returnType;
-            lambdaCaptureStack_.push_back(LambdaCaptureCtx{lam, scopes_.size()});
-            pushScope();
-            for (size_t i = 0; i < lam->params.size(); ++i)
-            {
-                declareSymbol({lam->params[i].first, ft->paramTypes[i], false, false, false, lam->loc});
-            }
-            checkBlock(lam->body.get(), false);
-            popScope();
-            lambdaCaptureStack_.pop_back();
-            currentReturnType_ = prevRet;
-            result = ft;
+            result = checkLambdaExpr(lam, nullptr);
         }
 
         exprTypes_[expr] = result;
         return result;
+    }
+
+    TypePtr SemanticAnalyzer::checkExprWithExpected(const Expr *expr, const TypePtr &expectedTy)
+    {
+        if (auto *lam = dynamic_cast<const LambdaExpr *>(expr))
+        {
+            TypePtr r = checkLambdaExpr(lam, expectedTy);
+            exprTypes_[expr] = r;
+            return r;
+        }
+        return checkExpr(expr);
+    }
+
+    TypePtr SemanticAnalyzer::checkLambdaExpr(const LambdaExpr *lam, const TypePtr &expectedFnTy)
+    {
+        auto ft = std::make_shared<Type>();
+        ft->kind = TypeKind::FUNCTION;
+        bool hasFnHint = expectedFnTy && expectedFnTy->kind == TypeKind::FUNCTION;
+        if (hasFnHint && expectedFnTy->paramTypes.size() != lam->params.size())
+        {
+            error(lam->loc, "Lambda has " + std::to_string(lam->params.size()) +
+                                " parameter(s), but expected " +
+                                std::to_string(expectedFnTy->paramTypes.size()));
+        }
+        for (size_t i = 0; i < lam->params.size(); ++i)
+        {
+            const auto &p = lam->params[i];
+            if (p.second)
+            {
+                ft->paramTypes.push_back(resolveTypeNode(p.second.get()));
+            }
+            else if (hasFnHint && i < expectedFnTy->paramTypes.size())
+            {
+                ft->paramTypes.push_back(expectedFnTy->paramTypes[i]);
+            }
+            else
+            {
+                error(lam->loc, "Cannot infer type for lambda parameter '" + p.first +
+                                    "'; add a type annotation or pass to a typed function");
+                ft->paramTypes.push_back(types::error());
+            }
+        }
+        if (lam->returnType)
+        {
+            ft->returnType = resolveTypeNode(lam->returnType.get());
+        }
+        else if (hasFnHint && expectedFnTy->returnType)
+        {
+            ft->returnType = expectedFnTy->returnType;
+        }
+
+        TypePtr prevRet = currentReturnType_;
+        currentReturnType_ = ft->returnType; // nullptr allows inferring return type from body
+        lambdaCaptures_[lam].clear();
+        lambdaCaptureStack_.push_back(LambdaCaptureCtx{lam, scopes_.size()});
+        pushScope();
+        for (size_t i = 0; i < lam->params.size(); ++i)
+        {
+            declareSymbol({lam->params[i].first, ft->paramTypes[i], false, false, false, lam->loc});
+        }
+        checkBlock(lam->body.get(), false);
+        popScope();
+        lambdaCaptureStack_.pop_back();
+        currentReturnType_ = prevRet;
+
+        if (!ft->returnType)
+        {
+            TypePtr inferredRet = types::inmai();
+            if (lam->body)
+            {
+                for (const auto &s : lam->body->statements)
+                {
+                    if (auto *rs = dynamic_cast<const ReturnStmt *>(s.get()); rs && rs->value)
+                    {
+                        inferredRet = getExprType(rs->value.get());
+                        break;
+                    }
+                }
+            }
+            ft->returnType = inferredRet ? inferredRet : types::inmai();
+        }
+        return ft;
     }
 
     void SemanticAnalyzer::checkBuiltinPrintCall(const CallExpr *call, const std::string &fnName)

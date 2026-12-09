@@ -87,5 +87,31 @@
       "}"
     ],
     "description": "Define a unit test block"
+  },
+  "Indexed Foreach Loop": {
+    "prefix": "ovvondraga",
+    "body": [
+      "ovvondraga (${1:i}, ${2:item}) ul ${3:items} {",
+      "\t$0",
+      "}"
+    ],
+    "description": "Indexed or tuple-destructured ovvondraga loop"
+  },
+  "Pattern Match": {
+    "prefix": "poruthu",
+    "body": [
+      "poruthu ${1:expr} {",
+      "\tnilai ${2:pattern} { $3 }",
+      "\tmatravai { $0 }",
+      "}"
+    ],
+    "description": "Pattern match (poruthu) with fallback"
+  },
+  "Short Arrow Function": {
+    "prefix": "seyalarrow",
+    "body": [
+      "seyal ${1:name}(${2:x : en64}) : ${3:en64} => ${0:x};"
+    ],
+    "description": "Expression-bodied short function (=>)"
   }
 }

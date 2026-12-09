@@ -1889,15 +1889,15 @@ static bool test_v14_tooling_fmt_and_lsp_upgrades()
     int rc = 0;
     std::string vCompiler = runCaptureStdout("\"" + iyalcBin + "\" --version", &rc);
     IYAL_ASSERT_EQ(rc, 0);
-    IYAL_ASSERT(vCompiler.find("iyalc 0.14.0") != std::string::npos);
+    IYAL_ASSERT(vCompiler.find("iyalc 0.15.0") != std::string::npos);
 
     std::string vFmt = runCaptureStdout("\"" + fmtBin + "\" --version", &rc);
     IYAL_ASSERT_EQ(rc, 0);
-    IYAL_ASSERT(vFmt.find("iyal-fmt 0.14.0") != std::string::npos);
+    IYAL_ASSERT(vFmt.find("iyal-fmt 0.15.0") != std::string::npos);
 
     std::string vLsp = runCaptureStdout("\"" + lspBin + "\" --version", &rc);
     IYAL_ASSERT_EQ(rc, 0);
-    IYAL_ASSERT(vLsp.find("iyal-lsp 0.14.0") != std::string::npos);
+    IYAL_ASSERT(vLsp.find("iyal-lsp 0.15.0") != std::string::npos);
 
     // 2. iyal-fmt preserves raw "{...}" in plain "..." strings while formatting $"..." interpolation
     std::error_code ec;
@@ -2053,6 +2053,241 @@ static bool test_v14_tooling_fmt_and_lsp_upgrades()
     return true;
 }
 
+static bool test_v15_ergonomics_stdlib_and_lsp()
+{
+    // 1. Struct default field values, indexed/tuple ovvondraga, and lambda type inference
+    int rc = compileSrcAndJitRun(R"IYAL(
+serku pattiyal { Pattiyal };
+
+vagai Config kattamaippu {
+    host : sorgal = "localhost";
+    port : en64 = 8080;
+    tls  : boolium = illai;
+}
+
+vagai Handler kattamaippu {
+    cb : seyal(en64) : en64;
+}
+
+seyal applyTwice(x : en64, fn : seyal(en64) : en64) : en64 {
+    thiruppu fn(fn(x));
+}
+
+seyal combine(a : en64, b : en64, fn : seyal(en64, en64) : en64) : en64 {
+    thiruppu fn(a, b);
+}
+
+seyal applyGeneric<T>(x : T, fn : seyal(T) : T) : T {
+    thiruppu fn(x);
+}
+
+seyal thodakkam() : en64 {
+    edu maari score : en64 = 0;
+
+    // Default struct fields
+    edu c1 := Config {};
+    edu c2 := Config { port: 9090, tls: aam };
+    @(c1.host == "localhost" && c1.port == 8080 && !c1.tls &&
+      c2.host == "localhost" && c2.port == 9090 && c2.tls) enil {
+        score += 25;
+    }
+
+    // Indexed ovvondraga on array, range, Pattiyal, and tuple destructuring
+    edu arr : [en64; 3] = [10, 20, 30];
+    edu maari weighted : en64 = 0;
+    ovvondraga (idx, val) ul arr {
+        weighted += (idx + 1) * val; // 1*10 + 2*20 + 3*30 = 140
+    }
+    edu maari rSum : en64 = 0;
+    ovvondraga (ri, rv) ul 5..8 {
+        rSum += ri * 10 + rv; // (0+5) + (10+6) + (20+7) = 48
+    }
+    edu list := Pattiyal<en64>(4);
+    @(list.isEmpty()) enil { score += 10; }
+    list.serkkavum(4);
+    list.serkkavum(9);
+    edu maari listSum : en64 = 0;
+    ovvondraga (li, lv) ul list {
+        listSum += li + lv; // (0+4) + (1+9) = 14
+    }
+    edu pairs : [(en64, en64); 2] = [(3, 7), (5, 11)];
+    edu maari pairProd : en64 = 0;
+    ovvondraga (a, b) ul pairs {
+        pairProd += a * b; // 21 + 55 = 76
+    }
+    @(weighted == 140 && rSum == 48 && listSum == 14 && pairProd == 76) enil {
+        score += 25;
+    }
+
+    // Lambda type inference (single-arg arrow, multi-arg arrow, generic call, var decl, struct field)
+    edu r1 := applyTwice(3, x => x * 2);                  // 12
+    edu r2 := combine(7, 8, (a, b) => a + b);             // 15
+    edu r3 := applyGeneric(10, x => x + 5);               // 15
+    edu mulFn : seyal(en64, en64) : en64 = (x, y) => x * y;
+    edu h := Handler { cb: x => x + 1 };
+    @(r1 == 12 && r2 == 15 && r3 == 15 && mulFn(4, 5) == 20 && h.cb(9) == 10) enil {
+        score += 40;
+    }
+
+    thiruppu score;
+}
+)IYAL");
+    IYAL_ASSERT_EQ(rc, 100);
+
+    // 2. Pure-Iyal std/fs.iyal chunked I/O + fsListDirLines + fsAzhi (amaippuAzhi)
+    std::error_code ec;
+    fs::path tmpDir = fs::temp_directory_path() / "iyal_v15_tests";
+    fs::remove_all(tmpDir, ec);
+    fs::create_directories(tmpDir, ec);
+
+    fs::path testFile = tmpDir / "sample.txt";
+    std::string fsProg =
+        "serku fs { fsEzhuthuSorgal, fsSerSorgal, fsPadiSorgal, fsFileSize, fsListDirLines, fsAzhi, fsUlladha, fsAzhikkavumSorgal };\n"
+        "seyal thodakkam() : en64 {\n"
+        "    edu p := \"" + testFile.generic_string() + "\";\n"
+        "    edu w := fsEzhuthuSorgal(p, \"hello \");\n"
+        "    poruthu w {\n"
+        "        nilai Ok(_) {}\n"
+        "        nilai Err(_) { thiruppu 1; }\n"
+        "    }\n"
+        "    edu a := fsSerSorgal(p, \"iyal\");\n"
+        "    poruthu a {\n"
+        "        nilai Ok(_) {}\n"
+        "        nilai Err(_) { thiruppu 2; }\n"
+        "    }\n"
+        "    edu szRes := fsFileSize(p);\n"
+        "    edu maari sz : u_alavu = 0;\n"
+        "    poruthu szRes {\n"
+        "        nilai Ok(n) { sz = n; }\n"
+        "        nilai Err(_) { thiruppu 3; }\n"
+        "    }\n"
+        "    edu txtRes := fsPadiSorgal(p);\n"
+        "    edu maari txtOk : boolium = illai;\n"
+        "    poruthu txtRes {\n"
+        "        nilai Ok(s) {\n"
+        "            txtOk = (s == \"hello iyal\");\n"
+        "            fsAzhikkavumSorgal(s);\n"
+        "        }\n"
+        "        nilai Err(_) { thiruppu 4; }\n"
+        "    }\n"
+        "    edu dirRes := fsListDirLines(\"" + tmpDir.generic_string() + "\");\n"
+        "    edu maari foundFile : boolium = illai;\n"
+        "    poruthu dirRes {\n"
+        "        nilai Ok(entries) {\n"
+        "            ovvondraga e ul entries {\n"
+        "                @(e == \"sample.txt\") enil { foundFile = aam; }\n"
+        "            }\n"
+        "        }\n"
+        "        nilai Err(_) { thiruppu 5; }\n"
+        "    }\n"
+        "    edu delOk := fsAzhi(p);\n"
+        "    @(!txtOk || sz != 10 || !foundFile || !delOk || fsUlladha(p)) enil { thiruppu 6; }\n"
+        "    thiruppu 0;\n"
+        "}\n";
+
+    std::string iyalcBin = findBuiltTool("iyalc");
+    std::string lspBin = findBuiltTool("iyal-lsp");
+    IYAL_ASSERT(!iyalcBin.empty() && !lspBin.empty());
+
+    fs::path fsIyalPath = tmpDir / "fs_check.iyal";
+    fs::path fsExePath = tmpDir /
+#ifdef _WIN32
+        "fs_check.exe";
+#else
+        "fs_check";
+#endif
+    writeTextFile(fsIyalPath, fsProg);
+    IYAL_ASSERT_EQ(runShellCmd("\"" + iyalcBin + "\" \"" + fsIyalPath.string() + "\" -O2 -o \"" + fsExePath.string() + "\""), 0);
+    IYAL_ASSERT_EQ(runShellCmd("\"" + fsExePath.string() + "\""), 0);
+
+    // 3. iyal-lsp formatting, workspace/symbol, and codeAction
+    fs::path lspFile = tmpDir / "actions.iyal";
+    std::string lspSrc =
+        "vagai Color pattiyal { Red, Blue }\n"
+        "seyal checkActions(c : Color) : en64 {\n"
+        "    edu unusedLocal:=10;\n"
+        "    edu fixedVar := 1;\n"
+        "    fixedVar = 2;\n"
+        "    poruthu c {\n"
+        "        nilai Red { thiruppu 1; }\n"
+        "    }\n"
+        "    thiruppu 0;\n"
+        "}\n";
+    writeTextFile(lspFile, lspSrc);
+
+    auto toUri = [](const fs::path &p) {
+        std::string g = fs::weakly_canonical(p).generic_string();
+#ifdef _WIN32
+        if (g.size() >= 2 && g[1] == ':') return "file:///" + g;
+#endif
+        return "file://" + g;
+    };
+    auto esc = [](const std::string &s) {
+        std::string o;
+        for (char c : s) {
+            if (c == '\\') o += "\\\\";
+            else if (c == '"') o += "\\\"";
+            else if (c == '\n') o += "\\n";
+            else if (c == '\r') o += "\\r";
+            else o.push_back(c);
+        }
+        return o;
+    };
+    auto lspMsg = [](const std::string &payload) {
+        return "Content-Length: " + std::to_string(payload.size()) + "\r\n\r\n" + payload;
+    };
+    std::string docUri = toUri(lspFile);
+
+    std::string stdinData;
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(docUri) + "\",\"languageId\":\"iyal\",\"version\":1,\"text\":\"" + esc(lspSrc) + "\"}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/formatting\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(docUri) + "\"},\"options\":{\"tabSize\":4,\"insertSpaces\":true}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"workspace/symbol\",\"params\":{\"query\":\"check\"}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/codeAction\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(docUri) + "\"},\"range\":{\"start\":{\"line\":0,\"character\":0},\"end\":{\"line\":9,\"character\":0}},"
+                        "\"context\":{\"diagnostics\":["
+                        "{\"message\":\"Unused variable 'unusedLocal'\",\"range\":{\"start\":{\"line\":2,\"character\":4},\"end\":{\"line\":2,\"character\":15}}},"
+                        "{\"message\":\"Cannot assign to immutable 'edu' variable 'fixedVar'\",\"range\":{\"start\":{\"line\":4,\"character\":4},\"end\":{\"line\":4,\"character\":12}}},"
+                        "{\"message\":\"Non-exhaustive 'poruthu' match on 'Color'; missing variant(s): Blue\",\"range\":{\"start\":{\"line\":5,\"character\":4},\"end\":{\"line\":5,\"character\":11}}}"
+                        "]}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"shutdown\"}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+
+    fs::path inBin = tmpDir / "lsp_v15.bin";
+    writeTextFile(inBin, stdinData);
+    int lspRc = 0;
+    std::string lspOut = runCaptureStdout("\"" + lspBin + "\" < \"" + inBin.string() + "\"", &lspRc);
+    fs::remove_all(tmpDir, ec);
+
+    IYAL_ASSERT_EQ(lspRc, 0);
+    IYAL_ASSERT(lspOut.find("\"documentFormattingProvider\":true") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("\"workspaceSymbolProvider\":true") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("\"codeActionProvider\":true") != std::string::npos);
+
+    auto sliceForId = [&](int id) {
+        std::string key = "\"id\":" + std::to_string(id) + ",\"result\":";
+        size_t pos = lspOut.find(key);
+        if (pos == std::string::npos) return std::string{};
+        size_t end = lspOut.find("{\"jsonrpc\":", pos + 1);
+        return (end == std::string::npos) ? lspOut.substr(pos) : lspOut.substr(pos, end - pos);
+    };
+
+    std::string fmtResp = sliceForId(2);
+    IYAL_ASSERT(fmtResp.find("\"newText\":") != std::string::npos);
+
+    std::string wsResp = sliceForId(3);
+    IYAL_ASSERT(wsResp.find("\"name\":\"checkActions\"") != std::string::npos);
+
+    std::string caResp = sliceForId(4);
+    IYAL_ASSERT(caResp.find("Prefix 'unusedLocal' with '_'") != std::string::npos);
+    IYAL_ASSERT(caResp.find("Make 'fixedVar' mutable ('edu maari')") != std::string::npos);
+    IYAL_ASSERT(caResp.find("Add 'matravai { }' fallback arm") != std::string::npos);
+
+    return true;
+}
+
 int main()
 {
     std::vector<std::pair<std::string, bool (*)()>> tests = {
@@ -2071,6 +2306,7 @@ int main()
         {"v13_tuples_pipeline_shortfn_safety_and_lsp", test_v13_tuples_pipeline_shortfn_safety_and_lsp},
         {"v14_low_level_systems_and_syscalls", test_v14_low_level_systems_and_syscalls},
         {"v14_tooling_fmt_and_lsp_upgrades", test_v14_tooling_fmt_and_lsp_upgrades},
+        {"v15_ergonomics_stdlib_and_lsp", test_v15_ergonomics_stdlib_and_lsp},
     };
 
     int passed = 0;

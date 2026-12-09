@@ -32,6 +32,13 @@
 #include <filesystem>
 #include <fstream>
 #include <sstream>
+#ifdef _WIN32
+#include <io.h>
+#include <process.h>
+#else
+#include <fcntl.h>
+#include <unistd.h>
+#endif
 
 extern "C"
 {
@@ -55,9 +62,6 @@ extern "C"
     int32_t iyal_fs_exists(const char *path);
     int32_t iyal_fs_is_dir(const char *path);
     int32_t iyal_fs_mkdir(const char *path);
-    int32_t iyal_fs_remove(const char *path);
-    char *iyal_fs_read_file(const char *path, int64_t *out_len);
-    int32_t iyal_fs_write_file(const char *path, const char *data, int64_t len, int32_t append);
     char *iyal_fs_list_dir(const char *path);
     int64_t iyal_time_now_ns(void);
     int64_t iyal_time_unix_ms(void);
@@ -2103,6 +2107,61 @@ namespace iyal
         TypePtr collTy = sema_.getExprType(stmt->collection.get());
         llvm::Function *fn = builder_->GetInsertBlock()->getParent();
 
+        auto allocLoopVars = [&](const TypePtr &elemTy, std::vector<llvm::AllocaInst *> &outAllocas) {
+            if (stmt->varNames.empty())
+            {
+                llvm::Type *elemLLVM = toLLVMType(elemTy);
+                llvm::AllocaInst *va = createEntryAlloca(fn, elemLLVM, stmt->varName);
+                (*namedValues_.rbegin())[stmt->varName] = VarSlot{va, elemLLVM, elemTy};
+                outAllocas.push_back(va);
+            }
+            else if (elemTy && elemTy->kind == TypeKind::TUPLE &&
+                     stmt->varNames.size() == elemTy->tupleElements.size())
+            {
+                for (size_t i = 0; i < stmt->varNames.size(); ++i)
+                {
+                    llvm::Type *et = toLLVMType(elemTy->tupleElements[i]);
+                    llvm::AllocaInst *va = createEntryAlloca(fn, et, stmt->varNames[i]);
+                    (*namedValues_.rbegin())[stmt->varNames[i]] = VarSlot{va, et, elemTy->tupleElements[i]};
+                    outAllocas.push_back(va);
+                }
+            }
+            else
+            {
+                llvm::AllocaInst *ia = createEntryAlloca(fn, i64Ty_, stmt->varNames[0]);
+                (*namedValues_.rbegin())[stmt->varNames[0]] = VarSlot{ia, i64Ty_, types::en64()};
+                outAllocas.push_back(ia);
+                llvm::Type *elemLLVM = toLLVMType(elemTy);
+                llvm::AllocaInst *ea = createEntryAlloca(fn, elemLLVM, stmt->varNames[1]);
+                (*namedValues_.rbegin())[stmt->varNames[1]] = VarSlot{ea, elemLLVM, elemTy};
+                outAllocas.push_back(ea);
+            }
+        };
+        auto storeLoopVars = [&](llvm::Value *iterIdxVal, llvm::Value *elemVal, const TypePtr &elemTy,
+                                 const std::vector<llvm::AllocaInst *> &allocas) {
+            if (stmt->varNames.empty())
+            {
+                builder_->CreateStore(elemVal, allocas[0]);
+            }
+            else if (elemTy && elemTy->kind == TypeKind::TUPLE &&
+                     stmt->varNames.size() == elemTy->tupleElements.size())
+            {
+                for (unsigned i = 0; i < stmt->varNames.size(); ++i)
+                {
+                    llvm::Value *part = builder_->CreateExtractValue(elemVal, i, "foreach.tup");
+                    builder_->CreateStore(part, allocas[i]);
+                }
+            }
+            else
+            {
+                llvm::Value *idx64 = iterIdxVal->getType() == i64Ty_
+                                         ? iterIdxVal
+                                         : builder_->CreateIntCast(iterIdxVal, i64Ty_, false);
+                builder_->CreateStore(idx64, allocas[0]);
+                builder_->CreateStore(elemVal, allocas[1]);
+            }
+        };
+
         if (stmt->rangeEnd && collTy && collTy->isInteger())
         {
             llvm::Value *startVal = genExpr(stmt->collection.get());
@@ -2113,9 +2172,12 @@ namespace iyal
             bool isUnsigned = collTy->isUnsigned();
 
             pushScope();
-            llvm::AllocaInst *varAlloca = createEntryAlloca(fn, idxLLVM, stmt->varName);
-            builder_->CreateStore(startVal, varAlloca);
-            (*namedValues_.rbegin())[stmt->varName] = VarSlot{varAlloca, idxLLVM, collTy};
+            llvm::AllocaInst *rangeCurAlloca = createEntryAlloca(fn, idxLLVM, "foreach.range.cur");
+            builder_->CreateStore(startVal, rangeCurAlloca);
+            llvm::AllocaInst *iterAlloca = createEntryAlloca(fn, i64Ty_, "foreach.iter");
+            builder_->CreateStore(llvm::ConstantInt::get(i64Ty_, 0), iterAlloca);
+            std::vector<llvm::AllocaInst *> loopAllocas;
+            allocLoopVars(collTy, loopAllocas);
 
             llvm::BasicBlock *condBB = llvm::BasicBlock::Create(*ctx_, "ovvondraga.cond", fn);
             llvm::BasicBlock *bodyBB = llvm::BasicBlock::Create(*ctx_, "ovvondraga.body", fn);
@@ -2124,13 +2186,15 @@ namespace iyal
 
             builder_->CreateBr(condBB);
             builder_->SetInsertPoint(condBB);
-            llvm::Value *curVal = builder_->CreateLoad(idxLLVM, varAlloca);
+            llvm::Value *curVal = builder_->CreateLoad(idxLLVM, rangeCurAlloca);
             llvm::Value *cmp = stmt->rangeInclusive
                                    ? (isUnsigned ? builder_->CreateICmpULE(curVal, endVal) : builder_->CreateICmpSLE(curVal, endVal))
                                    : (isUnsigned ? builder_->CreateICmpULT(curVal, endVal) : builder_->CreateICmpSLT(curVal, endVal));
             builder_->CreateCondBr(cmp, bodyBB, afterBB);
 
             builder_->SetInsertPoint(bodyBB);
+            llvm::Value *curIter = builder_->CreateLoad(i64Ty_, iterAlloca);
+            storeLoopVars(curIter, curVal, collTy, loopAllocas);
             loopStack_.push_back({stepBB, afterBB});
             genBlock(stmt->body.get(), false);
             loopStack_.pop_back();
@@ -2139,9 +2203,13 @@ namespace iyal
 
             builder_->SetInsertPoint(stepBB);
             llvm::Value *nextVal = builder_->CreateAdd(
-                builder_->CreateLoad(idxLLVM, varAlloca),
+                builder_->CreateLoad(idxLLVM, rangeCurAlloca),
                 llvm::ConstantInt::get(idxLLVM, 1));
-            builder_->CreateStore(nextVal, varAlloca);
+            builder_->CreateStore(nextVal, rangeCurAlloca);
+            llvm::Value *nextIter = builder_->CreateAdd(
+                builder_->CreateLoad(i64Ty_, iterAlloca),
+                llvm::ConstantInt::get(i64Ty_, 1));
+            builder_->CreateStore(nextIter, iterAlloca);
             builder_->CreateBr(condBB);
 
             builder_->SetInsertPoint(afterBB);
@@ -2183,9 +2251,8 @@ namespace iyal
                 pushScope();
                 llvm::AllocaInst *idxAlloca = createEntryAlloca(fn, lenLLVM, "foreach.idx");
                 builder_->CreateStore(llvm::ConstantInt::get(lenLLVM, 0), idxAlloca);
-                llvm::Type *elemLLVM = toLLVMType(elemTy);
-                llvm::AllocaInst *varAlloca = createEntryAlloca(fn, elemLLVM, stmt->varName);
-                (*namedValues_.rbegin())[stmt->varName] = VarSlot{varAlloca, elemLLVM, elemTy};
+                std::vector<llvm::AllocaInst *> loopAllocas;
+                allocLoopVars(elemTy, loopAllocas);
 
                 llvm::BasicBlock *condBB = llvm::BasicBlock::Create(*ctx_, "ovvondraga.cond", fn);
                 llvm::BasicBlock *bodyBB = llvm::BasicBlock::Create(*ctx_, "ovvondraga.body", fn);
@@ -2201,7 +2268,7 @@ namespace iyal
                 builder_->SetInsertPoint(bodyBB);
                 llvm::Value *callIdx = coerceValue(curIdx, lenIyalTy, getFn->getFunctionType()->getParamType(1), nullptr, idxParamTy);
                 llvm::Value *elemVal = builder_->CreateCall(getFn, {objPtr, callIdx});
-                builder_->CreateStore(elemVal, varAlloca);
+                storeLoopVars(curIdx, elemVal, elemTy, loopAllocas);
                 loopStack_.push_back({stepBB, afterBB});
                 genBlock(stmt->body.get(), false);
                 loopStack_.pop_back();
@@ -2238,8 +2305,8 @@ namespace iyal
 
             TypePtr elemTy = (collTy->kind == TypeKind::SORGAL) ? types::ezhuthu() : collTy->elementType;
             llvm::Type *elemLLVM = toLLVMType(elemTy);
-            llvm::AllocaInst *varAlloca = createEntryAlloca(fn, elemLLVM, stmt->varName);
-            (*namedValues_.rbegin())[stmt->varName] = VarSlot{varAlloca, elemLLVM, elemTy};
+            std::vector<llvm::AllocaInst *> loopAllocas;
+            allocLoopVars(elemTy, loopAllocas);
 
             llvm::BasicBlock *condBB = llvm::BasicBlock::Create(*ctx_, "ovvondraga.cond", fn);
             llvm::BasicBlock *bodyBB = llvm::BasicBlock::Create(*ctx_, "ovvondraga.body", fn);
@@ -2254,7 +2321,7 @@ namespace iyal
             builder_->SetInsertPoint(bodyBB);
             llvm::Value *elemPtr = builder_->CreateGEP(elemLLVM, seqPtr, curIdx);
             llvm::Value *elemVal = builder_->CreateLoad(elemLLVM, elemPtr);
-            builder_->CreateStore(elemVal, varAlloca);
+            storeLoopVars(curIdx, elemVal, elemTy, loopAllocas);
             loopStack_.push_back({stepBB, afterBB});
             genBlock(stmt->body.get(), false);
             loopStack_.pop_back();
@@ -2287,8 +2354,8 @@ namespace iyal
         builder_->CreateStore(llvm::ConstantInt::get(i64Ty_, 0), idxAlloca);
 
         llvm::Type *elemLLVM = toLLVMType(collTy->elementType);
-        llvm::AllocaInst *varAlloca = createEntryAlloca(fn, elemLLVM, stmt->varName);
-        (*namedValues_.rbegin())[stmt->varName] = VarSlot{varAlloca, elemLLVM, collTy->elementType};
+        std::vector<llvm::AllocaInst *> loopAllocas;
+        allocLoopVars(collTy->elementType, loopAllocas);
 
         llvm::BasicBlock *condBB = llvm::BasicBlock::Create(*ctx_, "ovvondraga.cond", fn);
         llvm::BasicBlock *bodyBB = llvm::BasicBlock::Create(*ctx_, "ovvondraga.body", fn);
@@ -2306,7 +2373,7 @@ namespace iyal
             toLLVMType(collTy), arrPtr,
             {llvm::ConstantInt::get(i64Ty_, 0), curIdx});
         llvm::Value *elemVal = builder_->CreateLoad(elemLLVM, elemPtr);
-        builder_->CreateStore(elemVal, varAlloca);
+        storeLoopVars(curIdx, elemVal, collTy->elementType, loopAllocas);
 
         loopStack_.push_back({stepBB, afterBB});
         genBlock(stmt->body.get(), false);
@@ -3168,12 +3235,35 @@ namespace iyal
             llvm::Function *fn = builder_->GetInsertBlock()->getParent();
             llvm::Type *stTy = toLLVMType(ty);
             llvm::AllocaInst *tmp = createEntryAlloca(fn, stTy, sl->typeName + ".lit");
+            std::vector<bool> provided(ty->fields.size(), false);
             for (const auto &fi : sl->fields)
             {
                 auto fIdx = ty->fieldIndex.at(fi.name);
+                provided[fIdx] = true;
                 llvm::Value *fPtr = builder_->CreateStructGEP(stTy, tmp, static_cast<unsigned>(fIdx));
                 llvm::Value *fVal = genExpr(fi.value.get());
+                llvm::Type *fLLVM = toLLVMType(ty->fields[fIdx].type);
+                if (fVal && fVal->getType() != fLLVM)
+                    fVal = coerceValue(fVal, sema_.getExprType(fi.value.get()), fLLVM, fi.value.get(), ty->fields[fIdx].type);
                 builder_->CreateStore(fVal, fPtr);
+            }
+            for (size_t i = 0; i < ty->fields.size(); ++i)
+            {
+                if (provided[i]) continue;
+                llvm::Value *fPtr = builder_->CreateStructGEP(stTy, tmp, static_cast<unsigned>(i));
+                llvm::Type *fLLVM = toLLVMType(ty->fields[i].type);
+                if (ty->fields[i].defaultValue)
+                {
+                    llvm::Value *dVal = genExpr(ty->fields[i].defaultValue);
+                    if (dVal && dVal->getType() != fLLVM)
+                        dVal = coerceValue(dVal, sema_.getExprType(ty->fields[i].defaultValue), fLLVM,
+                                           ty->fields[i].defaultValue, ty->fields[i].type);
+                    builder_->CreateStore(dVal, fPtr);
+                }
+                else
+                {
+                    builder_->CreateStore(llvm::Constant::getNullValue(fLLVM), fPtr);
+                }
             }
             return builder_->CreateLoad(stTy, tmp);
         }
@@ -3885,7 +3975,10 @@ namespace iyal
         llvm::DIScope *prevDIScope = currentDIScope_;
         llvm::DebugLoc savedDebugLoc = builder_->getCurrentDebugLocation();
         TypePtr prevRetTy = currentReturnType_;
-        currentReturnType_ = sema_.lookupTypeNode(lam->returnType.get());
+        TypePtr inferredRetIyal = (ty && ty->returnType)
+                                      ? ty->returnType
+                                      : (lam->returnType ? sema_.lookupTypeNode(lam->returnType.get()) : types::inmai());
+        currentReturnType_ = inferredRetIyal;
         auto savedVars = std::move(namedValues_);
         auto savedDefers = std::move(deferScopes_);
         auto savedLoops = std::move(loopStack_);
@@ -3897,9 +3990,16 @@ namespace iyal
         std::vector<llvm::Type *> pTys;
         if (!rawCFunction)
             pTys.push_back(ptrTy_);
-        for (const auto &p : lam->params)
-            pTys.push_back(typeNodeToLLVM(p.second.get()));
-        llvm::Type *retTy = lam->returnType ? typeNodeToLLVM(lam->returnType.get()) : voidTy_;
+        for (size_t i = 0; i < lam->params.size(); ++i)
+        {
+            TypePtr pIyal = (ty && i < ty->paramTypes.size() && ty->paramTypes[i])
+                                ? ty->paramTypes[i]
+                                : sema_.lookupTypeNode(lam->params[i].second.get());
+            pTys.push_back(toLLVMType(pIyal));
+        }
+        llvm::Type *retTy = (inferredRetIyal && inferredRetIyal->kind != TypeKind::INMAI)
+                                ? toLLVMType(inferredRetIyal)
+                                : voidTy_;
         auto *fnTy = llvm::FunctionType::get(retTy, pTys, false);
         auto *lamFn = llvm::Function::Create(fnTy, llvm::Function::InternalLinkage, lamName, module_.get());
 
@@ -4081,6 +4181,26 @@ namespace iyal
         bindSym("printf", &std::printf);
         bindSym("puts", &std::puts);
         bindSym("putchar", &std::putchar);
+        bindSym("fopen", &std::fopen);
+        bindSym("fread", &std::fread);
+        bindSym("fwrite", &std::fwrite);
+        bindSym("fclose", &std::fclose);
+        bindSym("remove", static_cast<int (*)(const char *)>(&std::remove));
+#ifdef _WIN32
+        bindSym("open", +[](const char *p, int f, int m) -> int { return _open(p, f, m); });
+        bindSym("read", +[](int fd, void *b, unsigned int n) -> int { return _read(fd, b, n); });
+        bindSym("write", +[](int fd, const void *b, unsigned int n) -> int { return _write(fd, b, n); });
+        bindSym("close", &_close);
+        bindSym("lseek", &_lseek);
+        bindSym("getpid", &_getpid);
+#else
+        bindSym("open", +[](const char *p, int f, int m) -> int { return ::open(p, f, m); });
+        bindSym("read", &::read);
+        bindSym("write", &::write);
+        bindSym("close", &::close);
+        bindSym("lseek", +[](int fd, int off, int w) -> int { return static_cast<int>(::lseek(fd, off, w)); });
+        bindSym("getpid", &::getpid);
+#endif
         bindSym("system", &std::system);
         bindSym("getenv", &std::getenv);
         bindSym("qsort", &std::qsort);
@@ -4116,9 +4236,6 @@ namespace iyal
         bindSym("iyal_fs_exists", &iyal_fs_exists);
         bindSym("iyal_fs_is_dir", &iyal_fs_is_dir);
         bindSym("iyal_fs_mkdir", &iyal_fs_mkdir);
-        bindSym("iyal_fs_remove", &iyal_fs_remove);
-        bindSym("iyal_fs_read_file", &iyal_fs_read_file);
-        bindSym("iyal_fs_write_file", &iyal_fs_write_file);
         bindSym("iyal_fs_list_dir", &iyal_fs_list_dir);
         bindSym("iyal_env_set", &iyal_env_set);
         bindSym("iyal_os_cwd", &iyal_os_cwd);

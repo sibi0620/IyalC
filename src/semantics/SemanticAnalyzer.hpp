@@ -171,6 +171,8 @@ private:
     void checkMatch(const MatchStmt* stmt);
 
     TypePtr checkExpr(const Expr* expr);
+    TypePtr checkExprWithExpected(const Expr* expr, const TypePtr& expectedTy);
+    TypePtr checkLambdaExpr(const LambdaExpr* lam, const TypePtr& expectedFnTy);
     bool tryNarrowLiteralExpr(const TypePtr& targetTy, const Expr* expr);
     bool isLValueMutable(const Expr* expr, std::string& reasonOut) const;
     bool isAssignable(const TypePtr& target, const TypePtr& value) const;

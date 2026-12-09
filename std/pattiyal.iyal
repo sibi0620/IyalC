@@ -91,6 +91,10 @@ vagai Pattiyal<T> vaguppu {
             suya.count = 0;
         }
 
+        seyal isEmpty() : boolium {
+            thiruppu suya.count == 0;
+        }
+
         seyal alavuKandu() : en64 {
             thiruppu suya.count;
         }
