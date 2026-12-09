@@ -1,6 +1,6 @@
 {
   "name": "tree-sitter-iyal",
-  "version": "0.15.0",
+  "version": "0.16.0",
   "description": "Tree-sitter grammar for the Iyal programming language",
   "license": "MIT",
   "repository": "https://github.com/sibi0620/IyalC",

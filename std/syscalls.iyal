@@ -133,3 +133,49 @@ seyal ninaivuUnmap(ptr : *ezhuthu, bytes : en64) : boolium {
     }
     thiruppu iyal_munmap_anon(ptr, bytes) == 0;
 }
+
+// Clock & sleep syscalls on Linux ("amaippuClockGettimeNs", "amaippuSleepMs")
+// clk_id: 0 = CLOCK_REALTIME, 1 = CLOCK_MONOTONIC
+seyal amaippuClockGettimeNs(clk_id : en64) : en64 {
+    @(target_os!() == "linux") enil {
+        edu maari ts : [en64; 2] = [0, 0];
+        edu nr : en64 = linuxSysNr(228, 113); // clock_gettime
+        edu r : en64 = syscall!(nr, clk_id, &ts[0]);
+        @(r == 0) enil {
+            thiruppu ts[0] * 1000000000 + ts[1];
+        }
+        thiruppu -1;
+    }
+    thiruppu -1;
+}
+
+seyal amaippuSleepMs(ms : en64) : boolium {
+    @(target_os!() == "linux") enil {
+        @(ms <= 0) enil { thiruppu aam; }
+        edu sec : en64 = ms / 1000;
+        edu nsec : en64 = (ms % 1000) * 1000000;
+        edu maari req : [en64; 2] = [sec, nsec];
+        edu maari rem : [en64; 2] = [0, 0];
+        edu nr : en64 = linuxSysNr(35, 101); // nanosleep
+        thiruppu syscall!(nr, &req[0], &rem[0]) == 0;
+    }
+    thiruppu illai;
+}
+
+// Process user ID & current working directory syscalls on Linux
+seyal amaippuUid() : en32 {
+    @(target_os!() == "linux") enil {
+        edu nr : en64 = linuxSysNr(102, 174); // getuid
+        thiruppu syscall!(nr) aaga en32;
+    }
+    thiruppu -1 aaga en32;
+}
+
+seyal amaippuCwd(buf : *ezhuthu, size : en64) : en64 {
+    @(target_os!() == "linux") enil {
+        @(buf == verumai || size <= 0) enil { thiruppu -1; }
+        edu nr : en64 = linuxSysNr(79, 17); // getcwd
+        thiruppu syscall!(nr, buf, size);
+    }
+    thiruppu -1;
+}

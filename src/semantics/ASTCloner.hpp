@@ -195,12 +195,6 @@ public:
             n->condition = cloneExpr(dws->condition.get());
             return n;
         }
-        if (auto* ls = dynamic_cast<const LoopStmt*>(s)) {
-            auto n = std::make_unique<LoopStmt>();
-            n->loc = ls->loc;
-            n->body = cloneBlock(ls->body.get());
-            return n;
-        }
         if (auto* fs = dynamic_cast<const ForStmt*>(s)) {
             auto n = std::make_unique<ForStmt>();
             n->loc = fs->loc;

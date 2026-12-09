@@ -3,7 +3,8 @@
 
 thoguppu adukku;
 
-serku ninaivu { ninaivuPudhu, ninaivuVidu };
+serku ninaivu { ninaivuPudhu, ninaivuMeelOthukku, ninaivuVidu };
+serku mudivu { Thervu };
 
 vagai Adukku<T> vaguppu {
     thani:
@@ -12,16 +13,33 @@ vagai Adukku<T> vaguppu {
         cap : en64;
 
     pothu:
-        uruvakku(initial_cap : en64) {
+        uruvakku(initial_cap : en64 = 8) {
             suya.cap = initial_cap;
+            @(suya.cap <= 0) enil { suya.cap = 8; }
             suya.top = 0;
-            edu bytes : u_alavu = (initial_cap aaga u_alavu) * alavu_of(T);
+            edu bytes : u_alavu = (suya.cap aaga u_alavu) * alavu_of(T);
             suya.data = ninaivuPudhu(bytes) aaga *T;
         }
 
-        // Push onto stack ("thallu")
+        seyal reserve(minCap : en64) : inmai {
+            @(minCap <= suya.cap) enil { thiruppu; }
+            edu maari newCap : en64 = suya.cap;
+            @(newCap <= 0) enil { newCap = 8; }
+            @(newCap < minCap) varai { newCap *= 2; }
+            edu bytes : u_alavu = (newCap aaga u_alavu) * alavu_of(T);
+            edu nb : *T = ninaivuMeelOthukku(suya.data aaga *ezhuthu, bytes) aaga *T;
+            @(nb != verumai) enil {
+                suya.data = nb;
+                suya.cap = newCap;
+            }
+        }
+
+        // Push onto stack ("thallu"), auto-resizing when capacity is reached
         seyal thallu(val : T) : boolium {
             @(suya.top >= suya.cap) enil {
+                suya.reserve(suya.top + 1);
+            }
+            @(suya.data == verumai || suya.top >= suya.cap) enil {
                 thiruppu illai;
             }
             suya.data[suya.top] = val;
@@ -31,13 +49,53 @@ vagai Adukku<T> vaguppu {
 
         // Pop from stack ("eduMel")
         seyal eduMel() : T {
+            @(suya.top <= 0) enil {
+                thiruppu suya.data[0];
+            }
             suya.top -= 1;
             thiruppu suya.data[suya.top];
         }
 
+        seyal tryPop(outVal : *T) : boolium {
+            @(suya.top <= 0 || outVal == verumai) enil { thiruppu illai; }
+            suya.top -= 1;
+            *outVal = suya.data[suya.top];
+            thiruppu aam;
+        }
+
+        seyal eduMelOpt() : Thervu<T> {
+            @(suya.top <= 0) enil { thiruppu Thervu<T>.Illai; }
+            suya.top -= 1;
+            thiruppu Thervu<T>.Ulladhu(suya.data[suya.top]);
+        }
+
         // Peek top element ("paar")
         seyal paar() : T {
+            @(suya.top <= 0) enil {
+                thiruppu suya.data[0];
+            }
             thiruppu suya.data[suya.top - 1];
+        }
+
+        seyal paarOpt() : Thervu<T> {
+            @(suya.top <= 0) enil { thiruppu Thervu<T>.Illai; }
+            thiruppu Thervu<T>.Ulladhu(suya.data[suya.top - 1]);
+        }
+
+        // Indexed read & ovvondraga iteration support ("edukkavum" / "__get")
+        seyal edukkavum(idx : en64) : T {
+            @(idx < 0 || idx >= suya.top) enil {
+                thiruppu suya.data[0];
+            }
+            thiruppu suya.data[idx];
+        }
+
+        seyal __get(idx : en64) : T {
+            thiruppu suya.edukkavum(idx);
+        }
+
+        seyal clear() : inmai {
+            suya.top = 0;
         }
 
         // Is empty ("kaaliya")
@@ -50,11 +108,17 @@ vagai Adukku<T> vaguppu {
             thiruppu suya.top;
         }
 
+        seyal capacity() : en64 {
+            thiruppu suya.cap;
+        }
+
         seyal azhikkavum() : inmai {
             @(suya.data != verumai) enil {
                 ninaivuVidu(suya.data aaga *ezhuthu);
                 suya.data = verumai aaga *T;
             }
+            suya.top = 0;
+            suya.cap = 0;
         }
 
         azhi() {

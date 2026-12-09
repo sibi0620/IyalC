@@ -100,7 +100,7 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
 ### `std/ninaivu.iyal`
 - **Heap allocator facade:** `ninaivuPudhu(bytes)`, `ninaivuMeelOthukku(ptr, bytes)`, `ninaivuVidu(ptr)` (isolates stdlib heap FFI behind pure-Iyal entrypoints).
 - **Byte utilities:** `ninaivuNagarthu`, `ninaivuAmaippu`, `ninaivuPoojyam`, `ninaivuOppeedu`.
-- **`BytesView` (`kattamaippu` + `virivu`):** `{ ptr : *ezhuthu, alavu_len : u_alavu }` with `isEmpty()`, `byteAt(idx)`, `slice(start, end)`, `equals(other)`, `startsWith(prefix)`, plus `sorgalToBytes(s)` and `bytesViewToSorgal(bv)`.
+- **`BytesView` (`kattamaippu` + `virivu`):** `{ ptr : *ezhuthu, alavu_len : u_alavu }` with `isEmpty()`, `byteAt(idx)`, `alavuKandu()`, `edukkavum(idx)`, `slice(start, end)`, `equals(other)`, `startsWith(prefix)`, `ovvondraga` iteration, plus `sorgalToBytes(s)` and `bytesViewToSorgal(bv)`.
 - **`NinaivuOthukki` (`oppu`):** Allocator interface `seyal othukku(bytes : u_alavu) : *ezhuthu`.
 - **`AdukkuNinaivu`:** Linear bump/arena allocator implementing `NinaivuOthukki`: `othukku(bytes)`, `othukkuAligned(bytes, align)`, `meettamai()` (reset), `payanAlavu()`, `meedham()`, `azhikkavum()`, `azhi()`.
 - **`KuttaiNinaivu`:** `O(1)` free-list fixed-block pool allocator: `KuttaiNinaivu(blk_sz, count)`, `othukku()`, `viduvikkavum(idx)`, `viduvikkavumPtr(ptr) : boolium`, `freeCount() : u_alavu`, `azhi()`.
@@ -119,13 +119,13 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
   - `enContains(arr, len, target) : boolium`, `enKandu(arr, len, target)`, `enThiraippu(arr, len)`, `enKoottu(arr, len)`
 
 ### `std/adukku.iyal` & `std/ringbuf.iyal`
-- **`Adukku<T>(initial_cap)`:** Generic RAII LIFO stack (`thallu`, `eduMel`, `paar`, `kaaliya`, `alavuKandu`, `azhikkavum`, `azhi`).
-- **`RingBuf<T>(capacity = 16)`:** Generic RAII circular buffer (`push`, `pop`, `neelam`, `kalii`, `muzhudhu`, `azhikkavum`, `azhi`).
+- **`Adukku<T>(initial_cap = 8)`:** Auto-resizing generic RAII LIFO stack (`reserve`, `thallu`, `eduMel`, `tryPop`, `eduMelOpt`, `paar`, `paarOpt`, `edukkavum`, `clear`, `kaaliya`, `alavuKandu`, `capacity`, `azhikkavum`, `azhi`), iterable via `ovvondraga`.
+- **`RingBuf<T>(capacity = 16)`:** Generic RAII circular buffer (`push` bounded, `pushGrow`/`reserve` resizable, `pop`, `peek`, `popOpt`, `peekOpt`, `edukkavum`, `clear`, `alavuKandu`, `capacity`, `neelam`, `kalii`, `muzhudhu`, `azhikkavum`, `azhi`), iterable in FIFO order via `ovvondraga`.
 
 ### `std/attavanai.iyal`
 - **`Attavanai<K, V>(capacity, hfn, efn)`:** Open-addressing linear-probe hash map with tombstones, **automatic 2x rehash at >= 70% load**, RAII `azhi()`:
   - Built-in key helpers: `hashEn(en64)`, `eqEn(en64, en64)`, `hashSorgal(sorgal)`, `eqSorgal(sorgal, sorgal)`
-  - Methods: `podu(key, val)`, `edukkavum(key, fallback) : V`, `getOrPut(key, defaultVal) : V`, `ulladha(key) : boolium`, `neekku(key) : boolium`, `rehash(newCap)`, `clear()`, `alavuKandu() : en64`, `azhikkavum()`.
+  - Methods: `podu(key, val)`, `edukkavum(key, fallback) : V`, `kanduOpt(key) : Thervu<V>`, `getOrPut(key, defaultVal) : V`, `ulladha(key) : boolium`, `neekku(key) : boolium`, `saavigal() : Pattiyal<K>`, `madhippugal() : Pattiyal<V>`, `entries() : Pattiyal<(K, V)>`, `rehash(newCap)`, `clear()`, `alavuKandu() : en64`, `azhikkavum()`.
 
 ---
 
@@ -147,8 +147,8 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
 
 - **`std/path.iyal`:** `pathIsSep`, `pathJoin`, `pathFilename`, `pathParent`, `pathExt`, `pathStem`, `pathHasExt`, `pathIsAbs`, `pathNormalize`.
 - **`std/fs.iyal`:** Pure-Iyal chunked `fopen`/`fread`/`fwrite`/`fclose` file I/O (`fsPadiBytes`, `fsWriteBytes`), `fsUlladha`, `fsKooppaga`, `fsKooppaiUruvaakku`, `fsAzhi` (via `remove`), `fsPadiSorgal(path) : Mudivu<sorgal, en64>`, `fsPadiVarigal(path) : Mudivu<Pattiyal<sorgal>, en64>`, `fsEzhuthuSorgal`, `fsSerSorgal`, `fsCopyFile(src, dst)`, `fsFileSize(path)`, `fsListDir`, `fsListDirLines`, `fsAzhikkavumSorgal`.
-- **`std/os.iyal`:** `soozhalMadhippu`, `soozhalUlladha`, `soozhalAmaippu`, `nadappuIdam`, `kattalaiIyakku`, `kattalaiVeliyidu` (`KattalaiResult { exit_code, stdout }`), `neramSec`, `iyakkuClock`, `veliyeru`.
-- **`std/syscalls.iyal`:** Uses direct Linux kernel `syscall!` on `x86_64` and `aarch64` (falling back to ABI FFI on Windows/macOS). Exports `FD_STDIN`/`FD_STDOUT`/`FD_STDERR`, `O_*_IYAL`, `amaippuThira`, `amaippuPadi`, `amaippuEzhuthu`, `amaippuEzhuthuSorgal`, `stdoutEzhuthu`, `stderrEzhuthu`, `amaippuMoodu`, `amaippuNagar`, `amaippuAzhi`, `seyalId`, `ninaivuMap`, `ninaivuUnmap`.
+- **`std/os.iyal`:** `soozhalMadhippu`, `soozhalUlladha`, `soozhalAmaippu`, `nadappuIdam` (Linux `syscall!` `getcwd`), `payanarId` (`getuid` on Linux), `kattalaiIyakku`, `kattalaiVeliyidu` (`KattalaiResult { exit_code, stdout }`), `neramSec` (Linux `syscall!` `clock_gettime`), `iyakkuClock`, `veliyeru`.
+- **`std/syscalls.iyal`:** Uses direct Linux kernel `syscall!` on `x86_64` and `aarch64` (falling back to ABI FFI on Windows/macOS). Exports `FD_STDIN`/`FD_STDOUT`/`FD_STDERR`, `O_*_IYAL`, `amaippuThira`, `amaippuPadi`, `amaippuEzhuthu`, `amaippuEzhuthuSorgal`, `stdoutEzhuthu`, `stderrEzhuthu`, `amaippuMoodu`, `amaippuNagar`, `amaippuAzhi`, `seyalId`, `amaippuUid`, `amaippuCwd`, `amaippuClockGettimeNs`, `amaippuSleepMs`, `ninaivuMap`, `ninaivuUnmap`.
 
 ---
 

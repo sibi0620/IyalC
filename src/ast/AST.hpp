@@ -326,10 +326,6 @@ struct DoWhileStmt : Stmt {
     std::unique_ptr<Expr> condition;
 };
 
-struct LoopStmt : Stmt {
-    std::unique_ptr<BlockStmt> body;
-};
-
 struct ForStmt : Stmt {
     std::unique_ptr<Stmt> init; // VarDeclStmt or AssignStmt or nullptr
     std::unique_ptr<Expr> condition;

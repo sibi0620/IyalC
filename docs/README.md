@@ -1,6 +1,6 @@
 # Iyal Documentation
 
-Welcome to the official documentation for **Iyal (இயல்)** and the **IyalC** compiler toolchain (`v0.15.0`).
+Welcome to the official documentation for **Iyal (இயல்)** and the **IyalC** compiler toolchain (`v0.16.0`).
 
 Iyal is a statically typed, LLVM-compiled systems and application programming language using a **Tanglish** (Tamil-transliterated + English) keyword vocabulary with zero-cost abstractions, RAII destructors, built-in C/C++ FFI modules (`veliyil thoguppu`), hardware SIMD/atomics, and a batteries-included standard library.
 

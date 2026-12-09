@@ -7,6 +7,8 @@ serku ffi {
     getenv, system, exit, clock, time,
     iyal_env_set, iyal_os_cwd, iyal_exec_capture
 };
+serku syscalls { amaippuClockGettimeNs, amaippuCwd, amaippuUid };
+serku ninaivu { ninaivuPudhu };
 
 // Read environment variable safely ("soozhalMadhippu")
 seyal soozhalMadhippu(name : sorgal) : sorgal {
@@ -34,6 +36,10 @@ seyal veliyeru(code : en64) : inmai {
 
 // Epoch seconds ("neramSec")
 seyal neramSec() : en64 {
+    @(target_os!() == "linux") enil {
+        edu ns : en64 = amaippuClockGettimeNs(0);
+        @(ns >= 0) enil { thiruppu ns / 1000000000; }
+    }
     thiruppu time(verumai aaga *en64);
 }
 
@@ -49,9 +55,20 @@ seyal soozhalAmaippu(name : sorgal, val : sorgal) : boolium {
 
 // Get current working directory ("nadappuIdam")
 seyal nadappuIdam() : sorgal {
+    @(target_os!() == "linux") enil {
+        edu buf : *ezhuthu = ninaivuPudhu(1024);
+        @(buf != verumai && amaippuCwd(buf, 1024) > 0) enil {
+            thiruppu sorgal!(buf);
+        }
+    }
     edu p : *ezhuthu = iyal_os_cwd();
     @(p == verumai) enil { thiruppu ""; }
     thiruppu sorgal!(p);
+}
+
+// Current user ID on POSIX/Linux ("payanarId")
+seyal payanarId() : en32 {
+    thiruppu amaippuUid();
 }
 
 // Run subprocess and capture stdout + exit code ("KattalaiResult")

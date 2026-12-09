@@ -52,7 +52,6 @@ enum class TokenKind {
     KW_MAARI,       // mut
     KW_PATTIYAL,    // enum
     KW_KATTAMAIPPU, // struct
-    KW_SUTRI,       // loop
     KW_OVVORU,      // for
     KW_OVVONDRAGA,  // foreach
     KW_VARAI,       // while

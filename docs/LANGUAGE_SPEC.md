@@ -1,4 +1,4 @@
-# Iyal Programming Language Specification (v0.15.0)
+# Iyal Programming Language Specification (v0.16.0)
 
 Iyal (**இயல்** — *"nature / chapter / treatise"*) is a statically typed, compiled systems and application language with a **Tanglish** (Tamil-transliterated + English) vocabulary, targeting **LLVM 17+** native machine code and ORC JIT.
 
@@ -41,7 +41,6 @@ The Iyal standard library uses **camelCase** for functions and methods (e.g., `a
 | `for` | `ovvoru` | C-style for loop (`ovvoru (edu maari i := 0; i < n; i += 1)`) |
 | `foreach` | `ovvondraga` | Iteration loop (`ovvondraga x ul items { ... }`) |
 | `in` | `ul` | Collection separator in `ovvondraga` |
-| `loop` | `sutri` | Infinite loop (`sutri { ... }`) |
 | `break` | `niruthu` | Exit innermost loop |
 | `continue` | `thodaru` | Advance to next loop iteration |
 | `match` | `poruthu` | Pattern / value match with optional `@(guard)` |
@@ -183,15 +182,16 @@ ovvoru (edu maari i : en64 = 0; i < 10; i += 1) {
     @(i % 2 == 0) enil { thodaru; }
 }
 
-// Range, slice, sorgal, or Pattiyal foreach (0..n exclusive, 0..=n inclusive)
+// Range, slice, sorgal, or collection foreach (0..n exclusive, 0..=n inclusive)
 ovvondraga i ul 0..10 { achidu("% ", i); }
 ovvondraga j ul 0..=5 { achidu("% ", j); }
 ovvondraga (idx, item) ul mySlice { ... }     // Indexed loop (0-based idx + item)
+ovvondraga (_, item) ul mySlice { ... }       // Wildcard '_' discards unused bindings
 ovvondraga (k, v) ul myPairs { ... }          // Tuple-destructured loop
-ovvondraga item ul myPattiyal { ... }   // Any class with alavuKandu() & edukkavum(idx)
+ovvondraga item ul myCollection { ... }       // Any vaguppu/kattamaippu with alavuKandu() & edukkavum(idx)
 
 // Unconditional infinite loop
-sutri { @(done) enil { niruthu; } }
+@(aam) varai { @(done) enil { niruthu; } }
 ```
 
 ### Pattern Matching (`poruthu`) with Guards

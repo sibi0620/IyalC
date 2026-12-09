@@ -100,7 +100,6 @@ void Parser::synchronize() {
             case TokenKind::KW_MARADHA:
             case TokenKind::KW_VAGAI:
             case TokenKind::KW_THIRUPPU:
-            case TokenKind::KW_SUTRI:
             case TokenKind::KW_OVVORU:
             case TokenKind::KW_OVVONDRAGA:
             case TokenKind::KW_PORUTHU:
@@ -937,7 +936,6 @@ std::unique_ptr<Stmt> Parser::parseStmt() {
     if (check(TokenKind::KW_VAGAI)) return parseTypeDecl();
     if (check(TokenKind::AT)) return parseCondStartStmt();
     if (check(TokenKind::KW_SEI)) return parseDoWhileStmt();
-    if (check(TokenKind::KW_SUTRI)) return parseLoopStmt();
     if (check(TokenKind::KW_OVVORU)) return parseForStmt();
     if (check(TokenKind::KW_OVVONDRAGA)) return parseForeachStmt();
     if (check(TokenKind::KW_PORUTHU)) return parseMatchStmt();
@@ -1125,15 +1123,6 @@ std::unique_ptr<DoWhileStmt> Parser::parseDoWhileStmt() {
     stmt->body = parseBlock();
     stmt->condition = parseCondMarker();
     expect(TokenKind::KW_VARAI, "Expected 'varai' after '@(cond)' in 'sei ... varai' do-while loop");
-    return stmt;
-}
-
-std::unique_ptr<LoopStmt> Parser::parseLoopStmt() {
-    SourceLocation loc = peek().loc;
-    expect(TokenKind::KW_SUTRI, "Expected 'sutri'");
-    auto stmt = std::make_unique<LoopStmt>();
-    stmt->loc = loc;
-    stmt->body = parseBlock();
     return stmt;
 }
 

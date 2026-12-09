@@ -1,6 +1,6 @@
 id = "iyal"
 name = "Iyal"
-version = "0.15.0"
+version = "0.16.0"
 schema_version = 1
 authors = ["VOID-X <sibirajselvendran@gmail.com>"]
 description = "Iyal (.iyal) language support, Tree-sitter grammar, Iyal Dark theme, snippets, and iyal-lsp integration"

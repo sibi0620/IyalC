@@ -2,7 +2,7 @@
   <img src="assets/iyal.svg" alt="Iyal Logo" width="128" />
 </p>
 
-# IyalC — The Iyal Programming Language Compiler (v0.15.0)
+# IyalC — The Iyal Programming Language Compiler (v0.16.0)
 
 Iyal (**இயல்**) is a statically typed, compiled systems and application language with a **Tanglish** (Tamil-transliterated + English) vocabulary, built in C++17 and targeting **LLVM 17+** (`llvm::IRBuilder` + ORC JIT).
 
@@ -26,7 +26,7 @@ seyal thodakkam() : en64 {
 
 - **Modern Print & String Formatting:** Zero-import `achidu` and `achiduVari` with Jai-style `%` placeholders (supporting primitives, structs, enums, and SIMD vectors) alongside `$"... {expr} ..."` interpolation.
 - **Systems & Memory Control:** Exact-width signed/unsigned primitives (`en8..64`, `u_en8..64`, `alavu`, `u_alavu`), `thasam32`/`thasam64`, RAII `azhi()` destructors, `mudivil` (`defer`), pointers, bounds-checked `[T]` slices, `@packed` & `@align(N)`, `asm!`, atomics, and hardware SIMD (`v4f32`, `v4f64`, `v4i32`, `simd_dot4!`, `simd_hadd!`).
-- **Ergonomic Types & Generics:** `kattamaippu` structs (with default field values) + `virivu` extensions + operator overloading (`__add`, `__sub`, `__mul`, `__div`, `__eq`, `__ne`), `vaguppu` OOP with `pothu`/`thani`, `oppu` interfaces & dynamic trait vtables, first-class tuples `(A, B)` with destructuring, indexed/tuple `ovvondraga` loops, `|>` pipelines, `=>` short functions, type-inferred arrow lambdas `(x, y) => ...`, generic classes & tagged unions (`Thervu<T>`, `Mudivu<T, E>`), `?` propagation, `??` coalescing, `poruthu` pattern guards, and `maradha seyal` compile-time execution.
+- **Ergonomic Types & Generics:** `kattamaippu` structs (with default field values) + `virivu` extensions + operator overloading (`__add`, `__sub`, `__mul`, `__div`, `__eq`, `__ne`), `vaguppu` OOP with `pothu`/`thani`, `oppu` interfaces & dynamic trait vtables, first-class tuples `(A, B)` with `_` wildcard destructuring, indexed/tuple `ovvondraga` loops (over slices, `sorgal`, ranges, classes, and `virivu` structs), `|>` pipelines, `=>` short functions, type-inferred arrow lambdas `(x, y) => ...`, generic classes & tagged unions (`Thervu<T>`, `Mudivu<T, E>`), `?` propagation, `??` coalescing, `poruthu` pattern guards, and `maradha seyal` compile-time execution.
 - **First-Class C/C++ Interop (`veliyil`):** Declare external C functions via `veliyil "C" seyal`, grouped `veliyil "C" { ... }` blocks, or FFI modules (`veliyil thoguppu <name>;`) with `desiredName = cFunc(...)` aliasing; generate `.iyal` bindings & C shims from C headers with `iyalc bindgen`; export static/shared libraries with `--emit-header`.
 - **Full Developer Toolchain:** `iyalc` driver (`init`, `build`, `run`, `test`, `clean`, `fmt`, `bindgen`, `--c`, `--icon`, `--run` ORC JIT, `--repl`, `--incremental`, `--cache`, `--sanitize`, `-g`, `-O0..-O3`, `--target`), `iyal-fmt`, `iyal-lsp`, and [VS Code / Zed / Vim / Neovim plugins](editors/).
 - **25-File Standard Library (`std/`):** Pure-Iyal camelCase modules across `io`, `sorgal`, `ninaivu`, `pattiyal`, `adukku`, `attavanai`, `ringbuf`, `mudivu`, `nool`, `atomics`, `neram`, `json`, `kanitham`, `path`, `fs`, `http`, `packet`, `cli`, `os`, `syscalls`, `reactor`, `net`, `kuriyeedu`, `log`, and [`ffi.iyal`](std/ffi.iyal).

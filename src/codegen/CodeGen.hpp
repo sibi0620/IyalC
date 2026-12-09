@@ -197,7 +197,6 @@ private:
     void genIf(const IfStmt* stmt);
     void genWhile(const WhileStmt* stmt);
     void genDoWhile(const DoWhileStmt* stmt);
-    void genLoop(const LoopStmt* stmt);
     void genFor(const ForStmt* stmt);
     void genForeach(const ForeachStmt* stmt);
     void genMatch(const MatchStmt* stmt);

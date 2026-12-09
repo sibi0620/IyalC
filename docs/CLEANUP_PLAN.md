@@ -34,7 +34,7 @@ Edit the checkboxes and notes below to choose which duplicate/unwanted features 
 ### 3. Clean Up Dead / Half-Wired Compiler Surface
 - [1] **`ExternDecl.abi` (`veliyil "..."`):** Validate ABI string in `SemanticAnalyzer` / `CodeGen::declareExtern` (emit error on unsupported ABIs instead of silently emitting default C linkage)
 - [1] **`veliyil` alias syntax:** Keep only prefix alias (`desiredName = [seyal] cSym(...) [: ret];`) and remove postfix alias (`desiredName(...) [: ret] = cSym;`) in `Parser::parseExternSignature`
-- [ ] **Loop keyword `sutri` (`TokenKind::KW_SUTRI`):** Remove in favor of `@(aam) varai { ... }` — *3 hits (`src/`: 1, `docs/`: 2)*
+- [x] **Loop keyword `sutri` (`TokenKind::KW_SUTRI`):** Removed in `v0.16.0` in favor of `@(aam) varai { ... }`
 - [ ] **Loop keyword `sei` (`TokenKind::KW_SEI`, `sei { ... } @(cond) varai`):** Keep or remove — *9 hits (`src/`: 2, `tests/`: 4, `examples/`: 1, `docs/`: 2)*
 - [1] **`MIRBuilder` (`src/semantics/MIR.hpp`, `src/semantics/MIRBuilder.cpp`):** Either replace with a lightweight missing-return check in `SemanticAnalyzer` (since `CodeGen` compiles from AST and ignores MIR) or connect MIR to optimization/lowering passes **This one choose which is better for compiler replace or connect**
 

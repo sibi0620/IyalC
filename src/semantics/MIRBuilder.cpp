@@ -162,16 +162,6 @@ struct FunctionMIRLowerer {
             emitBranchIfOpen(condBB);
             loopStack.pop_back();
             curBB = afterBB;
-        } else if (auto* ls = dynamic_cast<const LoopStmt*>(s)) {
-            int bodyBB = newBlock("loop.body");
-            int afterBB = newBlock("loop.end");
-            emitBranchIfOpen(bodyBB);
-            loopStack.push_back({bodyBB, afterBB});
-            curBB = bodyBB;
-            lowerBlock(ls->body.get(), true);
-            emitBranchIfOpen(bodyBB);
-            loopStack.pop_back();
-            curBB = afterBB;
         } else if (auto* fs = dynamic_cast<const ForStmt*>(s)) {
             dropScopes.emplace_back();
             if (fs->init) lowerStmt(fs->init.get());

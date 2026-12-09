@@ -4,6 +4,7 @@
 thoguppu ringbuf;
 
 serku ninaivu { ninaivuPudhu, ninaivuVidu };
+serku mudivu { Thervu };
 
 vagai RingBuf<T> vaguppu {
     thani:
@@ -27,6 +28,28 @@ vagai RingBuf<T> vaguppu {
             suya.data = ninaivuPudhu(bytes) aaga *T;
         }
 
+        seyal reserve(minCap : en64) : inmai {
+            @(minCap <= suya.cap) enil { thiruppu; }
+            edu maari newCap : en64 = suya.cap;
+            @(newCap <= 0) enil { newCap = 16; }
+            @(newCap < minCap) varai { newCap *= 2; }
+            edu bytes : u_alavu = (newCap aaga u_alavu) * alavu_of(T);
+            edu nb : *T = ninaivuPudhu(bytes) aaga *T;
+            @(nb == verumai) enil { thiruppu; }
+            edu maari i : en64 = 0;
+            @(i < suya.count) varai {
+                nb[i] = suya.data[(suya.head + i) % suya.cap];
+                i += 1;
+            }
+            @(suya.data != verumai) enil {
+                ninaivuVidu(suya.data aaga *ezhuthu);
+            }
+            suya.data = nb;
+            suya.cap = newCap;
+            suya.head = 0;
+            suya.tail = suya.count % newCap;
+        }
+
         seyal push(val : T) : boolium {
             @(suya.count >= suya.cap) enil {
                 thiruppu illai;
@@ -37,16 +60,66 @@ vagai RingBuf<T> vaguppu {
             thiruppu aam;
         }
 
+        // Growable push ("pushGrow")
+        seyal pushGrow(val : T) : boolium {
+            @(suya.count >= suya.cap) enil {
+                suya.reserve(suya.count + 1);
+            }
+            thiruppu suya.push(val);
+        }
+
         seyal pop(out_val : *T) : boolium {
             @(suya.count <= 0) enil {
                 thiruppu illai;
             }
-            *out_val = suya.data[suya.head];
+            @(out_val != verumai) enil {
+                *out_val = suya.data[suya.head];
+            }
             suya.head = (suya.head + 1) % suya.cap;
             suya.count -= 1;
             thiruppu aam;
         }
 
+        seyal peek(out_val : *T) : boolium {
+            @(suya.count <= 0 || out_val == verumai) enil {
+                thiruppu illai;
+            }
+            *out_val = suya.data[suya.head];
+            thiruppu aam;
+        }
+
+        seyal popOpt() : Thervu<T> {
+            @(suya.count <= 0) enil { thiruppu Thervu<T>.Illai; }
+            edu val : T = suya.data[suya.head];
+            suya.head = (suya.head + 1) % suya.cap;
+            suya.count -= 1;
+            thiruppu Thervu<T>.Ulladhu(val);
+        }
+
+        seyal peekOpt() : Thervu<T> {
+            @(suya.count <= 0) enil { thiruppu Thervu<T>.Illai; }
+            thiruppu Thervu<T>.Ulladhu(suya.data[suya.head]);
+        }
+
+        seyal edukkavum(idx : en64) : T {
+            @(idx < 0 || idx >= suya.count) enil {
+                thiruppu suya.data[suya.head];
+            }
+            thiruppu suya.data[(suya.head + idx) % suya.cap];
+        }
+
+        seyal __get(idx : en64) : T {
+            thiruppu suya.edukkavum(idx);
+        }
+
+        seyal clear() : inmai {
+            suya.head = 0;
+            suya.tail = 0;
+            suya.count = 0;
+        }
+
+        seyal alavuKandu() : en64 { thiruppu suya.count; }
+        seyal capacity() : en64 { thiruppu suya.cap; }
         seyal neelam() : en64 { thiruppu suya.count; }
         seyal kalii() : boolium { thiruppu suya.count == 0; }
         seyal muzhudhu() : boolium { thiruppu suya.count >= suya.cap; }
@@ -54,9 +127,12 @@ vagai RingBuf<T> vaguppu {
         seyal azhikkavum() : inmai {
             @(suya.data != verumai) enil {
                 ninaivuVidu(suya.data aaga *ezhuthu);
-                suya.data = verumai;
+                suya.data = verumai aaga *T;
             }
+            suya.head = 0;
+            suya.tail = 0;
             suya.count = 0;
+            suya.cap = 0;
         }
 
         azhi() {

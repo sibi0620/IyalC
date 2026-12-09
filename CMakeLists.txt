@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(IyalC VERSION 0.15.0 LANGUAGES C CXX)
+project(IyalC VERSION 0.16.0 LANGUAGES C CXX)
 add_compile_definitions(IYAL_VERSION="${PROJECT_VERSION}")
 
 set(CMAKE_CXX_STANDARD 17)

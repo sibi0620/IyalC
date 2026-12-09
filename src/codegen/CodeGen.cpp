@@ -1715,10 +1715,6 @@ namespace iyal
         {
             genDoWhile(dws);
         }
-        else if (auto *ls = dynamic_cast<const LoopStmt *>(stmt))
-        {
-            genLoop(ls);
-        }
         else if (auto *fs = dynamic_cast<const ForStmt *>(stmt))
         {
             genFor(fs);
@@ -1736,12 +1732,26 @@ namespace iyal
             llvm::Value *skipObjPtr = nullptr;
             if (rs->value)
             {
+                const Expr *movedExpr = nullptr;
                 if (dynamic_cast<const IdentExpr *>(rs->value.get()))
                 {
-                    TypePtr rTy = sema_.getExprType(rs->value.get());
+                    movedExpr = rs->value.get();
+                }
+                else if (auto *call = dynamic_cast<const CallExpr *>(rs->value.get()))
+                {
+                    TypePtr callTy = sema_.getExprType(call);
+                    if (callTy && callTy->kind == TypeKind::ENUM && call->args.size() == 1 &&
+                        dynamic_cast<const IdentExpr *>(call->args[0].get()))
+                    {
+                        movedExpr = call->args[0].get();
+                    }
+                }
+                if (movedExpr)
+                {
+                    TypePtr rTy = sema_.getExprType(movedExpr);
                     if (rTy && rTy->kind == TypeKind::CLASS && rTy->hasDestructor)
                     {
-                        skipObjPtr = genLValuePtr(rs->value.get());
+                        skipObjPtr = genLValuePtr(movedExpr);
                     }
                 }
             }
@@ -1838,6 +1848,8 @@ namespace iyal
             for (size_t i = 0; i < decl->bindings.size() && i < initTy->tupleElements.size(); ++i)
             {
                 const auto &b = decl->bindings[i];
+                if (b.localName == "_")
+                    continue;
                 TypePtr fTy = initTy->tupleElements[i];
                 llvm::Type *fLLVM = toLLVMType(fTy);
                 llvm::Value *fPtr = builder_->CreateStructGEP(structLLVM, basePtr, static_cast<unsigned>(i), "tup." + b.fieldName);
@@ -1850,6 +1862,8 @@ namespace iyal
         }
         for (const auto &b : decl->bindings)
         {
+            if (b.localName == "_")
+                continue;
             auto fIt = initTy->fieldIndex.find(b.fieldName);
             if (fIt == initTy->fieldIndex.end())
                 continue;
@@ -2045,23 +2059,6 @@ namespace iyal
         builder_->SetInsertPoint(afterBB);
     }
 
-    void CodeGen::genLoop(const LoopStmt *stmt)
-    {
-        llvm::Function *fn = builder_->GetInsertBlock()->getParent();
-        llvm::BasicBlock *bodyBB = llvm::BasicBlock::Create(*ctx_, "sutri.body", fn);
-        llvm::BasicBlock *afterBB = llvm::BasicBlock::Create(*ctx_, "sutri.after", fn);
-
-        builder_->CreateBr(bodyBB);
-        builder_->SetInsertPoint(bodyBB);
-        loopStack_.push_back({bodyBB, afterBB});
-        genBlock(stmt->body.get(), true);
-        loopStack_.pop_back();
-        if (!builder_->GetInsertBlock()->hasTerminator())
-            builder_->CreateBr(bodyBB);
-
-        builder_->SetInsertPoint(afterBB);
-    }
-
     void CodeGen::genFor(const ForStmt *stmt)
     {
         llvm::Function *fn = builder_->GetInsertBlock()->getParent();
@@ -2108,57 +2105,64 @@ namespace iyal
         llvm::Function *fn = builder_->GetInsertBlock()->getParent();
 
         auto allocLoopVars = [&](const TypePtr &elemTy, std::vector<llvm::AllocaInst *> &outAllocas) {
+            auto allocBinding = [&](const std::string &name, const TypePtr &ty) {
+                if (name == "_")
+                {
+                    outAllocas.push_back(nullptr);
+                    return;
+                }
+                llvm::Type *lt = toLLVMType(ty);
+                llvm::AllocaInst *va = createEntryAlloca(fn, lt, name);
+                (*namedValues_.rbegin())[name] = VarSlot{va, lt, ty};
+                outAllocas.push_back(va);
+            };
             if (stmt->varNames.empty())
             {
-                llvm::Type *elemLLVM = toLLVMType(elemTy);
-                llvm::AllocaInst *va = createEntryAlloca(fn, elemLLVM, stmt->varName);
-                (*namedValues_.rbegin())[stmt->varName] = VarSlot{va, elemLLVM, elemTy};
-                outAllocas.push_back(va);
+                allocBinding(stmt->varName, elemTy);
             }
             else if (elemTy && elemTy->kind == TypeKind::TUPLE &&
                      stmt->varNames.size() == elemTy->tupleElements.size())
             {
                 for (size_t i = 0; i < stmt->varNames.size(); ++i)
                 {
-                    llvm::Type *et = toLLVMType(elemTy->tupleElements[i]);
-                    llvm::AllocaInst *va = createEntryAlloca(fn, et, stmt->varNames[i]);
-                    (*namedValues_.rbegin())[stmt->varNames[i]] = VarSlot{va, et, elemTy->tupleElements[i]};
-                    outAllocas.push_back(va);
+                    allocBinding(stmt->varNames[i], elemTy->tupleElements[i]);
                 }
             }
             else
             {
-                llvm::AllocaInst *ia = createEntryAlloca(fn, i64Ty_, stmt->varNames[0]);
-                (*namedValues_.rbegin())[stmt->varNames[0]] = VarSlot{ia, i64Ty_, types::en64()};
-                outAllocas.push_back(ia);
-                llvm::Type *elemLLVM = toLLVMType(elemTy);
-                llvm::AllocaInst *ea = createEntryAlloca(fn, elemLLVM, stmt->varNames[1]);
-                (*namedValues_.rbegin())[stmt->varNames[1]] = VarSlot{ea, elemLLVM, elemTy};
-                outAllocas.push_back(ea);
+                allocBinding(stmt->varNames[0], types::en64());
+                allocBinding(stmt->varNames[1], elemTy);
             }
         };
         auto storeLoopVars = [&](llvm::Value *iterIdxVal, llvm::Value *elemVal, const TypePtr &elemTy,
                                  const std::vector<llvm::AllocaInst *> &allocas) {
             if (stmt->varNames.empty())
             {
-                builder_->CreateStore(elemVal, allocas[0]);
+                if (allocas[0])
+                    builder_->CreateStore(elemVal, allocas[0]);
             }
             else if (elemTy && elemTy->kind == TypeKind::TUPLE &&
                      stmt->varNames.size() == elemTy->tupleElements.size())
             {
                 for (unsigned i = 0; i < stmt->varNames.size(); ++i)
                 {
+                    if (!allocas[i])
+                        continue;
                     llvm::Value *part = builder_->CreateExtractValue(elemVal, i, "foreach.tup");
                     builder_->CreateStore(part, allocas[i]);
                 }
             }
             else
             {
-                llvm::Value *idx64 = iterIdxVal->getType() == i64Ty_
-                                         ? iterIdxVal
-                                         : builder_->CreateIntCast(iterIdxVal, i64Ty_, false);
-                builder_->CreateStore(idx64, allocas[0]);
-                builder_->CreateStore(elemVal, allocas[1]);
+                if (allocas[0])
+                {
+                    llvm::Value *idx64 = iterIdxVal->getType() == i64Ty_
+                                             ? iterIdxVal
+                                             : builder_->CreateIntCast(iterIdxVal, i64Ty_, false);
+                    builder_->CreateStore(idx64, allocas[0]);
+                }
+                if (allocas[1])
+                    builder_->CreateStore(elemVal, allocas[1]);
             }
         };
 
@@ -2218,7 +2222,7 @@ namespace iyal
         }
 
         TypePtr clsTy = (collTy && collTy->kind == TypeKind::POINTER && collTy->elementType) ? collTy->elementType : collTy;
-        if (clsTy && clsTy->kind == TypeKind::CLASS &&
+        if (clsTy && (clsTy->kind == TypeKind::CLASS || clsTy->kind == TypeKind::STRUCT) &&
             clsTy->methods.count("alavuKandu") && clsTy->methods.count("edukkavum"))
         {
             llvm::Function *lenFn = module_->getFunction(clsTy->name + "__alavuKandu");

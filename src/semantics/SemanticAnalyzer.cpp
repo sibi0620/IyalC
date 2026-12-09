@@ -1945,12 +1945,6 @@ namespace iyal
         {
             checkDoWhile(dws);
         }
-        else if (auto *ls = dynamic_cast<const LoopStmt *>(stmt))
-        {
-            loopDepth_++;
-            checkBlock(ls->body.get(), true);
-            loopDepth_--;
-        }
         else if (auto *fs = dynamic_cast<const ForStmt *>(stmt))
         {
             checkFor(fs);
@@ -2119,6 +2113,8 @@ namespace iyal
             for (size_t i = 0; i < decl->bindings.size() && i < initTy->tupleElements.size(); ++i)
             {
                 const auto &b = decl->bindings[i];
+                if (b.localName == "_")
+                    continue;
                 if (!declareSymbol({b.localName, initTy->tupleElements[i], b.isMutable, false, false,
                                     b.loc, true, false, true}))
                 {
@@ -2149,7 +2145,8 @@ namespace iyal
             {
                 error(b.loc, "Field '" + b.fieldName + "' of '" + initTy->name + "' is 'thani' (private)");
             }
-            if (!declareSymbol({b.localName, fi.type, b.isMutable, false, false, b.loc, true, false, true}))
+            if (b.localName != "_" &&
+                !declareSymbol({b.localName, fi.type, b.isMutable, false, false, b.loc, true, false, true}))
             {
                 error(b.loc, "Redeclaration of '" + b.localName + "' in the same scope");
             }
@@ -2429,8 +2426,8 @@ namespace iyal
         else
         {
             TypePtr clsTy = (collTy->kind == TypeKind::POINTER && collTy->elementType) ? collTy->elementType : collTy;
-            bool isIterableClass = false;
-            if (clsTy && clsTy->kind == TypeKind::CLASS &&
+            bool isIterableContainer = false;
+            if (clsTy && (clsTy->kind == TypeKind::CLASS || clsTy->kind == TypeKind::STRUCT) &&
                 clsTy->methods.count("alavuKandu") && clsTy->methods.count("edukkavum"))
             {
                 const TypePtr &lenFn = clsTy->methods.at("alavuKandu").funcType;
@@ -2440,20 +2437,28 @@ namespace iyal
                     getFn->returnType)
                 {
                     elemTy = getFn->returnType;
-                    isIterableClass = true;
+                    isIterableContainer = true;
                 }
             }
-            if (!isIterableClass && collTy->kind != TypeKind::ERROR_TYPE)
+            if (!isIterableContainer && collTy->kind != TypeKind::ERROR_TYPE)
             {
                 error(stmt->loc,
-                      "'ovvondraga' requires an integer range ('a..b'), array, slice, 'sorgal', or 'alavuKandu'/'edukkavum' class, got '" +
+                      "'ovvondraga' requires an integer range ('a..b'), array, slice, 'sorgal', or 'alavuKandu'/'edukkavum' container, got '" +
                           collTy->toString() + "'");
             }
         }
         pushScope();
+        auto declareLoopBinding = [&](const std::string &name, const TypePtr &ty, const SourceLocation &loc) {
+            if (name == "_")
+                return;
+            if (!declareSymbol({name, ty, false, false, false, loc}))
+            {
+                error(loc, "Duplicate loop variable '" + name + "' in 'ovvondraga'");
+            }
+        };
         if (stmt->varNames.empty())
         {
-            declareSymbol({stmt->varName, elemTy, false, false, false, stmt->loc});
+            declareLoopBinding(stmt->varName, elemTy, stmt->loc);
         }
         else if (elemTy && elemTy->kind == TypeKind::TUPLE &&
                  stmt->varNames.size() == elemTy->tupleElements.size())
@@ -2461,15 +2466,15 @@ namespace iyal
             for (size_t i = 0; i < stmt->varNames.size(); ++i)
             {
                 SourceLocation vLoc = (i < stmt->varLocs.size()) ? stmt->varLocs[i] : stmt->loc;
-                declareSymbol({stmt->varNames[i], elemTy->tupleElements[i], false, false, false, vLoc});
+                declareLoopBinding(stmt->varNames[i], elemTy->tupleElements[i], vLoc);
             }
         }
         else if (stmt->varNames.size() == 2)
         {
             SourceLocation loc0 = (!stmt->varLocs.empty()) ? stmt->varLocs[0] : stmt->loc;
             SourceLocation loc1 = (stmt->varLocs.size() > 1) ? stmt->varLocs[1] : stmt->loc;
-            declareSymbol({stmt->varNames[0], types::en64(), false, false, false, loc0});
-            declareSymbol({stmt->varNames[1], elemTy, false, false, false, loc1});
+            declareLoopBinding(stmt->varNames[0], types::en64(), loc0);
+            declareLoopBinding(stmt->varNames[1], elemTy, loc1);
         }
         else
         {

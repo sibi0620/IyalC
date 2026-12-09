@@ -4,6 +4,8 @@
 thoguppu attavanai;
 
 serku ninaivu { ninaivuPudhu, ninaivuVidu };
+serku pattiyal { Pattiyal };
+serku mudivu { Thervu };
 
 // Built-in pure-Iyal hash & equality helpers
 seyal hashEn(k : en64) : u_alavu {
@@ -203,6 +205,60 @@ vagai Attavanai<K, V> vaguppu {
 
         seyal alavuKandu() : en64 {
             thiruppu suya.count;
+        }
+
+        seyal kanduOpt(key : K) : Thervu<V> {
+            edu h : u_alavu = suya.hash_fn(key);
+            edu ucap : u_alavu = suya.cap aaga u_alavu;
+            edu maari idx : en64 = (h % ucap) aaga en64;
+            edu maari step : en64 = 0;
+
+            @(step < suya.cap) varai {
+                edu st : en8 = suya.states[idx];
+                @(st == 0) enil { thiruppu Thervu<V>.Illai; }
+                @(st == 1 && suya.eq_fn(suya.keys[idx], key)) enil {
+                    thiruppu Thervu<V>.Ulladhu(suya.vals[idx]);
+                }
+                idx = (idx + 1) % suya.cap;
+                step += 1;
+            }
+            thiruppu Thervu<V>.Illai;
+        }
+
+        seyal saavigal() : Pattiyal<K> {
+            edu maari out := Pattiyal<K>(suya.count + 1);
+            edu maari i : en64 = 0;
+            @(i < suya.cap) varai {
+                @(suya.states[i] == 1) enil {
+                    out.serkkavum(suya.keys[i]);
+                }
+                i += 1;
+            }
+            thiruppu out;
+        }
+
+        seyal madhippugal() : Pattiyal<V> {
+            edu maari out := Pattiyal<V>(suya.count + 1);
+            edu maari i : en64 = 0;
+            @(i < suya.cap) varai {
+                @(suya.states[i] == 1) enil {
+                    out.serkkavum(suya.vals[i]);
+                }
+                i += 1;
+            }
+            thiruppu out;
+        }
+
+        seyal entries() : Pattiyal<(K, V)> {
+            edu maari out := Pattiyal<(K, V)>(suya.count + 1);
+            edu maari i : en64 = 0;
+            @(i < suya.cap) varai {
+                @(suya.states[i] == 1) enil {
+                    out.serkkavum((suya.keys[i], suya.vals[i]));
+                }
+                i += 1;
+            }
+            thiruppu out;
         }
 
         seyal clear() : inmai {

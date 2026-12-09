@@ -4,20 +4,33 @@
 thoguppu neram;
 
 serku ffi { iyal_time_now_ns, iyal_time_unix_ms, iyal_sleep_ms };
+serku syscalls { amaippuClockGettimeNs, amaippuSleepMs };
 
 seyal neramNs() : en64 {
+    @(target_os!() == "linux") enil {
+        edu ns : en64 = amaippuClockGettimeNs(1);
+        @(ns >= 0) enil { thiruppu ns; }
+    }
     thiruppu iyal_time_now_ns();
 }
 
 seyal neramMs() : thasam64 {
-    thiruppu (iyal_time_now_ns() aaga thasam64) / 1000000.0;
+    thiruppu (neramNs() aaga thasam64) / 1000000.0;
 }
 
 seyal neramUnixMs() : en64 {
+    @(target_os!() == "linux") enil {
+        edu ns : en64 = amaippuClockGettimeNs(0);
+        @(ns >= 0) enil { thiruppu ns / 1000000; }
+    }
     thiruppu iyal_time_unix_ms();
 }
 
 seyal neramThookamMs(ms : en64) : inmai {
+    @(target_os!() == "linux") enil {
+        amaippuSleepMs(ms);
+        thiruppu;
+    }
     iyal_sleep_ms(ms);
 }
 
@@ -29,28 +42,28 @@ vagai NeramAlavai vaguppu {
 
     pothu:
         uruvakku() {
-            edu now := iyal_time_now_ns();
+            edu now := neramNs();
             suya.start_ns = now;
             suya.last_ns = now;
         }
 
         seyal meettamai() : inmai {
-            edu now := iyal_time_now_ns();
+            edu now := neramNs();
             suya.start_ns = now;
             suya.last_ns = now;
         }
 
         seyal kadandhaNs() : en64 {
-            thiruppu iyal_time_now_ns() - suya.start_ns;
+            thiruppu neramNs() - suya.start_ns;
         }
 
         seyal kadandhaMs() : thasam64 {
-            thiruppu ((iyal_time_now_ns() - suya.start_ns) aaga thasam64) / 1000000.0;
+            thiruppu ((neramNs() - suya.start_ns) aaga thasam64) / 1000000.0;
         }
 
         // Returns delta seconds since previous call to td() / constructor
         seyal td() : thasam64 {
-            edu now := iyal_time_now_ns();
+            edu now := neramNs();
             edu diff := now - suya.last_ns;
             suya.last_ns = now;
             thiruppu (diff aaga thasam64) / 1000000000.0;

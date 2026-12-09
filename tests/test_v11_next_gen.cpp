@@ -1889,15 +1889,15 @@ static bool test_v14_tooling_fmt_and_lsp_upgrades()
     int rc = 0;
     std::string vCompiler = runCaptureStdout("\"" + iyalcBin + "\" --version", &rc);
     IYAL_ASSERT_EQ(rc, 0);
-    IYAL_ASSERT(vCompiler.find("iyalc 0.15.0") != std::string::npos);
+    IYAL_ASSERT(vCompiler.find(std::string("iyalc ") + IYAL_VERSION) != std::string::npos);
 
     std::string vFmt = runCaptureStdout("\"" + fmtBin + "\" --version", &rc);
     IYAL_ASSERT_EQ(rc, 0);
-    IYAL_ASSERT(vFmt.find("iyal-fmt 0.15.0") != std::string::npos);
+    IYAL_ASSERT(vFmt.find(std::string("iyal-fmt ") + IYAL_VERSION) != std::string::npos);
 
     std::string vLsp = runCaptureStdout("\"" + lspBin + "\" --version", &rc);
     IYAL_ASSERT_EQ(rc, 0);
-    IYAL_ASSERT(vLsp.find("iyal-lsp 0.15.0") != std::string::npos);
+    IYAL_ASSERT(vLsp.find(std::string("iyal-lsp ") + IYAL_VERSION) != std::string::npos);
 
     // 2. iyal-fmt preserves raw "{...}" in plain "..." strings while formatting $"..." interpolation
     std::error_code ec;
@@ -2288,6 +2288,228 @@ seyal thodakkam() : en64 {
     return true;
 }
 
+static bool test_v16_collections_language_syscalls_and_lsp()
+{
+    std::string iyalcBin = findBuiltTool("iyalc");
+    std::string lspBin = findBuiltTool("iyal-lsp");
+    IYAL_ASSERT(!iyalcBin.empty() && !lspBin.empty());
+
+    // 1. CLI --version checks for v0.16.0
+    int verRc = 0;
+    std::string verOut = runCaptureStdout("\"" + iyalcBin + "\" --version", &verRc);
+    IYAL_ASSERT_EQ(verRc, 0);
+    IYAL_ASSERT(verOut.find("0.16.0") != std::string::npos);
+
+    std::string lspVerOut = runCaptureStdout("\"" + lspBin + "\" --version", &verRc);
+    IYAL_ASSERT_EQ(verRc, 0);
+    IYAL_ASSERT(lspVerOut.find("0.16.0") != std::string::npos);
+
+    // 2. Language + Stdlib v0.16.0 runtime test
+    int rc = compileSrcAndJitRun(R"IYAL(
+serku adukku { Adukku };
+serku ringbuf { RingBuf };
+serku attavanai { Attavanai, hashSorgal, eqSorgal };
+serku ninaivu { BytesView, sorgalToBytes };
+serku neram { neramNs, neramUnixMs, NeramAlavai };
+serku os { nadappuIdam };
+serku mudivu { Thervu };
+
+vagai Span kattamaippu {
+    base : en64;
+    len  : en64;
+}
+
+virivu Span {
+    seyal alavuKandu() : en64 { thiruppu suya.len; }
+    seyal edukkavum(idx : en64) : en64 { thiruppu suya.base + idx; }
+}
+
+seyal thodakkam() : en64 {
+    edu maari score : en64 = 0;
+
+    // 'sutri' is no longer a reserved keyword
+    edu sutri : en64 = 5;
+    score += sutri; // +5 = 5
+
+    // '_' wildcard discard in tuple & struct destructuring + ovvondraga
+    edu (_, mid, _) := (1, 10, 99);
+    edu sp := Span { base: 3, len: 3 };
+    edu { base: _, len: slen } := sp;
+    @(mid == 10 && slen == 3) enil { score += 5; } // +5 = 10
+
+    // ovvondraga over kattamaippu Span (values: 3, 4, 5 -> sum = 12) and BytesView ("ab")
+    edu maari spSum : en64 = 0;
+    ovvondraga (_, v) ul sp {
+        spSum += v;
+    }
+    edu bv : BytesView = sorgalToBytes("ab");
+    edu maari bvCount : en64 = 0;
+    ovvondraga _ ul bv {
+        bvCount += 1;
+    }
+    @(spSum == 12 && bvCount == 2) enil { score += 10; } // +10 = 20
+
+    // Resizable Adukku<en64>: initial cap 2, push 6 elements (triggers ninaivuMeelOthukku)
+    edu maari st := Adukku<en64>(2);
+    edu maari i : en64 = 1;
+    @(i <= 6) varai {
+        st.thallu(i);
+        i += 1;
+    }
+    edu maari stSum : en64 = 0;
+    ovvondraga elem ul st {
+        stSum += elem; // 1+2+3+4+5+6 = 21
+    }
+    edu topOpt := st.eduMelOpt();
+    edu maari popped : en64 = 0;
+    poruthu topOpt { nilai Ulladhu(pv) { popped = pv; } nilai Illai {} }
+    @(stSum == 21 && popped == 6 && st.alavuKandu() == 5 && st.capacity() >= 6) enil {
+        score += 20; // +20 = 40
+    }
+
+    // RingBuf<en64>: bounded push vs pushGrow + peekOpt + popOpt + ovvondraga
+    edu maari rb := RingBuf<en64>(2);
+    edu ok1 := rb.pushGrow(10);
+    edu ok2 := rb.pushGrow(20);
+    edu ok3 := rb.pushGrow(30);
+    edu pkOpt := rb.peekOpt();
+    edu maari pkVal : en64 = 0;
+    poruthu pkOpt { nilai Ulladhu(pv) { pkVal = pv; } nilai Illai {} }
+    edu maari rbSum : en64 = 0;
+    ovvondraga item ul rb {
+        rbSum += item; // 10+20+30 = 60
+    }
+    edu pop1 := rb.popOpt();
+    edu maari pv1 : en64 = 0;
+    poruthu pop1 { nilai Ulladhu(pv) { pv1 = pv; } nilai Illai {} }
+    @(ok1 && ok2 && ok3 && pkVal == 10 && rbSum == 60 && pv1 == 10 && rb.neelam() == 2) enil {
+        score += 20; // +20 = 60
+    }
+
+    // Attavanai.kanduOpt + keys/vals/entries + tuple destructuring ovvondraga
+    edu maari tbl := Attavanai<sorgal, en64>(8, hashSorgal, eqSorgal);
+    tbl.podu("alpha", 11);
+    tbl.podu("beta", 19);
+    edu kOpt := tbl.kanduOpt("beta");
+    edu maari bVal : en64 = 0;
+    poruthu kOpt { nilai Ulladhu(kv) { bVal = kv; } nilai Illai {} }
+    edu ents := tbl.entries();
+    edu maari eSum : en64 = 0;
+    ovvondraga (_, val) ul ents {
+        eSum += val; // 11+19 = 30
+    }
+    @(bVal == 19 && eSum == 30 && tbl.saavigal().alavuKandu() == 2 && tbl.madhippugal().alavuKandu() == 2) enil {
+        score += 20; // +20 = 80
+    }
+
+    // neram + os cwd check
+    edu sw := NeramAlavai();
+    edu t0 := neramNs();
+    edu u0 := neramUnixMs();
+    edu cwd := nadappuIdam();
+    @(t0 > 0 && u0 > 0 && sw.kadandhaNs() >= 0 && cwd.alavu > 0) enil {
+        score += 10; // +10 = 90
+    }
+
+    thiruppu score;
+}
+)IYAL");
+    if (rc != 90) std::cerr << "v16 runtime rc=" << rc << "\n";
+    IYAL_ASSERT_EQ(rc, 90);
+
+    // 3. LSP v0.16.0: documentHighlight, foldingRange, selectionRange, semanticTokens/full
+    namespace fs = std::filesystem;
+    fs::path tmpDir = fs::temp_directory_path() / "iyal_v16_lsp";
+    std::error_code ec;
+    fs::remove_all(tmpDir, ec);
+    fs::create_directories(tmpDir, ec);
+    fs::path lspFile = tmpDir / "v16_hl.iyal";
+    std::string lspSrc =
+        "serku io { achiduVari };\n"
+        "serku math { absEn };\n"
+        "/* block\n"
+        "   comment */\n"
+        "seyal helper(v : en64) : en64 {\n"
+        "    edu maari total : en64 = v + 1;\n"
+        "    total = total + 2;\n"
+        "    thiruppu total;\n"
+        "}\n";
+    writeTextFile(lspFile, lspSrc);
+
+    auto esc = [](const std::string &s) {
+        std::string out;
+        for (char c : s) {
+            if (c == '\\') out += "\\\\";
+            else if (c == '"') out += "\\\"";
+            else if (c == '\n') out += "\\n";
+            else out.push_back(c);
+        }
+        return out;
+    };
+    auto lspMsg = [](const std::string &payload) {
+        return "Content-Length: " + std::to_string(payload.size()) + "\r\n\r\n" + payload;
+    };
+    auto toUri = [](const fs::path &p) {
+        std::string norm = p.generic_string();
+        if (norm.size() >= 2 && norm[1] == ':') return "file:///" + norm;
+        return "file://" + norm;
+    };
+    std::string docUri = toUri(lspFile);
+
+    std::string stdinData;
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"processId\":null,\"rootUri\":null,\"capabilities\":{}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(docUri) + "\",\"languageId\":\"iyal\",\"version\":1,\"text\":\"" + esc(lspSrc) + "\"}}}");
+    // line 6 ("    total = total + 2;") col 5 ('total')
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/documentHighlight\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(docUri) + "\"},\"position\":{\"line\":6,\"character\":5}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/foldingRange\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(docUri) + "\"}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/selectionRange\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(docUri) + "\"},\"positions\":[{\"line\":6,\"character\":5}]}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"textDocument/semanticTokens/full\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(docUri) + "\"}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":6,\"method\":\"shutdown\"}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+
+    fs::path inBin = tmpDir / "lsp_v16.bin";
+    writeTextFile(inBin, stdinData);
+    int lspRc = 0;
+    std::string lspOut = runCaptureStdout("\"" + lspBin + "\" < \"" + inBin.string() + "\"", &lspRc);
+    fs::remove_all(tmpDir, ec);
+
+    IYAL_ASSERT_EQ(lspRc, 0);
+    IYAL_ASSERT(lspOut.find("\"documentHighlightProvider\":true") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("\"foldingRangeProvider\":true") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("\"selectionRangeProvider\":true") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("\"semanticTokensProvider\":") != std::string::npos);
+
+    auto sliceForId = [&](int id) {
+        std::string key = "\"id\":" + std::to_string(id) + ",\"result\":";
+        size_t pos = lspOut.find(key);
+        if (pos == std::string::npos) return std::string{};
+        size_t end = lspOut.find("{\"jsonrpc\":", pos + 1);
+        return (end == std::string::npos) ? lspOut.substr(pos) : lspOut.substr(pos, end - pos);
+    };
+
+    std::string hlResp = sliceForId(2);
+    IYAL_ASSERT(hlResp.find("\"kind\":3") != std::string::npos);
+    IYAL_ASSERT(hlResp.find("\"kind\":2") != std::string::npos);
+
+    std::string foldResp = sliceForId(3);
+    IYAL_ASSERT(foldResp.find("\"kind\":\"imports\"") != std::string::npos);
+    IYAL_ASSERT(foldResp.find("\"kind\":\"comment\"") != std::string::npos);
+    IYAL_ASSERT(foldResp.find("\"kind\":\"region\"") != std::string::npos);
+
+    std::string selResp = sliceForId(4);
+    IYAL_ASSERT(selResp.find("\"parent\":") != std::string::npos);
+
+    std::string semResp = sliceForId(5);
+    IYAL_ASSERT(semResp.find("\"data\":[") != std::string::npos);
+
+    return true;
+}
+
 int main()
 {
     std::vector<std::pair<std::string, bool (*)()>> tests = {
@@ -2307,6 +2529,7 @@ int main()
         {"v14_low_level_systems_and_syscalls", test_v14_low_level_systems_and_syscalls},
         {"v14_tooling_fmt_and_lsp_upgrades", test_v14_tooling_fmt_and_lsp_upgrades},
         {"v15_ergonomics_stdlib_and_lsp", test_v15_ergonomics_stdlib_and_lsp},
+        {"v16_collections_language_syscalls_and_lsp", test_v16_collections_language_syscalls_and_lsp},
     };
 
     int passed = 0;

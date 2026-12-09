@@ -71,6 +71,18 @@ virivu BytesView {
         thiruppu suya.ptr[idx];
     }
 
+    seyal alavuKandu() : u_alavu {
+        thiruppu suya.alavu_len;
+    }
+
+    seyal edukkavum(idx : u_alavu) : ezhuthu {
+        thiruppu suya.byteAt(idx);
+    }
+
+    seyal __get(idx : u_alavu) : ezhuthu {
+        thiruppu suya.byteAt(idx);
+    }
+
     seyal slice(start : u_alavu, end : u_alavu) : BytesView {
         edu maari s : u_alavu = start;
         edu maari e : u_alavu = end;

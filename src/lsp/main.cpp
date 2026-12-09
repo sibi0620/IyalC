@@ -986,7 +986,6 @@ const std::unordered_map<std::string, std::string>& keywordDocs() {
         {"varai", "While / do-while loop (`@(cond) varai { ... }`)"},
         {"sei", "Do-while loop body (`sei { ... } @(cond) varai`)"},
         {"ovvoru", "C-style for loop (`ovvoru (init; cond; step) { ... }`)"},
-        {"sutri", "Infinite loop (`sutri { ... }`)"},
         {"thodaru", "Continue to next loop iteration"},
         {"niruthu", "Break out of innermost loop"},
         {"nilai", "Pattern arm inside `poruthu`"},
@@ -1090,6 +1089,7 @@ void collectLocalsInStmt(const iyal::Stmt* stmt, uint32_t maxLine1,
     if (auto* dd = dynamic_cast<const iyal::DestructureDeclStmt*>(stmt)) {
         iyal::TypePtr initTy = sema ? sema->getDestructureInitType(dd) : nullptr;
         for (size_t i = 0; i < dd->bindings.size(); ++i) {
+            if (dd->bindings[i].localName == "_") continue;
             iyal::TypePtr bt;
             if (initTy && initTy->kind == iyal::TypeKind::TUPLE && i < initTy->tupleElements.size()) {
                 bt = initTy->tupleElements[i];
@@ -1111,8 +1111,6 @@ void collectLocalsInStmt(const iyal::Stmt* stmt, uint32_t maxLine1,
         collectLocalsInStmt(ws->body.get(), maxLine1, sema, out);
     } else if (auto* dws = dynamic_cast<const iyal::DoWhileStmt*>(stmt)) {
         collectLocalsInStmt(dws->body.get(), maxLine1, sema, out);
-    } else if (auto* ls = dynamic_cast<const iyal::LoopStmt*>(stmt)) {
-        collectLocalsInStmt(ls->body.get(), maxLine1, sema, out);
     } else if (auto* fs = dynamic_cast<const iyal::ForStmt*>(stmt)) {
         collectLocalsInStmt(fs->init.get(), maxLine1, sema, out);
         collectLocalsInStmt(fs->body.get(), maxLine1, sema, out);
@@ -1129,20 +1127,22 @@ void collectLocalsInStmt(const iyal::Stmt* stmt, uint32_t maxLine1,
                 elemTy = iyal::types::makePrim(iyal::TypeKind::EZHUTHU);
             } else if (colTy) {
                 iyal::TypePtr clsTy = (colTy->kind == iyal::TypeKind::POINTER && colTy->elementType) ? colTy->elementType : colTy;
-                if (clsTy && clsTy->kind == iyal::TypeKind::CLASS && clsTy->methods.count("edukkavum")) {
+                if (clsTy && (clsTy->kind == iyal::TypeKind::CLASS || clsTy->kind == iyal::TypeKind::STRUCT) &&
+                    clsTy->methods.count("edukkavum")) {
                     const auto& gfn = clsTy->methods.at("edukkavum").funcType;
                     if (gfn) elemTy = gfn->returnType;
                 }
             }
         }
         if (fes->varNames.empty()) {
-            if (!fes->varName.empty()) {
+            if (!fes->varName.empty() && fes->varName != "_") {
                 out.push_back({fes->varName, elemTy, elemTy ? elemTy->toString() : "en64",
                                fes->loc, false, false, false});
             }
         } else if (elemTy && elemTy->kind == iyal::TypeKind::TUPLE &&
                    fes->varNames.size() == elemTy->tupleElements.size()) {
             for (size_t i = 0; i < fes->varNames.size(); ++i) {
+                if (fes->varNames[i] == "_") continue;
                 iyal::SourceLocation vl = (i < fes->varLocs.size()) ? fes->varLocs[i] : fes->loc;
                 out.push_back({fes->varNames[i], elemTy->tupleElements[i], elemTy->tupleElements[i]->toString(),
                                vl, false, false, false});
@@ -1150,8 +1150,12 @@ void collectLocalsInStmt(const iyal::Stmt* stmt, uint32_t maxLine1,
         } else if (fes->varNames.size() == 2) {
             iyal::SourceLocation l0 = (!fes->varLocs.empty()) ? fes->varLocs[0] : fes->loc;
             iyal::SourceLocation l1 = (fes->varLocs.size() > 1) ? fes->varLocs[1] : fes->loc;
-            out.push_back({fes->varNames[0], iyal::types::en64(), "en64", l0, false, false, false});
-            out.push_back({fes->varNames[1], elemTy, elemTy ? elemTy->toString() : "?", l1, false, false, false});
+            if (fes->varNames[0] != "_") {
+                out.push_back({fes->varNames[0], iyal::types::en64(), "en64", l0, false, false, false});
+            }
+            if (fes->varNames[1] != "_") {
+                out.push_back({fes->varNames[1], elemTy, elemTy ? elemTy->toString() : "?", l1, false, false, false});
+            }
         }
         collectLocalsInStmt(fes->body.get(), maxLine1, sema, out);
     } else if (auto* ms = dynamic_cast<const iyal::MatchStmt*>(stmt)) {
@@ -2453,7 +2457,7 @@ void collectInlayHints(const DocState& doc,
             if (initTy && initTy->kind != iyal::TypeKind::ERROR_TYPE) {
                 for (size_t i = 0; i < dd->bindings.size(); ++i) {
                     const auto& b = dd->bindings[i];
-                    if (!inRange(b.loc.line)) continue;
+                    if (b.localName == "_" || !inRange(b.loc.line)) continue;
                     iyal::TypePtr bt;
                     if (initTy->kind == iyal::TypeKind::TUPLE && i < initTy->tupleElements.size()) {
                         bt = initTy->tupleElements[i];
@@ -2490,14 +2494,15 @@ void collectInlayHints(const DocState& doc,
                         elemTy = iyal::types::makePrim(iyal::TypeKind::EZHUTHU);
                     } else if (colTy) {
                         iyal::TypePtr clsTy = (colTy->kind == iyal::TypeKind::POINTER && colTy->elementType) ? colTy->elementType : colTy;
-                        if (clsTy && clsTy->kind == iyal::TypeKind::CLASS && clsTy->methods.count("edukkavum")) {
+                        if (clsTy && (clsTy->kind == iyal::TypeKind::CLASS || clsTy->kind == iyal::TypeKind::STRUCT) &&
+                            clsTy->methods.count("edukkavum")) {
                             const auto& gfn = clsTy->methods.at("edukkavum").funcType;
                             if (gfn) elemTy = gfn->returnType;
                         }
                     }
                 }
                 auto emitForeachVarHint = [&](const std::string& vn, const iyal::SourceLocation& vl, const iyal::TypePtr& vt) {
-                    if (vn.empty() || !vt || vt->kind == iyal::TypeKind::ERROR_TYPE) return;
+                    if (vn.empty() || vn == "_" || !vt || vt->kind == iyal::TypeKind::ERROR_TYPE) return;
                     iyal::SourceLocation idLoc = findIdentTokenLoc(tokens, vn, vl.line > 0 ? vl.line : fes->loc.line, vl.column);
                     if (idLoc.line > 0) {
                         out.push_back({idLoc.line,
@@ -2540,8 +2545,6 @@ void collectInlayHints(const DocState& doc,
         } else if (auto* dws = dynamic_cast<const iyal::DoWhileStmt*>(s)) {
             visitStmt(dws->body.get());
             visitExpr(dws->condition.get());
-        } else if (auto* ls = dynamic_cast<const iyal::LoopStmt*>(s)) {
-            visitStmt(ls->body.get());
         } else if (auto* fs = dynamic_cast<const iyal::ForStmt*>(s)) {
             visitStmt(fs->init.get());
             visitExpr(fs->condition.get());
@@ -2579,6 +2582,357 @@ void collectInlayHints(const DocState& doc,
             visitStmt(td->body.get());
         }
     }
+}
+
+struct TextSpan0 {
+    int startLine = 0;
+    int startChar = 0;
+    int endLine = 0;
+    int endChar = 0;
+};
+
+std::vector<TextSpan0> collectBraceSpans(const std::string& text) {
+    struct BraceStart { int line; int col; };
+    std::vector<BraceStart> stack;
+    std::vector<TextSpan0> out;
+    int line = 0;
+    int col = 0;
+    bool inStr = false;
+    bool inChar = false;
+    bool inLineComment = false;
+    bool inBlockComment = false;
+    for (size_t i = 0; i < text.size(); ++i) {
+        char c = text[i];
+        char next = (i + 1 < text.size()) ? text[i + 1] : '\0';
+        if (c == '\n') {
+            inLineComment = false;
+            ++line;
+            col = 0;
+            continue;
+        }
+        if (inLineComment) { ++col; continue; }
+        if (inBlockComment) {
+            if (c == '*' && next == '/') { inBlockComment = false; ++i; col += 2; continue; }
+            ++col;
+            continue;
+        }
+        if (inStr) {
+            if (c == '\\' && i + 1 < text.size()) { ++i; col += 2; continue; }
+            if (c == '"') inStr = false;
+            ++col;
+            continue;
+        }
+        if (inChar) {
+            if (c == '\\' && i + 1 < text.size()) { ++i; col += 2; continue; }
+            if (c == '\'') inChar = false;
+            ++col;
+            continue;
+        }
+        if (c == '/' && next == '/') { inLineComment = true; ++i; col += 2; continue; }
+        if (c == '/' && next == '*') { inBlockComment = true; ++i; col += 2; continue; }
+        if (c == '"') { inStr = true; ++col; continue; }
+        if (c == '\'') { inChar = true; ++col; continue; }
+        if (c == '{') {
+            stack.push_back({line, col});
+        } else if (c == '}' && !stack.empty()) {
+            BraceStart open = stack.back();
+            stack.pop_back();
+            out.push_back({open.line, open.col, line, col + 1});
+        }
+        ++col;
+    }
+    return out;
+}
+
+std::string collectFoldingRangesJson(const std::string& text) {
+    std::ostringstream oss;
+    oss << "[";
+    bool first = true;
+    auto emitFold = [&](int startLine, int endLine, const char* kind) {
+        if (endLine <= startLine) return;
+        if (!first) oss << ",";
+        first = false;
+        oss << "{\"startLine\":" << startLine << ",\"endLine\":" << endLine;
+        if (kind) oss << ",\"kind\":\"" << kind << "\"";
+        oss << "}";
+    };
+
+    for (const auto& sp : collectBraceSpans(text)) {
+        emitFold(sp.startLine, sp.endLine, "region");
+    }
+
+    // Multi-line /* ... */ comments and consecutive import runs
+    int line = 0;
+    int blockStart = -1;
+    int importStart = -1;
+    int importEnd = -1;
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        size_t eol = text.find('\n', pos);
+        if (eol == std::string::npos) eol = text.size();
+        std::string ln = text.substr(pos, eol - pos);
+        if (!ln.empty() && ln.back() == '\r') ln.pop_back();
+        size_t ns = ln.find_first_not_of(" \t");
+        std::string trimmed = (ns == std::string::npos) ? "" : ln.substr(ns);
+        bool isImport = (trimmed.rfind("serku ", 0) == 0 || trimmed.rfind("pothu serku ", 0) == 0);
+        if (isImport) {
+            if (importStart < 0) importStart = line;
+            importEnd = line;
+        } else {
+            if (importStart >= 0 && importEnd > importStart) emitFold(importStart, importEnd, "imports");
+            importStart = -1;
+            importEnd = -1;
+        }
+        if (blockStart < 0 && trimmed.find("/*") != std::string::npos && trimmed.find("*/") == std::string::npos) {
+            blockStart = line;
+        } else if (blockStart >= 0 && ln.find("*/") != std::string::npos) {
+            emitFold(blockStart, line, "comment");
+            blockStart = -1;
+        }
+        if (eol == text.size()) break;
+        pos = eol + 1;
+        ++line;
+    }
+    if (importStart >= 0 && importEnd > importStart) emitFold(importStart, importEnd, "imports");
+    oss << "]";
+    return oss.str();
+}
+
+std::string collectSelectionRangesJson(const std::string& text, const std::vector<std::pair<int, int>>& positions) {
+    std::vector<int> lineLengths;
+    size_t pos = 0;
+    while (pos <= text.size()) {
+        size_t eol = text.find('\n', pos);
+        if (eol == std::string::npos) eol = text.size();
+        size_t len = eol - pos;
+        if (len > 0 && text[pos + len - 1] == '\r') --len;
+        lineLengths.push_back(static_cast<int>(len));
+        if (eol == text.size()) break;
+        pos = eol + 1;
+    }
+    if (lineLengths.empty()) lineLengths.push_back(0);
+    int lastLine = static_cast<int>(lineLengths.size()) - 1;
+    TextSpan0 docSpan{0, 0, lastLine, lineLengths[lastLine]};
+    auto braceSpans = collectBraceSpans(text);
+
+    auto spanContains = [](const TextSpan0& outer, const TextSpan0& inner) {
+        bool afterStart = (inner.startLine > outer.startLine) ||
+                          (inner.startLine == outer.startLine && inner.startChar >= outer.startChar);
+        bool beforeEnd = (inner.endLine < outer.endLine) ||
+                         (inner.endLine == outer.endLine && inner.endChar <= outer.endChar);
+        bool strictlyLarger = (inner.startLine != outer.startLine || inner.startChar != outer.startChar ||
+                               inner.endLine != outer.endLine || inner.endChar != outer.endChar);
+        return afterStart && beforeEnd && strictlyLarger;
+    };
+    auto spanContainsPos = [](const TextSpan0& sp, int l0, int c0) {
+        if (l0 < sp.startLine || l0 > sp.endLine) return false;
+        if (l0 == sp.startLine && c0 < sp.startChar) return false;
+        if (l0 == sp.endLine && c0 > sp.endChar) return false;
+        return true;
+    };
+    auto spanJson = [](const TextSpan0& sp) {
+        return "{\"start\":{\"line\":" + std::to_string(sp.startLine) +
+               ",\"character\":" + std::to_string(sp.startChar) +
+               "},\"end\":{\"line\":" + std::to_string(sp.endLine) +
+               ",\"character\":" + std::to_string(sp.endChar) + "}}";
+    };
+
+    std::ostringstream oss;
+    oss << "[";
+    for (size_t pi = 0; pi < positions.size(); ++pi) {
+        if (pi > 0) oss << ",";
+        int l0 = std::max(0, std::min(positions[pi].first, lastLine));
+        int c0 = std::max(0, std::min(positions[pi].second, lineLengths[l0]));
+        std::vector<TextSpan0> chain;
+
+        // 1. Word token under cursor
+        size_t lineOff = 0;
+        for (int li = 0; li < l0; ++li) {
+            size_t nl = text.find('\n', lineOff);
+            lineOff = (nl == std::string::npos) ? text.size() : nl + 1;
+        }
+        int ll = lineLengths[l0];
+        auto isWord = [](char ch) {
+            unsigned char u = static_cast<unsigned char>(ch);
+            return std::isalnum(u) || ch == '_';
+        };
+        int wc = std::min(c0, std::max(0, ll - 1));
+        if (ll > 0 && isWord(text[lineOff + wc])) {
+            int s = wc, e = wc + 1;
+            while (s > 0 && isWord(text[lineOff + s - 1])) --s;
+            while (e < ll && isWord(text[lineOff + e])) ++e;
+            chain.push_back({l0, s, l0, e});
+        }
+        // 2. Non-whitespace line content
+        if (ll > 0) {
+            int trimS = 0;
+            while (trimS < ll && (text[lineOff + trimS] == ' ' || text[lineOff + trimS] == '\t')) ++trimS;
+            if (trimS < ll) chain.push_back({l0, trimS, l0, ll});
+        }
+        // 3. Enclosing brace scopes (innermost to outermost)
+        std::vector<TextSpan0> containing;
+        for (const auto& sp : braceSpans) {
+            if (spanContainsPos(sp, l0, c0)) containing.push_back(sp);
+        }
+        std::sort(containing.begin(), containing.end(), [](const TextSpan0& a, const TextSpan0& b) {
+            int linesA = a.endLine - a.startLine;
+            int linesB = b.endLine - b.startLine;
+            if (linesA != linesB) return linesA < linesB;
+            return (a.endChar - a.startChar) < (b.endChar - b.startChar);
+        });
+        for (const auto& sp : containing) {
+            if (chain.empty() || spanContains(sp, chain.back())) chain.push_back(sp);
+        }
+        if (chain.empty() || spanContains(docSpan, chain.back())) chain.push_back(docSpan);
+
+        std::string cur;
+        for (auto it = chain.rbegin(); it != chain.rend(); ++it) {
+            if (cur.empty()) {
+                cur = "{\"range\":" + spanJson(*it) + "}";
+            } else {
+                cur = "{\"range\":" + spanJson(*it) + ",\"parent\":" + cur + "}";
+            }
+        }
+        oss << cur;
+    }
+    oss << "]";
+    return oss.str();
+}
+
+bool isWriteOccurrence(const std::string& text, uint32_t line1, uint32_t col1, size_t len, bool isDecl) {
+    if (isDecl) return true;
+    size_t idx = 0;
+    uint32_t curLine = 1;
+    while (idx < text.size() && curLine < line1) {
+        if (text[idx] == '\n') ++curLine;
+        ++idx;
+    }
+    size_t start = idx + (col1 > 0 ? col1 - 1 : 0);
+    size_t p = start + len;
+    while (p < text.size() && (text[p] == ' ' || text[p] == '\t')) ++p;
+    if (p < text.size()) {
+        if (text[p] == '=' && (p + 1 >= text.size() || text[p + 1] != '=')) return true;
+        if ((text[p] == '+' || text[p] == '-' || text[p] == '*' || text[p] == '/' || text[p] == '%') &&
+            p + 1 < text.size() && text[p + 1] == '=') {
+            return true;
+        }
+    }
+    return false;
+}
+
+std::string collectSemanticTokensDataJson(const DocState& doc) {
+    iyal::Lexer lex(doc.text, doc.path.empty() ? "<input>" : doc.path);
+    auto tokens = lex.tokenizeAll();
+    std::ostringstream oss;
+    oss << "[";
+    bool first = true;
+    int prevLine0 = 0;
+    int prevChar0 = 0;
+
+    auto emitTok = [&](uint32_t line1, uint32_t col1, uint32_t len, int tokType, int tokMods) {
+        if (line1 == 0 || col1 == 0 || len == 0) return;
+        int l0 = static_cast<int>(line1 - 1);
+        int c0 = static_cast<int>(col1 - 1);
+        if (l0 < prevLine0 || (l0 == prevLine0 && c0 < prevChar0)) return;
+        int dl = l0 - prevLine0;
+        int dc = (dl == 0) ? (c0 - prevChar0) : c0;
+        if (!first) oss << ",";
+        first = false;
+        oss << dl << "," << dc << "," << len << "," << tokType << "," << tokMods;
+        prevLine0 = l0;
+        prevChar0 = c0;
+    };
+
+    for (size_t i = 0; i < tokens.size(); ++i) {
+        const auto& t = tokens[i];
+        if (t.kind == iyal::TokenKind::END_OF_FILE) break;
+        if (t.lexeme.find('\n') != std::string::npos || t.lexeme.find('\r') != std::string::npos) continue;
+        uint32_t len = static_cast<uint32_t>(t.lexeme.size());
+        if (len == 0) continue;
+
+        int tokType = -1;
+        int tokMods = 0;
+        switch (t.kind) {
+            case iyal::TokenKind::KW_EN8:
+            case iyal::TokenKind::KW_EN16:
+            case iyal::TokenKind::KW_EN32:
+            case iyal::TokenKind::KW_EN64:
+            case iyal::TokenKind::KW_UEN8:
+            case iyal::TokenKind::KW_UEN16:
+            case iyal::TokenKind::KW_UEN32:
+            case iyal::TokenKind::KW_UEN64:
+            case iyal::TokenKind::KW_THASAM32:
+            case iyal::TokenKind::KW_THASAM64:
+            case iyal::TokenKind::KW_EZHUTHU:
+            case iyal::TokenKind::KW_SORGAL:
+            case iyal::TokenKind::KW_ALAVU:
+            case iyal::TokenKind::KW_UALAVU:
+            case iyal::TokenKind::KW_INMAI:
+            case iyal::TokenKind::KW_BOOLIUM:
+            case iyal::TokenKind::KW_V4F32:
+            case iyal::TokenKind::KW_V4F64:
+            case iyal::TokenKind::KW_V4I32:
+                tokType = 1; // type
+                break;
+            case iyal::TokenKind::INT_LIT:
+            case iyal::TokenKind::FLOAT_LIT:
+                tokType = 10; // number
+                break;
+            case iyal::TokenKind::CHAR_LIT:
+            case iyal::TokenKind::STRING_LIT:
+            case iyal::TokenKind::INTERP_START:
+            case iyal::TokenKind::INTERP_MID:
+            case iyal::TokenKind::INTERP_END:
+                tokType = 11; // string
+                break;
+            case iyal::TokenKind::IDENT: {
+                bool afterAt = (i > 0 && tokens[i - 1].kind == iyal::TokenKind::AT);
+                bool beforeBang = (i + 1 < tokens.size() && tokens[i + 1].kind == iyal::TokenKind::BANG &&
+                                   tokens[i + 1].loc.line == t.loc.line &&
+                                   tokens[i + 1].loc.column == t.loc.column + len);
+                bool afterDot = (i > 0 && tokens[i - 1].kind == iyal::TokenKind::DOT);
+                bool beforeParen = (i + 1 < tokens.size() && tokens[i + 1].kind == iyal::TokenKind::LPAREN);
+                bool afterDeclKw = (i > 0 && (tokens[i - 1].kind == iyal::TokenKind::KW_SEYAL ||
+                                              tokens[i - 1].kind == iyal::TokenKind::KW_VAGAI ||
+                                              tokens[i - 1].kind == iyal::TokenKind::KW_EDU ||
+                                              tokens[i - 1].kind == iyal::TokenKind::KW_MAARI ||
+                                              tokens[i - 1].kind == iyal::TokenKind::KW_MARADHA));
+                if (afterDeclKw) tokMods |= 1; // declaration
+                if (afterAt || beforeBang) {
+                    tokType = 9; // macro
+                } else if (afterDot) {
+                    tokType = beforeParen ? 5 : 8; // method : property
+                } else {
+                    iyal::TypePtr ty = doc.sema ? doc.sema->lookupType(t.lexeme) : nullptr;
+                    if (ty) {
+                        tokType = (ty->kind == iyal::TypeKind::ENUM) ? 3 : 2; // enum : class
+                    } else {
+                        auto sit = doc.symbols.find(t.lexeme);
+                        if (sit != doc.symbols.end()) {
+                            if (sit->second.type && sit->second.type->kind == iyal::TypeKind::FUNCTION) tokType = 4; // function
+                            else {
+                                tokType = 7; // variable
+                                if (sit->second.isConst) tokMods |= 2; // readonly
+                            }
+                        } else if (beforeParen) {
+                            tokType = 4; // function
+                        } else {
+                            tokType = 7; // variable
+                        }
+                    }
+                }
+                break;
+            }
+            default:
+                if (t.kind >= iyal::TokenKind::KW_SEYAL && t.kind <= iyal::TokenKind::KW_V4I32) {
+                    tokType = 0; // keyword
+                }
+                break;
+        }
+        if (tokType >= 0) emitTok(t.loc.line, t.loc.column, len, tokType, tokMods);
+    }
+    oss << "]";
+    return oss.str();
 }
 
 } // namespace
@@ -2626,6 +2980,13 @@ int main(int argc, char** argv) {
                                "\"documentFormattingProvider\":true,"
                                "\"workspaceSymbolProvider\":true,"
                                "\"codeActionProvider\":true,"
+                               "\"documentHighlightProvider\":true,"
+                               "\"foldingRangeProvider\":true,"
+                               "\"selectionRangeProvider\":true,"
+                               "\"semanticTokensProvider\":{\"legend\":{\"tokenTypes\":["
+                               "\"keyword\",\"type\",\"class\",\"enum\",\"function\",\"method\","
+                               "\"parameter\",\"variable\",\"property\",\"macro\",\"number\",\"string\",\"comment\",\"operator\"],"
+                               "\"tokenModifiers\":[\"declaration\",\"readonly\",\"static\"]},\"full\":true},"
                                "\"documentSymbolProvider\":true,"
                                "\"signatureHelpProvider\":{\"triggerCharacters\":[\"(\",\",\"]},"
                                "\"completionProvider\":{\"triggerCharacters\":[\".\",\":\",\" \",\"{\",\",\"]}},"
@@ -3598,6 +3959,70 @@ int main(int argc, char** argv) {
             }
             oss << "]}";
             sendLspMessage(oss.str());
+        } else if (method == "textDocument/documentHighlight" && !idJson.empty()) {
+            std::ostringstream oss;
+            oss << "{\"jsonrpc\":\"2.0\",\"id\":" << idJson << ",\"result\":[";
+            bool firstHl = true;
+            if (const JsonVal* params = msg.get("params")) {
+                const JsonVal* td = params->get("textDocument");
+                const JsonVal* pos = params->get("position");
+                if (td && pos) {
+                    std::string docUri = td->getStr("uri");
+                    auto it = docs.find(docUri);
+                    if (it != docs.end()) {
+                        ResolvedTarget tgt = resolveTargetAtCursor(
+                            it->second, docUri, pos->getInt("line"), pos->getInt("character"), modCache, exeDir);
+                        auto occs = collectReferencesForTarget(tgt, docs, modCache, exeDir, true, false);
+                        for (const auto& o : occs) {
+                            if (o.uri != docUri) continue;
+                            bool isDecl = (tgt.declLoc.line == o.loc.line && tgt.declLoc.column == o.loc.column);
+                            int hlKind = isWriteOccurrence(it->second.text, o.loc.line, o.loc.column, tgt.name.size(), isDecl) ? 3 : 2;
+                            if (!firstHl) oss << ",";
+                            firstHl = false;
+                            oss << "{\"range\":" << lspRangeJson(o.loc.line, o.loc.column, tgt.name.size())
+                                << ",\"kind\":" << hlKind << "}";
+                        }
+                    }
+                }
+            }
+            oss << "]}";
+            sendLspMessage(oss.str());
+        } else if (method == "textDocument/foldingRange" && !idJson.empty()) {
+            std::string resultJson = "[]";
+            if (const JsonVal* params = msg.get("params")) {
+                if (const JsonVal* td = params->get("textDocument")) {
+                    if (auto it = docs.find(td->getStr("uri")); it != docs.end()) {
+                        resultJson = collectFoldingRangesJson(it->second.text);
+                    }
+                }
+            }
+            sendLspMessage("{\"jsonrpc\":\"2.0\",\"id\":" + idJson + ",\"result\":" + resultJson + "}");
+        } else if (method == "textDocument/selectionRange" && !idJson.empty()) {
+            std::string resultJson = "[]";
+            if (const JsonVal* params = msg.get("params")) {
+                const JsonVal* td = params->get("textDocument");
+                const JsonVal* positions = params->get("positions");
+                if (td && positions && positions->kind == JsonVal::J_ARR) {
+                    if (auto it = docs.find(td->getStr("uri")); it != docs.end()) {
+                        std::vector<std::pair<int, int>> pts;
+                        for (const auto& pv : positions->arr) {
+                            pts.emplace_back(pv.getInt("line"), pv.getInt("character"));
+                        }
+                        resultJson = collectSelectionRangesJson(it->second.text, pts);
+                    }
+                }
+            }
+            sendLspMessage("{\"jsonrpc\":\"2.0\",\"id\":" + idJson + ",\"result\":" + resultJson + "}");
+        } else if (method == "textDocument/semanticTokens/full" && !idJson.empty()) {
+            std::string dataJson = "[]";
+            if (const JsonVal* params = msg.get("params")) {
+                if (const JsonVal* td = params->get("textDocument")) {
+                    if (auto it = docs.find(td->getStr("uri")); it != docs.end()) {
+                        dataJson = collectSemanticTokensDataJson(it->second);
+                    }
+                }
+            }
+            sendLspMessage("{\"jsonrpc\":\"2.0\",\"id\":" + idJson + ",\"result\":{\"data\":" + dataJson + "}}");
         } else if (method == "shutdown" && !idJson.empty()) {
             shutdownRequested = true;
             sendLspMessage("{\"jsonrpc\":\"2.0\",\"id\":" + idJson + ",\"result\":null}");
