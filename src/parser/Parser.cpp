@@ -212,31 +212,34 @@ std::unique_ptr<Program> Parser::parseProgram() {
 }
 
 void Parser::parseTopLevelInto(std::vector<std::unique_ptr<Stmt>>& out) {
-    // Handle `[pothu|thani] veliyil ["C"|"c"] { ... }` block expansion cleanly
-    size_t savedPos = pos_;
-    bool isPublic = true;
-    if (match(TokenKind::KW_POTHU)) {
-        isPublic = true;
-    } else if (match(TokenKind::KW_THANI)) {
-        isPublic = false;
-    }
-    if (check(TokenKind::KW_VELIYIL)) {
-        parseExternDeclInto(out, isPublic);
-        return;
-    }
-    pos_ = savedPos;
-    if (auto decl = parseTopLevelDecl()) {
+    size_t beforeCount = out.size();
+    std::string targetOsFilter;
+    std::string targetArchFilter;
+    if (auto decl = parseTopLevelDecl(&out, &targetOsFilter, &targetArchFilter)) {
+        decl->targetOsFilter = targetOsFilter;
+        decl->targetArchFilter = targetArchFilter;
         out.push_back(std::move(decl));
+    } else {
+        for (size_t i = beforeCount; i < out.size(); ++i) {
+            if (out[i]) {
+                out[i]->targetOsFilter = targetOsFilter;
+                out[i]->targetArchFilter = targetArchFilter;
+            }
+        }
     }
 }
 
-std::unique_ptr<Stmt> Parser::parseTopLevelDecl() {
+std::unique_ptr<Stmt> Parser::parseTopLevelDecl(std::vector<std::unique_ptr<Stmt>>* batchOut,
+                                                std::string* outTargetOs,
+                                                std::string* outTargetArch) {
     bool isPacked = false;
     bool isInline = false;
     bool isNoInline = false;
     bool isExportC = false;
     bool isNaked = false;
     uint32_t alignment = 0;
+    std::string targetOsFilter;
+    std::string targetArchFilter;
 
     while (check(TokenKind::AT) && peek(1).kind == TokenKind::IDENT) {
         advance(); // '@'
@@ -256,10 +259,22 @@ std::unique_ptr<Stmt> Parser::parseTopLevelDecl() {
             const Token& valTok = expect(TokenKind::INT_LIT, "Expected alignment integer in '@align(N)'");
             alignment = static_cast<uint32_t>(valTok.intVal);
             expect(TokenKind::RPAREN, "Expected ')' after '@align' value");
+        } else if (attr.lexeme == "target") {
+            expect(TokenKind::LPAREN, "Expected '(' after '@target'");
+            const Token& valTok = expect(TokenKind::STRING_LIT, "Expected target OS string in '@target(\"linux\")'");
+            targetOsFilter = valTok.strVal;
+            expect(TokenKind::RPAREN, "Expected ')' after '@target' value");
+        } else if (attr.lexeme == "target_arch") {
+            expect(TokenKind::LPAREN, "Expected '(' after '@target_arch'");
+            const Token& valTok = expect(TokenKind::STRING_LIT, "Expected architecture string in '@target_arch(\"x86_64\")'");
+            targetArchFilter = valTok.strVal;
+            expect(TokenKind::RPAREN, "Expected ')' after '@target_arch' value");
         } else {
             reportError(attr.loc, "Unknown compiler attribute '@" + attr.lexeme + "'");
         }
     }
+    if (outTargetOs) *outTargetOs = targetOsFilter;
+    if (outTargetArch) *outTargetArch = targetArchFilter;
 
     bool isPublic = true;
     bool hasVisMod = false;
@@ -280,6 +295,10 @@ std::unique_ptr<Stmt> Parser::parseTopLevelDecl() {
         return imp;
     }
     if (check(TokenKind::KW_VELIYIL)) {
+        if (batchOut) {
+            parseExternDeclInto(*batchOut, isPublic);
+            return nullptr;
+        }
         auto ext = parseExternDecl();
         ext->isPublic = isPublic;
         return ext;
@@ -1644,7 +1663,19 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
                 pos_ = savedPos;
                 errors_.resize(savedErrs);
             }
-            expr = std::make_unique<MemberExpr>(loc, std::move(expr), std::move(memName));
+            std::vector<std::unique_ptr<TypeNode>> memTypeArgs;
+            if (check(TokenKind::LT)) {
+                size_t mSavedPos = pos_;
+                size_t mSavedErrs = errors_.size();
+                auto candidate = tryParseTypeArgList();
+                if (!candidate.empty() && check(TokenKind::LPAREN)) {
+                    memTypeArgs = std::move(candidate);
+                } else {
+                    pos_ = mSavedPos;
+                    errors_.resize(mSavedErrs);
+                }
+            }
+            expr = std::make_unique<MemberExpr>(loc, std::move(expr), std::move(memName), std::move(memTypeArgs));
         } else if (match(TokenKind::LBRACKET)) {
             SourceLocation loc = previous().loc;
             std::unique_ptr<Expr> startExpr;

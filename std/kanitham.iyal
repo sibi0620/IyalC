@@ -352,3 +352,46 @@ seyal mat4Mul(a : Mat4, b : Mat4) : Mat4 {
     }
     thiruppu out;
 }
+
+// Operator overloading & ergonomic methods on Vec2, Vec3, Vec4 via 'virivu'
+virivu Vec2 {
+    seyal __add(rhs : Vec2) : Vec2 { thiruppu vec2Add(*suya, rhs); }
+    seyal __sub(rhs : Vec2) : Vec2 { thiruppu vec2Sub(*suya, rhs); }
+    seyal __mul(s : thasam64) : Vec2 { thiruppu vec2Scale(*suya, s); }
+    seyal __eq(rhs : Vec2) : boolium { thiruppu suya.x == rhs.x && suya.y == rhs.y; }
+    seyal dot(rhs : Vec2) : thasam64 { thiruppu vec2Dot(*suya, rhs); }
+    seyal len() : thasam64 { thiruppu vec2Len(*suya); }
+    seyal norm() : Vec2 { thiruppu vec2Norm(*suya); }
+}
+
+virivu Vec3 {
+    seyal __add(rhs : Vec3) : Vec3 { thiruppu vec3Add(*suya, rhs); }
+    seyal __sub(rhs : Vec3) : Vec3 { thiruppu vec3Sub(*suya, rhs); }
+    seyal __mul(s : thasam64) : Vec3 { thiruppu vec3Scale(*suya, s); }
+    seyal __eq(rhs : Vec3) : boolium { thiruppu suya.x == rhs.x && suya.y == rhs.y && suya.z == rhs.z; }
+    seyal dot(rhs : Vec3) : thasam64 { thiruppu vec3Dot(*suya, rhs); }
+    seyal cross(rhs : Vec3) : Vec3 { thiruppu vec3Cross(*suya, rhs); }
+    seyal len() : thasam64 { thiruppu vec3Len(*suya); }
+    seyal norm() : Vec3 { thiruppu vec3Norm(*suya); }
+}
+
+virivu Vec4 {
+    seyal __add(rhs : Vec4) : Vec4 {
+        thiruppu Vec4 { x: suya.x + rhs.x, y: suya.y + rhs.y, z: suya.z + rhs.z, w: suya.w + rhs.w };
+    }
+    seyal __sub(rhs : Vec4) : Vec4 {
+        thiruppu Vec4 { x: suya.x - rhs.x, y: suya.y - rhs.y, z: suya.z - rhs.z, w: suya.w - rhs.w };
+    }
+    seyal __mul(s : thasam64) : Vec4 {
+        thiruppu Vec4 { x: suya.x * s, y: suya.y * s, z: suya.z * s, w: suya.w * s };
+    }
+    seyal __eq(rhs : Vec4) : boolium {
+        thiruppu suya.x == rhs.x && suya.y == rhs.y && suya.z == rhs.z && suya.w == rhs.w;
+    }
+    seyal dot(rhs : Vec4) : thasam64 {
+        thiruppu suya.x * rhs.x + suya.y * rhs.y + suya.z * rhs.z + suya.w * rhs.w;
+    }
+    seyal len() : thasam64 {
+        thiruppu sqrtThasam(suya.dot(*suya));
+    }
+}

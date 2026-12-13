@@ -19,6 +19,7 @@ void printUsage() {
               << "  build             Build the current project from iyal.toml\n"
               << "  run [-- args...]  Execute the current project from iyal.toml\n"
               << "  test [file|dir]   Discover and run 'sothanai' unit tests\n"
+              << "  check [file]      Parse and type-check without emitting binaries\n"
               << "  clean             Remove .iyal-cache and build artifacts in current project\n"
               << "  fmt [args...]     Run iyal-fmt code formatter\n"
               << "  bindgen <hdr.h>   Generate .iyal FFI bindings (and optional C shim) from a C header\n"
@@ -34,6 +35,7 @@ void printUsage() {
               << "  --target <triple> Cross-compilation target triple (e.g. x86_64-linux-gnu)\n"
               << "  --emit-llvm       Emit LLVM IR (.ll)\n"
               << "  --emit-mir        Emit lowered Iyal MIR CFG (.mir)\n"
+              << "  --check           Parse and type-check without code generation\n"
               << "  -c                Emit object file (.o/.obj)\n"
               << "  --lib             Package static archive (lib<name>.a)\n"
               << "  --shared          Package shared library (.so/.dll)\n"
@@ -172,6 +174,9 @@ int main(int argc, char** argv) {
     } else if (firstArg == "test") {
         subcmd = iyal::CliSubcommand::Test;
         startIdx = 2;
+    } else if (firstArg == "check") {
+        subcmd = iyal::CliSubcommand::Check;
+        startIdx = 2;
     } else if (firstArg == "clean") {
         return iyal::cmdCleanProject();
     } else if (firstArg == "fmt") {
@@ -186,6 +191,7 @@ int main(int argc, char** argv) {
     std::string initName;
     if (subcmd == iyal::CliSubcommand::Test) opts.testMode = true;
     if (subcmd == iyal::CliSubcommand::Run) opts.runJitMode = true;
+    if (subcmd == iyal::CliSubcommand::Check) opts.checkOnly = true;
 
     for (int i = startIdx; i < argc; ++i) {
         std::string arg = argv[i];
@@ -202,6 +208,8 @@ int main(int argc, char** argv) {
             opts.emitLLVM = true;
         } else if (arg == "--emit-mir") {
             opts.emitMIR = true;
+        } else if (arg == "--check") {
+            opts.checkOnly = true;
         } else if (arg == "-c") {
             opts.emitObj = true;
         } else if (arg == "--incremental") {
@@ -339,6 +347,10 @@ int main(int argc, char** argv) {
     if (subcmd == iyal::CliSubcommand::Test) {
         std::string target = opts.inputPath.empty() ? "." : opts.inputPath;
         return pipeline.runTestTarget(target, opts);
+    }
+
+    if (subcmd == iyal::CliSubcommand::Check && opts.inputPath.empty() && hasManifest) {
+        opts.inputPath = (fs::current_path() / manifest.entry).string();
     }
 
     if (opts.inputPath.empty()) {

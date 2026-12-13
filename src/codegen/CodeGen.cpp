@@ -1193,6 +1193,8 @@ namespace iyal
                 }
                 for (const auto &m : cls->methods)
                 {
+                    if (!m->typeParams.empty())
+                        continue;
                     declareFunction(m.get(), cls->name + "__" + m->name, clsTy, linkOnce);
                 }
                 if (cls->destructor)
@@ -1208,6 +1210,8 @@ namespace iyal
                     return;
                 for (const auto &m : extb->methods)
                 {
+                    if (!m->typeParams.empty())
+                        continue;
                     declareFunction(m.get(), extb->targetName + "__" + m->name, targetTy, linkOnce);
                 }
             }
@@ -1262,6 +1266,10 @@ namespace iyal
             }
         };
 
+        std::string targetOs, targetArch;
+        llvm::Triple tgtTrip(module_->getTargetTriple());
+        resolveTargetOsAndArch(tgtTrip.str(), targetOs, targetArch);
+
         if (testMode_)
         {
             testFailGlobal_ = new llvm::GlobalVariable(
@@ -1270,6 +1278,8 @@ namespace iyal
             size_t testIdx = 0;
             for (const auto &decl : program.declarations)
             {
+                if (!stmtMatchesTarget(decl.get(), targetOs, targetArch))
+                    continue;
                 if (auto *td = dynamic_cast<const TestDecl *>(decl.get()))
                 {
                     if (!isOwnedByUnit(td->loc.filename))
@@ -1284,24 +1294,35 @@ namespace iyal
 
         // Pass 1: register types & declare functions (including monomorphized generics)
         for (const auto &decl : program.declarations)
-            processPass1(decl.get(), false);
+        {
+            if (stmtMatchesTarget(decl.get(), targetOs, targetArch))
+                processPass1(decl.get(), false);
+        }
         for (const auto &decl : sema_.instantiatedDecls())
-            processPass1(decl.get(), true);
+        {
+            if (stmtMatchesTarget(decl.get(), targetOs, targetArch))
+                processPass1(decl.get(), true);
+        }
 
         // Pass 2: generate function bodies
         for (const auto &decl : program.declarations)
         {
-            if (isOwnedByUnit(decl->loc.filename))
+            if (stmtMatchesTarget(decl.get(), targetOs, targetArch) && isOwnedByUnit(decl->loc.filename))
                 genTopLevel(decl.get());
         }
         for (const auto &decl : sema_.instantiatedDecls())
-            genTopLevel(decl.get());
+        {
+            if (stmtMatchesTarget(decl.get(), targetOs, targetArch))
+                genTopLevel(decl.get());
+        }
 
         if (testMode_)
         {
             size_t testIdx = 0;
             for (const auto &decl : program.declarations)
             {
+                if (!stmtMatchesTarget(decl.get(), targetOs, targetArch))
+                    continue;
                 if (auto *td = dynamic_cast<const TestDecl *>(decl.get()))
                 {
                     if (testIdx < testFuncs_.size())
@@ -1496,6 +1517,8 @@ namespace iyal
             currentClass_ = targetTy;
             for (const auto &m : extb->methods)
             {
+                if (!m->typeParams.empty())
+                    continue;
                 genFunc(m.get(), extb->targetName + "__" + m->name, targetTy);
             }
             currentClass_ = prevClass;
@@ -1612,6 +1635,8 @@ namespace iyal
         }
         for (const auto &m : cls->methods)
         {
+            if (!m->typeParams.empty())
+                continue;
             genFunc(m.get(), cls->name + "__" + m->name, clsTy);
         }
 
@@ -3512,9 +3537,11 @@ namespace iyal
                 }
                 if (objTy->kind == TypeKind::MODULE)
                 {
-                    std::string targetName = sema_.getResolvedSymbolName(expr);
-                    if (targetName.empty())
-                        targetName = mem->member;
+                    std::string resolvedGen = sema_.getResolvedGenericName(expr);
+                    std::string resolvedSym = sema_.getResolvedSymbolName(expr);
+                    std::string targetName = !resolvedGen.empty()
+                                                 ? resolvedGen
+                                                 : (!resolvedSym.empty() ? resolvedSym : mem->member);
                     TypePtr modCalleeTy = sema_.getExprType(call->callee.get());
                     if (ty && ty->kind == TypeKind::CLASS &&
                         (!modCalleeTy || modCalleeTy->kind != TypeKind::FUNCTION))
@@ -3570,7 +3597,9 @@ namespace iyal
                         return emitClosureCall(clsVal, fTy, getEffectiveCallArgs(call));
                     }
                 }
-                llvm::Function *methodFn = module_->getFunction(baseTy->name + "__" + mem->member);
+                std::string resolvedGen = sema_.getResolvedGenericName(expr);
+                std::string targetFnName = !resolvedGen.empty() ? resolvedGen : (baseTy->name + "__" + mem->member);
+                llvm::Function *methodFn = module_->getFunction(targetFnName);
                 if (!methodFn)
                     return nullptr;
                 llvm::Value *selfPtr = nullptr;

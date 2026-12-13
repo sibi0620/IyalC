@@ -4,7 +4,20 @@
 thoguppu reactor;
 
 serku ninaivu { ninaivuPudhu, ninaivuVidu };
+@target("windows,macos,freebsd")
 serku ffi { iyal_net_poll_multi };
+@target("linux")
+serku syscalls { amaippuPollMulti };
+
+@target("linux")
+seyal platformPollMulti(fds : *en64, req : *en32, out : *en32, count : en32, timeout_ms : en32) : en32 {
+    thiruppu amaippuPollMulti(fds, req, out, count, timeout_ms);
+}
+
+@target("windows,macos,freebsd")
+seyal platformPollMulti(fds : *en64, req : *en32, out : *en32, count : en32, timeout_ms : en32) : en32 {
+    thiruppu iyal_net_poll_multi(fds, req, out, count, timeout_ms);
+}
 
 maradha REACTOR_READ : en32 = 1;
 maradha REACTOR_WRITE : en32 = 2;
@@ -101,7 +114,7 @@ vagai Reactor vaguppu {
 
         seyal wait(timeout_ms : en32) : en32 {
             @(suya.len <= 0) enil { thiruppu 0; }
-            thiruppu iyal_net_poll_multi(
+            thiruppu platformPollMulti(
                 suya.fds, suya.req_events, suya.out_events,
                 suya.len aaga en32, timeout_ms
             );

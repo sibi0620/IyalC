@@ -60,7 +60,8 @@ inline FrontendResult runFrontendPipeline(
     const std::vector<std::string>& searchDirs,
     ModuleCache* moduleCache = nullptr,
     bool filterMainFileWarnings = true,
-    const std::unordered_map<std::string, std::string>& packageRoots = {}) {
+    const std::unordered_map<std::string, std::string>& packageRoots = {},
+    const std::string& targetTriple = "") {
     FrontendResult res;
 
     Lexer lexer(source, filename);
@@ -79,7 +80,7 @@ inline FrontendResult runFrontendPipeline(
 
     ModuleLoader loader(searchDirs, moduleCache, packageRoots);
     if (!res.hasErrors) {
-        if (!loader.resolveImports(*res.program, filename)) {
+        if (!loader.resolveImports(*res.program, filename, targetTriple)) {
             for (const auto& e : loader.errors()) {
                 res.diagnostics.push_back({false, e.loc, e.message, ""});
                 res.hasErrors = true;
@@ -92,7 +93,7 @@ inline FrontendResult runFrontendPipeline(
 
     res.sema = std::make_unique<SemanticAnalyzer>();
     if (!res.hasErrors) {
-        res.sema->analyze(*res.program, &res.moduleGraph);
+        res.sema->analyze(*res.program, &res.moduleGraph, targetTriple);
         for (const auto& e : res.sema->errors()) {
             res.diagnostics.push_back({false, e.loc, e.message, e.hint});
             res.hasErrors = true;

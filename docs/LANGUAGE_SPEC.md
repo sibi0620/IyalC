@@ -1,4 +1,4 @@
-# Iyal Programming Language Specification (v0.16.0)
+# Iyal Programming Language Specification (v0.17.0)
 
 Iyal (**இயல்** — *"nature / chapter / treatise"*) is a statically typed, compiled systems and application language with a **Tanglish** (Tamil-transliterated + English) vocabulary, targeting **LLVM 17+** native machine code and ORC JIT.
 
@@ -313,6 +313,7 @@ edu buf : [en64; ctFib(5)] = [1, 2, 3, 4, 5];
 - `@inline` / `@noinline` on `seyal` — attaches LLVM `AlwaysInline` / `NoInline` hints.
 - `@export_c` on `seyal` — exports unmangled C ABI symbol.
 - `@naked` on `seyal` — emits prologue/epilogue-free naked function for raw `asm!`/`asm_intel!` routines.
+- `@target("os[,os...]")` & `@target_arch("arch[,arch...]")` on top-level declarations & imports — conditional compilation filtering (e.g. `@target("linux")`, `@target_arch("x86_64")`).
 
 ### Hardware SIMD Vectors (`v4f32`, `v4f64`, `v4i32`)
 - Construct with splat or 4-lane initializer: `v4f32!(2.0)` or `v4f32!(1.0, 2.0, 3.0, 4.0)`.
@@ -344,7 +345,10 @@ edu buf : [en64; ctFib(5)] = [1, 2, 3, 4, 5];
 Program        := [ ModuleDecl ] { TopLevelDecl } ;
 ModuleDecl     := [ "veliyil" [ STRING_LIT ] ] "thoguppu" IDENT ";" ;
 TopLevelDecl   := { Attribute } ( FuncDecl | ExternDecl | TypeDecl | ExtensionDecl | ConstDecl | ImportDecl | TestDecl ) ;
-Attribute      := "@" ( "packed" | "inline" | "noinline" | "export_c" | "naked" | "align" "(" INT_LIT ")" ) ;
+Attribute      := "@" ( "packed" | "inline" | "noinline" | "export_c" | "naked"
+                      | "align" "(" INT_LIT ")"
+                      | "target" "(" STRING_LIT ")"
+                      | "target_arch" "(" STRING_LIT ")" ) ;
 
 ImportDecl     := "serku" [ IDENT "aaga" ] ( STRING_LIT | ModPath )
                   [ "{" ImportItem { "," ImportItem } "}" ] ";" ;

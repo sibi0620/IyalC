@@ -41,7 +41,9 @@ private:
 
     // Top-level & declarations
     void parseTopLevelInto(std::vector<std::unique_ptr<Stmt>>& out);
-    std::unique_ptr<Stmt> parseTopLevelDecl();
+    std::unique_ptr<Stmt> parseTopLevelDecl(std::vector<std::unique_ptr<Stmt>>* batchOut = nullptr,
+                                            std::string* outTargetOs = nullptr,
+                                            std::string* outTargetArch = nullptr);
     std::unique_ptr<ImportDecl> parseImportDecl();
     std::unique_ptr<ExternDecl> parseExternSignature(const std::string& abi, const SourceLocation& loc,
                                                      bool isPublic = true, bool requireSeyal = true);

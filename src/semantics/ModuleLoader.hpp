@@ -63,7 +63,8 @@ public:
                           ModuleCache* cache = nullptr,
                           std::unordered_map<std::string, std::string> packageRoots = {});
 
-    bool resolveImports(Program& program, const std::string& entryFilePath);
+    bool resolveImports(Program& program, const std::string& entryFilePath,
+                        const std::string& targetTriple = "");
 
     const std::vector<ModuleError>& errors() const { return errors_; }
     bool hasErrors() const { return !errors_.empty(); }
@@ -83,6 +84,8 @@ private:
     std::vector<std::string> loadingStack_;
     ModuleGraph graph_;
     std::vector<ModuleError> errors_;
+    std::string targetOs_;
+    std::string targetArch_;
 
     std::string findModuleFile(const ImportDecl& imp, const std::string& baseDir) const;
     bool loadModuleRecursive(const std::string& filePath,

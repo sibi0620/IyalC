@@ -1,0 +1,206 @@
+// Iyal Standard Library: Generic HashSet (std/kootam.iyal)
+// "kootam" = set/collection; open-addressing hash set over arbitrary element types <T>
+
+thoguppu kootam;
+
+serku ninaivu { ninaivuPudhu, ninaivuVidu };
+serku pattiyal { Pattiyal };
+serku attavanai { hashEn, eqEn, hashSorgal, eqSorgal };
+
+// Slot states: 0 = empty, 1 = occupied, 2 = deleted (tombstone)
+vagai Kootam<T> vaguppu {
+    thani:
+        keys : *T;
+        states : *en8;
+        cap : en64;
+        count : en64;
+        hash_fn : seyal(T) : u_alavu;
+        eq_fn : seyal(T, T) : boolium;
+
+        seyal rehash(newCap : en64) : inmai {
+            edu oldCap : en64 = suya.cap;
+            edu oldKeys : *T = suya.keys;
+            edu oldStates : *en8 = suya.states;
+
+            suya.cap = newCap;
+            suya.count = 0;
+            suya.keys = ninaivuPudhu((newCap aaga u_alavu) * alavu_of(T)) aaga *T;
+            suya.states = ninaivuPudhu(newCap aaga u_alavu) aaga *en8;
+            edu maari i : en64 = 0;
+            @(i < newCap) varai {
+                suya.states[i] = 0;
+                i += 1;
+            }
+            edu maari k : en64 = 0;
+            @(k < oldCap) varai {
+                @(oldStates[k] == 1) enil {
+                    suya.serkkavum(oldKeys[k]);
+                }
+                k += 1;
+            }
+            @(oldKeys != verumai) enil { ninaivuVidu(oldKeys aaga *ezhuthu); }
+            @(oldStates != verumai) enil { ninaivuVidu(oldStates aaga *ezhuthu); }
+        }
+
+    pothu:
+        uruvakku(capacity : en64, hfn : seyal(T) : u_alavu, efn : seyal(T, T) : boolium) {
+            edu maari initCap : en64 = capacity;
+            @(initCap < 8) enil { initCap = 8; }
+            suya.cap = initCap;
+            suya.count = 0;
+            suya.hash_fn = hfn;
+            suya.eq_fn = efn;
+            suya.keys = ninaivuPudhu((initCap aaga u_alavu) * alavu_of(T)) aaga *T;
+            suya.states = ninaivuPudhu(initCap aaga u_alavu) aaga *en8;
+            edu maari i : en64 = 0;
+            @(i < initCap) varai {
+                suya.states[i] = 0;
+                i += 1;
+            }
+        }
+
+        // Insert element; returns true if newly added, false if already present
+        seyal serkkavum(val : T) : boolium {
+            @((suya.count + 1) * 10 >= suya.cap * 7) enil {
+                suya.rehash(suya.cap * 2);
+            }
+            edu h : u_alavu = suya.hash_fn(val);
+            edu ucap : u_alavu = suya.cap aaga u_alavu;
+            edu maari idx : en64 = (h % ucap) aaga en64;
+            edu maari firstDel : en64 = -1;
+            edu maari probes : en64 = 0;
+            @(probes < suya.cap) varai {
+                edu st : en8 = suya.states[idx];
+                @(st == 0) enil {
+                    edu dst : en64 = (firstDel >= 0) ? firstDel : idx;
+                    suya.keys[dst] = val;
+                    suya.states[dst] = 1;
+                    suya.count += 1;
+                    thiruppu aam;
+                }
+                @(st == 1) enil {
+                    @(suya.eq_fn(suya.keys[idx], val)) enil {
+                        thiruppu illai;
+                    }
+                } illayanil {
+                    @(firstDel < 0) enil { firstDel = idx; }
+                }
+                idx = (idx + 1) % suya.cap;
+                probes += 1;
+            }
+            @(firstDel >= 0) enil {
+                suya.keys[firstDel] = val;
+                suya.states[firstDel] = 1;
+                suya.count += 1;
+                thiruppu aam;
+            }
+            thiruppu illai;
+        }
+
+        seyal ulladha(val : T) : boolium {
+            @(suya.cap <= 0 || suya.count == 0) enil { thiruppu illai; }
+            edu h : u_alavu = suya.hash_fn(val);
+            edu ucap : u_alavu = suya.cap aaga u_alavu;
+            edu maari idx : en64 = (h % ucap) aaga en64;
+            edu maari probes : en64 = 0;
+            @(probes < suya.cap) varai {
+                edu st : en8 = suya.states[idx];
+                @(st == 0) enil { thiruppu illai; }
+                @(st == 1 && suya.eq_fn(suya.keys[idx], val)) enil {
+                    thiruppu aam;
+                }
+                idx = (idx + 1) % suya.cap;
+                probes += 1;
+            }
+            thiruppu illai;
+        }
+
+        seyal neekku(val : T) : boolium {
+            @(suya.cap <= 0 || suya.count == 0) enil { thiruppu illai; }
+            edu h : u_alavu = suya.hash_fn(val);
+            edu ucap : u_alavu = suya.cap aaga u_alavu;
+            edu maari idx : en64 = (h % ucap) aaga en64;
+            edu maari probes : en64 = 0;
+            @(probes < suya.cap) varai {
+                edu st : en8 = suya.states[idx];
+                @(st == 0) enil { thiruppu illai; }
+                @(st == 1 && suya.eq_fn(suya.keys[idx], val)) enil {
+                    suya.states[idx] = 2;
+                    suya.count -= 1;
+                    thiruppu aam;
+                }
+                idx = (idx + 1) % suya.cap;
+                probes += 1;
+            }
+            thiruppu illai;
+        }
+
+        seyal alavuKandu() : en64 { thiruppu suya.count; }
+        seyal isEmpty() : boolium { thiruppu suya.count == 0; }
+
+        seyal clear() : inmai {
+            edu maari i : en64 = 0;
+            @(i < suya.cap) varai {
+                suya.states[i] = 0;
+                i += 1;
+            }
+            suya.count = 0;
+        }
+
+        seyal uruppugal() : Pattiyal<T> {
+            edu maari out := Pattiyal<T>(suya.count + 4);
+            edu maari i : en64 = 0;
+            @(i < suya.cap) varai {
+                @(suya.states[i] == 1) enil {
+                    out.serkkavum(suya.keys[i]);
+                }
+                i += 1;
+            }
+            thiruppu out;
+        }
+
+        seyal union(other : *Kootam<T>) : Kootam<T> {
+            edu maari out := Kootam<T>(suya.cap + other.cap, suya.hash_fn, suya.eq_fn);
+            edu maari i : en64 = 0;
+            @(i < suya.cap) varai {
+                @(suya.states[i] == 1) enil { out.serkkavum(suya.keys[i]); }
+                i += 1;
+            }
+            edu oElems := other.uruppugal();
+            edu maari j : en64 = 0;
+            @(j < oElems.alavuKandu()) varai {
+                out.serkkavum(oElems.edukkavum(j));
+                j += 1;
+            }
+            thiruppu out;
+        }
+
+        seyal intersect(other : *Kootam<T>) : Kootam<T> {
+            edu maari out := Kootam<T>(suya.cap, suya.hash_fn, suya.eq_fn);
+            edu maari i : en64 = 0;
+            @(i < suya.cap) varai {
+                @(suya.states[i] == 1 && other.ulladha(suya.keys[i])) enil {
+                    out.serkkavum(suya.keys[i]);
+                }
+                i += 1;
+            }
+            thiruppu out;
+        }
+
+        seyal azhikkavum() : inmai {
+            @(suya.keys != verumai) enil {
+                ninaivuVidu(suya.keys aaga *ezhuthu);
+                suya.keys = verumai;
+            }
+            @(suya.states != verumai) enil {
+                ninaivuVidu(suya.states aaga *ezhuthu);
+                suya.states = verumai;
+            }
+            suya.cap = 0;
+            suya.count = 0;
+        }
+
+        azhi() {
+            suya.azhikkavum();
+        }
+}

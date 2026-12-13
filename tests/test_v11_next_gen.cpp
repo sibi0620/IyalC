@@ -2298,11 +2298,11 @@ static bool test_v16_collections_language_syscalls_and_lsp()
     int verRc = 0;
     std::string verOut = runCaptureStdout("\"" + iyalcBin + "\" --version", &verRc);
     IYAL_ASSERT_EQ(verRc, 0);
-    IYAL_ASSERT(verOut.find("0.16.0") != std::string::npos);
+    IYAL_ASSERT(verOut.find(IYAL_VERSION) != std::string::npos);
 
     std::string lspVerOut = runCaptureStdout("\"" + lspBin + "\" --version", &verRc);
     IYAL_ASSERT_EQ(verRc, 0);
-    IYAL_ASSERT(lspVerOut.find("0.16.0") != std::string::npos);
+    IYAL_ASSERT(lspVerOut.find(IYAL_VERSION) != std::string::npos);
 
     // 2. Language + Stdlib v0.16.0 runtime test
     int rc = compileSrcAndJitRun(R"IYAL(
@@ -2692,6 +2692,312 @@ seyal thodakkam() : en64 {
     return true;
 }
 
+static bool test_v17_targets_syscalls_kootam_and_lsp()
+{
+    std::string iyalcBin = findBuiltTool("iyalc");
+    std::string lspBin = findBuiltTool("iyal-lsp");
+    IYAL_ASSERT(!iyalcBin.empty());
+    IYAL_ASSERT(!lspBin.empty());
+
+    std::error_code ec;
+    fs::path tmpDir = fs::temp_directory_path() / "iyal_v17_suite";
+    fs::remove_all(tmpDir, ec);
+    fs::create_directories(tmpDir, ec);
+
+    // 1. Version check + `iyalc check` on executable, module, and broken file
+    int vRc = 0;
+    std::string vOut = runCaptureStdout("\"" + iyalcBin + "\" --version", &vRc);
+    IYAL_ASSERT_EQ(vRc, 0);
+    IYAL_ASSERT(vOut.find("0.17.0") != std::string::npos);
+
+    fs::path goodMod = tmpDir / "helper_mod.iyal";
+    writeTextFile(goodMod, R"IYAL(
+thoguppu helper_mod;
+seyal id<T>(x : T) : T { thiruppu x; }
+)IYAL");
+    IYAL_ASSERT_EQ(runShellCmd("\"" + iyalcBin + "\" check \"" + goodMod.string() + "\""), 0);
+
+    fs::path okApp = tmpDir / "ok_check.iyal";
+    writeTextFile(okApp, R"IYAL(
+seyal thodakkam() : en64 { thiruppu 0; }
+)IYAL");
+    IYAL_ASSERT_EQ(runShellCmd("\"" + iyalcBin + "\" check \"" + okApp.string() + "\""), 0);
+
+    fs::path badApp = tmpDir / "bad_check.iyal";
+    writeTextFile(badApp, R"IYAL(
+seyal thodakkam() : en64 {
+    edu x : en64 = "wrong";
+    thiruppu x;
+}
+)IYAL");
+    IYAL_ASSERT(runShellCmd("\"" + iyalcBin + "\" check \"" + badApp.string() + "\"") != 0);
+
+    // 2. @target / @target_arch conditional compilation + Generic method inference +
+    //    Kootam<T> + Vec2/Vec3/Vec4 operators + sorgalUtf8Len / sorgalCount / SorgalValar.clear
+    fs::path mainFile = tmpDir / "v17_all.iyal";
+    std::string allSrc = R"IYAL(
+serku hm aaga "helper_mod.iyal";
+serku kootam { Kootam };
+serku attavanai { hashEn, eqEn, hashSorgal, eqSorgal };
+serku kanitham { Vec2, Vec3, Vec4 };
+serku sorgal { SorgalValar, sorgalUtf8Len, sorgalCount };
+
+@target("linux")
+seyal platTag() : en64 { thiruppu 100; }
+
+@target("windows")
+seyal platTag() : en64 { thiruppu 100; }
+
+@target("freebsd")
+veliyil "C" seyal hypothetical_bsd_only_symbol() : en32;
+
+@target_arch("x86_64,aarch64")
+seyal archSupported() : en64 { thiruppu 15; }
+
+vagai EchoBox vaguppu {
+    pothu:
+        base : en64;
+        uruvakku(b : en64) { suya.base = b; }
+
+        seyal pick<T>(val : T) : T {
+            thiruppu val;
+        }
+}
+
+vagai TagWrap kattamaippu { id : en64; }
+virivu TagWrap {
+    seyal pass<U>(x : U) : U { thiruppu x; }
+}
+
+seyal thodakkam() : en64 {
+    edu maari score : en64 = 0;
+
+    // Target filtering
+    score += (platTag() == 100) ? 10 : 0;
+    score += archSupported(); // +15 => 25
+
+    // Generic method type inference (class method, virivu method, explicit & module generic call)
+    edu eb := EchoBox(5);
+    edu g1 : en64 = eb.pick(12);
+    edu g2 : en64 = eb.pick<en64>(3);
+    edu tw := TagWrap { id: 1 };
+    edu g3 : en64 = tw.pass(5);
+    edu g4 : en64 = hm.id(5);
+    @(g1 + g2 + g3 + g4 == 25) enil { score += 15; } // +15 => 40
+
+    // Kootam<T> HashSet + rehash + union + intersect + uruppugal + neekku
+    edu maari s1 := Kootam<en64>(4, hashEn, eqEn);
+    edu maari i : en64 = 0;
+    @(i < 25) varai {
+        s1.serkkavum(i);
+        i += 1;
+    }
+    @(s1.serkkavum(5) == illai && s1.alavuKandu() == 25 && s1.ulladha(24)) enil {
+        score += 10; // +10 => 50
+    }
+    edu removed : boolium = s1.neekku(24);
+    @(removed && !s1.ulladha(24) && s1.alavuKandu() == 24) enil {
+        score += 5; // +5 => 55
+    }
+
+    edu maari s2 := Kootam<en64>(4, hashEn, eqEn);
+    s2.serkkavum(10);
+    s2.serkkavum(20);
+    s2.serkkavum(99);
+    edu u := s1.union(&s2);
+    edu inter := s1.intersect(&s2);
+    edu elems := inter.uruppugal();
+    @(u.ulladha(99) && inter.alavuKandu() == 2 && elems.alavuKandu() == 2) enil {
+        score += 10; // +10 => 65
+    }
+
+    edu maari strSet := Kootam<sorgal>(4, hashSorgal, eqSorgal);
+    strSet.serkkavum("iyal");
+    strSet.serkkavum("lang");
+    strSet.clear();
+    @(strSet.isEmpty()) enil { score += 5; } // +5 => 70
+
+    // Vec2 / Vec3 / Vec4 virivu operator overloading
+    edu a2 := Vec2 { x: 1.0, y: 2.0 };
+    edu b2 := Vec2 { x: 3.0, y: 4.0 };
+    edu c2 := (a2 + b2) - Vec2 { x: 1.0, y: 1.0 }; // (3, 5)
+    edu d2 := a2 * 2.0;                            // (2, 4)
+    @(c2 == Vec2 { x: 3.0, y: 5.0 } && d2.dot(Vec2 { x: 1.0, y: 0.5 }) == 4.0) enil {
+        score += 10; // +10 => 80
+    }
+    edu a3 := Vec3 { x: 1.0, y: 0.0, z: 0.0 };
+    edu b3 := Vec3 { x: 0.0, y: 1.0, z: 0.0 };
+    edu cr := a3.cross(b3);
+    @(cr == Vec3 { x: 0.0, y: 0.0, z: 1.0 }) enil { score += 5; } // +5 => 85
+    edu v4 := (Vec4 { x: 1.0, y: 2.0, z: 2.0, w: 0.0 }) * 1.0;
+    @((v4.len() - 3.0) < 0.001 && (3.0 - v4.len()) < 0.001) enil { score += 5; } // +5 => 90
+
+    // sorgalUtf8Len + sorgalCount + SorgalValar.clear()
+)IYAL" +
+        std::string("    edu tamilWord : sorgal = \"\xE0\xAE\xA4\xE0\xAE\xAE\xE0\xAE\xBF\xE0\xAE\xB4\xE0\xAF\x8D!\";\n") +
+R"IYAL(
+    edu maari sb := SorgalValar();
+    sb.serkkavum("abc");
+    sb.clear();
+    sb.serkkavum("ok");
+    @(sorgalUtf8Len(tamilWord) == 6 && tamilWord.alavu == 16 &&
+      sorgalCount("abracadabra", 'a') == 5 && sb.sorgalAakku() == "ok") enil {
+        score += 10; // +10 => 100
+    }
+
+    thiruppu score;
+}
+)IYAL";
+    writeTextFile(mainFile, allSrc);
+    fs::path mainExe = tmpDir /
+#ifdef _WIN32
+        "v17_all.exe";
+#else
+        "v17_all";
+#endif
+    IYAL_ASSERT_EQ(runShellCmd("\"" + iyalcBin + "\" \"" + mainFile.string() + "\" -o \"" + mainExe.string() + "\""), 0);
+    IYAL_ASSERT_EQ(runShellCmd("\"" + mainExe.string() + "\""), 100);
+
+    // 3. Pure-Iyal Linux syscall! networking & reactor IR verification + cross-platform UDP loopback test
+    fs::path netApp = tmpDir / "net_reactor_v17.iyal";
+    writeTextFile(netApp, R"IYAL(
+serku net { UdpThodarbu };
+serku reactor { Reactor, REACTOR_READ };
+
+seyal thodakkam() : en64 {
+    edu maari srv := UdpThodarbu();
+    edu maari cli := UdpThodarbu();
+    @(!srv.seriyadhaa() || !cli.seriyadhaa()) enil { thiruppu 1; }
+    @(!srv.kattupaduthu("127.0.0.1", 0 aaga u_en16)) enil { thiruppu 2; }
+    edu p : en32 = srv.port();
+    @(p <= 0) enil { thiruppu 3; }
+
+    edu sent : en32 = cli.anuppuSorgalTo("127.0.0.1", p aaga u_en16, "PING17");
+    @(sent != 6) enil { thiruppu 4; }
+
+    edu maari rx := Reactor();
+    rx.addFd(srv.fd, REACTOR_READ);
+    edu readyCnt : en32 = rx.wait(1000 aaga en32);
+    @(readyCnt <= 0 || !rx.isReady(0, REACTOR_READ)) enil { thiruppu 5; }
+
+    edu maari buf : [ezhuthu; 8] = ['\0', '\0', '\0', '\0', '\0', '\0', '\0', '\0'];
+    edu maari peerIp : u_en32 = 0;
+    edu maari peerPort : u_en16 = 0;
+    edu recvd : en32 = srv.peruFrom(&buf[0], 7 aaga en32, &peerIp, &peerPort);
+    @(recvd != 6 || buf[0] != 'P' || buf[5] != '7') enil { thiruppu 6; }
+    thiruppu 42;
+}
+)IYAL");
+
+    fs::path netLl = tmpDir / "linux_net_pure.ll";
+    IYAL_ASSERT_EQ(runShellCmd("\"" + iyalcBin + "\" \"" + netApp.string() + "\" --target=x86_64-pc-linux-gnu --emit-llvm -o \"" + netLl.string() + "\""), 0);
+    {
+        std::ifstream nIfs(netLl, std::ios::binary);
+        IYAL_ASSERT(static_cast<bool>(nIfs));
+        std::ostringstream nSs;
+        nSs << nIfs.rdbuf();
+        std::string nText = nSs.str();
+        IYAL_ASSERT(nText.find("call i64 asm sideeffect \"syscall\"") != std::string::npos);
+        IYAL_ASSERT(nText.find("call i32 @iyal_net_bind_ipv4") == std::string::npos);
+        IYAL_ASSERT(nText.find("call i32 @iyal_net_sendto_ipv4") == std::string::npos);
+        IYAL_ASSERT(nText.find("call i32 @iyal_net_recvfrom_ipv4") == std::string::npos);
+        IYAL_ASSERT(nText.find("call i32 @iyal_net_poll_multi") == std::string::npos);
+    }
+
+    fs::path netExe = tmpDir /
+#ifdef _WIN32
+        "net_reactor_v17.exe";
+#else
+        "net_reactor_v17";
+#endif
+    IYAL_ASSERT_EQ(runShellCmd("\"" + iyalcBin + "\" \"" + netApp.string() + "\" -o \"" + netExe.string() + "\""), 0);
+    IYAL_ASSERT_EQ(runShellCmd("\"" + netExe.string() + "\""), 42);
+
+    // 4. LSP v0.17.0: typeDefinition, codeLens, linkedEditingRange
+    fs::path lspFile = tmpDir / "lsp_v17.iyal";
+    std::string lspSrc =
+        "vagai Point kattamaippu {\n"
+        "    x : en64;\n"
+        "}\n"
+        "seyal thodakkam() : en64 {\n"
+        "    edu p := Point { x: 7 };\n"
+        "    edu maari counter : en64 = p.x;\n"
+        "    counter = counter + 1;\n"
+        "    thiruppu counter;\n"
+        "}\n"
+        "sothanai \"lens check\" {\n"
+        "    urudhi!(1 == 1);\n"
+        "}\n";
+    writeTextFile(lspFile, lspSrc);
+
+    auto esc = [](const std::string &s) {
+        std::string out;
+        for (char c : s) {
+            if (c == '\\') out += "\\\\";
+            else if (c == '"') out += "\\\"";
+            else if (c == '\n') out += "\\n";
+            else out.push_back(c);
+        }
+        return out;
+    };
+    auto lspMsg = [](const std::string &payload) {
+        return "Content-Length: " + std::to_string(payload.size()) + "\r\n\r\n" + payload;
+    };
+    auto toUri = [](const fs::path &p) {
+        std::string norm = p.generic_string();
+        if (norm.size() >= 2 && norm[1] == ':') return "file:///" + norm;
+        return "file://" + norm;
+    };
+    std::string docUri = toUri(lspFile);
+
+    std::string stdinData;
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"capabilities\":{}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(docUri) + "\",\"languageId\":\"iyal\",\"version\":1,\"text\":\"" + esc(lspSrc) + "\"}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/typeDefinition\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(docUri) + "\"},\"position\":{\"line\":4,\"character\":8}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/codeLens\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(docUri) + "\"}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"textDocument/linkedEditingRange\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(docUri) + "\"},\"position\":{\"line\":5,\"character\":15}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":5,\"method\":\"shutdown\"}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+
+    fs::path inBin = tmpDir / "lsp_v17.bin";
+    writeTextFile(inBin, stdinData);
+    int lspRc = 0;
+    std::string lspOut = runCaptureStdout("\"" + lspBin + "\" < \"" + inBin.string() + "\"", &lspRc);
+    IYAL_ASSERT_EQ(lspRc, 0);
+
+    auto sliceForId = [&](int id) {
+        std::string key = "\"id\":" + std::to_string(id) + ",\"result\":";
+        size_t pos = lspOut.find(key);
+        if (pos == std::string::npos) return std::string{};
+        size_t end = lspOut.find("{\"jsonrpc\":", pos + 1);
+        return (end == std::string::npos) ? lspOut.substr(pos) : lspOut.substr(pos, end - pos);
+    };
+
+    std::string initResp = sliceForId(1);
+    IYAL_ASSERT(initResp.find("\"typeDefinitionProvider\":true") != std::string::npos);
+    IYAL_ASSERT(initResp.find("\"codeLensProvider\"") != std::string::npos);
+    IYAL_ASSERT(initResp.find("\"linkedEditingRangeProvider\":true") != std::string::npos);
+
+    std::string typeDefResp = sliceForId(2);
+    IYAL_ASSERT(typeDefResp.find("\"line\":0,") != std::string::npos);
+
+    std::string lensResp = sliceForId(3);
+    IYAL_ASSERT(lensResp.find("iyal.runFile") != std::string::npos);
+    IYAL_ASSERT(lensResp.find("Run Test: lens check") != std::string::npos);
+
+    std::string linkedResp = sliceForId(4);
+    IYAL_ASSERT(linkedResp.find("\"line\":5,") != std::string::npos);
+    IYAL_ASSERT(linkedResp.find("\"line\":6,") != std::string::npos);
+    IYAL_ASSERT(linkedResp.find("\"line\":7,") != std::string::npos);
+
+    fs::remove_all(tmpDir, ec);
+    return true;
+}
+
 int main()
 {
     std::vector<std::pair<std::string, bool (*)()>> tests = {
@@ -2713,6 +3019,7 @@ int main()
         {"v15_ergonomics_stdlib_and_lsp", test_v15_ergonomics_stdlib_and_lsp},
         {"v16_collections_language_syscalls_and_lsp", test_v16_collections_language_syscalls_and_lsp},
         {"v161_inlay_hints_asm_and_pure_syscalls", test_v161_inlay_hints_asm_and_pure_syscalls},
+        {"v17_targets_syscalls_kootam_and_lsp", test_v17_targets_syscalls_kootam_and_lsp},
     };
 
     int passed = 0;

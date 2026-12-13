@@ -552,6 +552,10 @@
       "required": false,
       "types": [
         {
+          "type": "attribute",
+          "named": true
+        },
+        {
           "type": "function_declaration",
           "named": true
         },
@@ -561,6 +565,41 @@
         },
         {
           "type": "visibility_label",
+          "named": true
+        },
+        {
+          "type": "visibility_modifier",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
+    "type": "extern_block",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": false,
+      "types": [
+        {
+          "type": "attribute",
+          "named": true
+        },
+        {
+          "type": "ffi_declaration",
+          "named": true
+        },
+        {
+          "type": "function_declaration",
+          "named": true
+        },
+        {
+          "type": "string_literal",
+          "named": true
+        },
+        {
+          "type": "visibility_modifier",
           "named": true
         }
       ]
@@ -885,6 +924,29 @@
     }
   },
   {
+    "type": "global_asm_declaration",
+    "named": true,
+    "fields": {},
+    "children": {
+      "multiple": true,
+      "required": true,
+      "types": [
+        {
+          "type": "attribute",
+          "named": true
+        },
+        {
+          "type": "string_literal",
+          "named": true
+        },
+        {
+          "type": "visibility_modifier",
+          "named": true
+        }
+      ]
+    }
+  },
+  {
     "type": "if_statement",
     "named": true,
     "fields": {
@@ -947,6 +1009,10 @@
       "multiple": true,
       "required": false,
       "types": [
+        {
+          "type": "attribute",
+          "named": true
+        },
         {
           "type": "import_symbol",
           "named": true
@@ -1091,22 +1157,6 @@
     }
   },
   {
-    "type": "loop_statement",
-    "named": true,
-    "fields": {
-      "body": {
-        "multiple": false,
-        "required": true,
-        "types": [
-          {
-            "type": "block",
-            "named": true
-          }
-        ]
-      }
-    }
-  },
-  {
     "type": "macro_call",
     "named": true,
     "fields": {
@@ -1224,6 +1274,16 @@
           }
         ]
       }
+    },
+    "children": {
+      "multiple": false,
+      "required": false,
+      "types": [
+        {
+          "type": "generic_arguments",
+          "named": true
+        }
+      ]
     }
   },
   {
@@ -1518,11 +1578,19 @@
           "named": true
         },
         {
+          "type": "extern_block",
+          "named": true
+        },
+        {
           "type": "ffi_declaration",
           "named": true
         },
         {
           "type": "function_declaration",
+          "named": true
+        },
+        {
+          "type": "global_asm_declaration",
           "named": true
         },
         {
@@ -1586,10 +1654,6 @@
         },
         {
           "type": "if_statement",
-          "named": true
-        },
-        {
-          "type": "loop_statement",
           "named": true
         },
         {
@@ -2243,6 +2307,22 @@
     "named": false
   },
   {
+    "type": "asm",
+    "named": false
+  },
+  {
+    "type": "asm_global",
+    "named": false
+  },
+  {
+    "type": "asm_global_intel",
+    "named": false
+  },
+  {
+    "type": "asm_intel",
+    "named": false
+  },
+  {
     "type": "azhi",
     "named": false
   },
@@ -2402,10 +2482,6 @@
   },
   {
     "type": "sothanai",
-    "named": false
-  },
-  {
-    "type": "sutri",
     "named": false
   },
   {

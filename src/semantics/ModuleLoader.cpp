@@ -302,6 +302,7 @@ bool ModuleLoader::loadModuleRecursive(const std::string& filePath,
 
     // Collect local exports before resolving child imports
     for (const auto& d : modProg->declarations) {
+        if (!stmtMatchesTarget(d.get(), targetOs_, targetArch_)) continue;
         DeclMeta meta = getDeclMeta(d.get());
         if (!meta.name.empty()) {
             unit.exports[meta.name] = ExportedSymbol{meta.name, meta.isPublic, meta.loc, filePath};
@@ -310,6 +311,7 @@ bool ModuleLoader::loadModuleRecursive(const std::string& filePath,
 
     std::string modDir = fs::path(filePath).parent_path().string();
     for (auto& d : modProg->declarations) {
+        if (!stmtMatchesTarget(d.get(), targetOs_, targetArch_)) continue;
         if (auto* subImp = dynamic_cast<ImportDecl*>(d.get())) {
             std::string subName = importDisplayName(subImp);
             std::string subPath = findModuleFile(*subImp, modDir);
@@ -374,13 +376,15 @@ bool ModuleLoader::loadModuleRecursive(const std::string& filePath,
     return !hasErrors();
 }
 
-bool ModuleLoader::resolveImports(Program& program, const std::string& entryFilePath) {
+bool ModuleLoader::resolveImports(Program& program, const std::string& entryFilePath,
+                                  const std::string& targetTriple) {
     errors_.clear();
     loadedFiles_.clear();
     loadedSources_.clear();
     visitStates_.clear();
     loadingStack_.clear();
     graph_.clear();
+    resolveTargetOsAndArch(targetTriple, targetOs_, targetArch_);
 
     std::error_code ec;
     fs::path canonEntryPath = fs::weakly_canonical(entryFilePath, ec);
@@ -395,6 +399,9 @@ bool ModuleLoader::resolveImports(Program& program, const std::string& entryFile
     std::vector<std::unique_ptr<Stmt>> merged;
 
     for (auto& decl : program.declarations) {
+        if (!stmtMatchesTarget(decl.get(), targetOs_, targetArch_)) {
+            continue;
+        }
         if (auto* imp = dynamic_cast<ImportDecl*>(decl.get())) {
             std::string name = importDisplayName(imp);
             std::string modPath = findModuleFile(*imp, baseDir);

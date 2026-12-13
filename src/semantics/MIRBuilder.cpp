@@ -337,6 +337,7 @@ MIRProgram MIRBuilder::build(const Program& program, const SemanticAnalyzer& sem
     };
 
     for (const auto& decl : program.declarations) {
+        if (!stmtMatchesTarget(decl.get(), sema.targetOs(), sema.targetArch())) continue;
         if (auto* fn = dynamic_cast<const FuncDecl*>(decl.get())) {
             if (fn->isNaked) continue;
             TypePtr fnTy = sema.lookupValueType(fn->name);

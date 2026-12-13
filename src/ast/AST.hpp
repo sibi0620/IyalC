@@ -164,8 +164,10 @@ struct CallExpr : Expr {
 struct MemberExpr : Expr {
     std::unique_ptr<Expr> object;
     std::string member;
-    MemberExpr(SourceLocation l, std::unique_ptr<Expr> obj, std::string m)
-        : object(std::move(obj)), member(std::move(m)) { loc = std::move(l); }
+    std::vector<std::unique_ptr<TypeNode>> typeArgs;
+    MemberExpr(SourceLocation l, std::unique_ptr<Expr> obj, std::string m,
+               std::vector<std::unique_ptr<TypeNode>> args = {})
+        : object(std::move(obj)), member(std::move(m)), typeArgs(std::move(args)) { loc = std::move(l); }
 };
 
 struct IndexExpr : Expr {
@@ -254,8 +256,114 @@ struct LambdaExpr : Expr {
 
 struct Stmt {
     SourceLocation loc;
+    std::string targetOsFilter;
+    std::string targetArchFilter;
     virtual ~Stmt() = default;
 };
+
+inline std::string normalizeTargetOsName(std::string s) {
+    for (auto& ch : s) {
+        if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+    }
+    if (s == "win32" || s == "mingw" || s == "mingw32") return "windows";
+    if (s == "darwin") return "macos";
+    return s;
+}
+
+inline std::string normalizeTargetArchName(std::string s) {
+    for (auto& ch : s) {
+        if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+    }
+    if (s == "amd64") return "x86_64";
+    if (s == "arm64") return "aarch64";
+    if (s == "i686") return "i386";
+    return s;
+}
+
+inline std::string hostTargetOsName() {
+#if defined(_WIN32)
+    return "windows";
+#elif defined(__APPLE__)
+    return "macos";
+#elif defined(__FreeBSD__)
+    return "freebsd";
+#else
+    return "linux";
+#endif
+}
+
+inline std::string hostTargetArchName() {
+#if defined(__x86_64__) || defined(_M_X64)
+    return "x86_64";
+#elif defined(__aarch64__) || defined(_M_ARM64)
+    return "aarch64";
+#elif defined(__i386__) || defined(_M_IX86)
+    return "i386";
+#elif defined(__arm__) || defined(_M_ARM)
+    return "arm";
+#else
+    return "unknown";
+#endif
+}
+
+inline void resolveTargetOsAndArch(const std::string& triple,
+                                   std::string& outOs,
+                                   std::string& outArch) {
+    if (triple.empty()) {
+        outOs = hostTargetOsName();
+        outArch = hostTargetArchName();
+        return;
+    }
+    std::string lower = triple;
+    for (auto& ch : lower) {
+        if (ch >= 'A' && ch <= 'Z') ch = static_cast<char>(ch - 'A' + 'a');
+    }
+    if (lower.find("windows") != std::string::npos || lower.find("mingw") != std::string::npos ||
+        lower.find("win32") != std::string::npos) {
+        outOs = "windows";
+    } else if (lower.find("linux") != std::string::npos) {
+        outOs = "linux";
+    } else if (lower.find("darwin") != std::string::npos || lower.find("macos") != std::string::npos ||
+               lower.find("apple") != std::string::npos) {
+        outOs = "macos";
+    } else if (lower.find("freebsd") != std::string::npos) {
+        outOs = "freebsd";
+    } else {
+        outOs = hostTargetOsName();
+    }
+
+    size_t dash = lower.find('-');
+    std::string archTok = (dash == std::string::npos) ? lower : lower.substr(0, dash);
+    outArch = archTok.empty() ? hostTargetArchName() : normalizeTargetArchName(archTok);
+}
+
+inline bool targetTokenListMatches(const std::string& filter,
+                                   const std::string& actual,
+                                   std::string (*normalizer)(std::string)) {
+    if (filter.empty()) return true;
+    size_t start = 0;
+    while (start <= filter.size()) {
+        size_t sep = filter.find_first_of(",|", start);
+        std::string tok = (sep == std::string::npos) ? filter.substr(start) : filter.substr(start, sep - start);
+        size_t l = 0;
+        while (l < tok.size() && (tok[l] == ' ' || tok[l] == '\t')) ++l;
+        size_t r = tok.size();
+        while (r > l && (tok[r - 1] == ' ' || tok[r - 1] == '\t')) --r;
+        if (r > l && normalizer(tok.substr(l, r - l)) == actual) {
+            return true;
+        }
+        if (sep == std::string::npos) break;
+        start = sep + 1;
+    }
+    return false;
+}
+
+inline bool stmtMatchesTarget(const Stmt* s, const std::string& osName, const std::string& archName) {
+    if (!s) return true;
+    if (!targetTokenListMatches(s->targetOsFilter, osName, normalizeTargetOsName)) return false;
+    if (!targetTokenListMatches(s->targetArchFilter, archName, normalizeTargetArchName)) return false;
+    return true;
+}
 
 struct BlockStmt : Stmt {
     std::vector<std::unique_ptr<Stmt>> statements;

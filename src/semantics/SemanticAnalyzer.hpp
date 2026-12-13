@@ -30,7 +30,10 @@ struct Symbol {
 
 class SemanticAnalyzer {
 public:
-    void analyze(const Program& program, const ModuleGraph* moduleGraph = nullptr);
+    void analyze(const Program& program, const ModuleGraph* moduleGraph = nullptr,
+                 const std::string& targetTriple = "");
+    const std::string& targetOs() const { return targetOs_; }
+    const std::string& targetArch() const { return targetArch_; }
 
     const std::vector<SemanticError>& errors() const { return errors_; }
     bool hasErrors() const { return !errors_.empty(); }
@@ -100,10 +103,18 @@ private:
     std::unordered_map<std::string, const EnumDecl*> genericEnums_;
     std::unordered_map<std::string, const ClassDecl*> genericClasses_;
     std::unordered_map<std::string, const FuncDecl*> genericFuncs_;
+    struct GenericMethodTemplate {
+        std::string ownerTypeName;
+        const FuncDecl* decl = nullptr;
+        bool isPublic = true;
+    };
+    std::unordered_map<std::string, GenericMethodTemplate> genericMethods_;
     std::unordered_map<std::string, const FuncDecl*> constFuncs_;
     std::unordered_map<std::string, TypePtr> instantiatedTypes_;
     std::vector<std::unique_ptr<Stmt>> instantiatedDecls_;
     MIRProgram mirProgram_;
+    std::string targetOs_;
+    std::string targetArch_;
 
     TypePtr currentReturnType_;
     TypePtr currentClass_;
@@ -121,6 +132,16 @@ private:
                                             const std::vector<TypePtr>& resolvedArgs,
                                             const SourceLocation& loc,
                                             std::string* outMangled = nullptr);
+    TypePtr instantiateGenericMethodFromTypes(const std::string& ownerName,
+                                              const std::string& methodName,
+                                              const std::vector<TypePtr>& resolvedArgs,
+                                              const SourceLocation& loc,
+                                              std::string* outMangledMethod = nullptr);
+    bool inferGenericCallTypeArgs(const FuncDecl* tmpl,
+                                  const std::string& label,
+                                  const CallExpr* call,
+                                  const SourceLocation& loc,
+                                  std::vector<TypePtr>& outResolvedArgs);
 
     void pushScope();
     void popScope();

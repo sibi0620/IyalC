@@ -755,6 +755,84 @@ function activate(context) {
       },
     }),
 
+    vscode.commands.registerCommand('iyal.runFile', async (uriStr) => {
+      const targetUri = uriStr ? vscode.Uri.parse(uriStr) : (vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.uri);
+      if (!targetUri || targetUri.scheme !== 'file') return;
+      const filePath = targetUri.fsPath;
+      const iyalc = resolveToolBinary('compiler.path', 'iyalc', filePath) || 'iyalc';
+      const term = vscode.window.createTerminal({ name: 'Iyal Run', cwd: path.dirname(filePath) });
+      term.show(true);
+      term.sendText(`"${iyalc}" --run "${filePath}"`);
+    }),
+
+    vscode.commands.registerCommand('iyal.testFile', async (uriStr) => {
+      const targetUri = uriStr ? vscode.Uri.parse(uriStr) : (vscode.window.activeTextEditor && vscode.window.activeTextEditor.document.uri);
+      if (!targetUri || targetUri.scheme !== 'file') return;
+      const filePath = targetUri.fsPath;
+      const iyalc = resolveToolBinary('compiler.path', 'iyalc', filePath) || 'iyalc';
+      const term = vscode.window.createTerminal({ name: 'Iyal Test', cwd: path.dirname(filePath) });
+      term.show(true);
+      term.sendText(`"${iyalc}" test "${filePath}"`);
+    }),
+
+    vscode.languages.registerTypeDefinitionProvider(selector, {
+      async provideTypeDefinition(doc, position) {
+        if (!(await client.syncDocument(doc))) return null;
+        const res = await client.sendRequest('textDocument/typeDefinition', {
+          textDocument: { uri: doc.uri.toString() },
+          position: { line: position.line, character: position.character },
+        });
+        if (!res || !res.uri || !res.range) return null;
+        const r = res.range;
+        return new vscode.Location(
+          vscode.Uri.parse(res.uri),
+          new vscode.Range(
+            new vscode.Position(r.start.line || 0, r.start.character || 0),
+            new vscode.Position(r.end.line || 0, r.end.character || 0)
+          )
+        );
+      },
+    }),
+
+    vscode.languages.registerCodeLensProvider(selector, {
+      async provideCodeLenses(doc) {
+        if (!(await client.syncDocument(doc))) return [];
+        const res = await client.sendRequest('textDocument/codeLens', {
+          textDocument: { uri: doc.uri.toString() },
+        });
+        if (!Array.isArray(res)) return [];
+        return res
+          .filter((l) => l && l.range && l.command)
+          .map((l) => new vscode.CodeLens(
+            new vscode.Range(
+              new vscode.Position(l.range.start.line || 0, l.range.start.character || 0),
+              new vscode.Position(l.range.end.line || 0, l.range.end.character || 0)
+            ),
+            {
+              title: l.command.title || 'Run',
+              command: l.command.command || '',
+              arguments: Array.isArray(l.command.arguments) ? l.command.arguments : [],
+            }
+          ));
+      },
+    }),
+
+    vscode.languages.registerLinkedEditingRangeProvider(selector, {
+      async provideLinkedEditingRanges(doc, position) {
+        if (!(await client.syncDocument(doc))) return null;
+        const res = await client.sendRequest('textDocument/linkedEditingRange', {
+          textDocument: { uri: doc.uri.toString() },
+          position: { line: position.line, character: position.character },
+        });
+        if (!res || !Array.isArray(res.ranges) || res.ranges.length === 0) return null;
+        const ranges = res.ranges.map((r) => new vscode.Range(
+          new vscode.Position(r.start.line || 0, r.start.character || 0),
+          new vscode.Position(r.end.line || 0, r.end.character || 0)
+        ));
+        return new vscode.LinkedEditingRanges(ranges, res.wordPattern ? new RegExp(res.wordPattern) : undefined);
+      },
+    }),
+
     { dispose() { client.stop(); } }
   );
 }

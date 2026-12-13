@@ -14,7 +14,8 @@ enum class CliSubcommand {
     Run,
     Test,
     Clean,
-    Fmt
+    Fmt,
+    Check
 };
 
 struct CompileOptions {
@@ -39,6 +40,7 @@ struct CompileOptions {
     bool sanitizeUndefined = false;
     bool noIcon = false;
     bool freestanding = false;
+    bool checkOnly = false;
     std::vector<std::string> runArgs;
     std::vector<std::string> extraSearchDirs;
     std::unordered_map<std::string, std::string> packageRoots;

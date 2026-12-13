@@ -931,9 +931,9 @@ namespace iyal
             Stmt *raw = cloned.get();
             instantiatedDecls_.push_back(std::move(cloned));
             predeclareTypeDecl(raw);
-            predeclareTopLevel(raw);
             TypePtr t = lookupType(mangled);
             instantiatedTypes_[mangled] = t;
+            predeclareTopLevel(raw);
             if (checkBody)
                 checkTopLevelDecl(raw);
             return t;
@@ -1101,9 +1101,9 @@ namespace iyal
     } // namespace
 
     TypePtr SemanticAnalyzer::instantiateGenericFuncFromTypes(const std::string &name,
-                                                              const std::vector<TypePtr> &resolvedArgs,
-                                                              const SourceLocation &loc,
-                                                              std::string *outMangled)
+                                                             const std::vector<TypePtr> &resolvedArgs,
+                                                             const SourceLocation &loc,
+                                                             std::string *outMangled)
     {
         std::vector<std::unique_ptr<TypeNode>> synthNodes;
         synthNodes.reserve(resolvedArgs.size());
@@ -1112,6 +1112,110 @@ namespace iyal
             synthNodes.push_back(typePtrToSyntheticNode(rt, loc));
         }
         return instantiateGenericFunc(name, synthNodes, loc, outMangled);
+    }
+
+    bool SemanticAnalyzer::inferGenericCallTypeArgs(const FuncDecl *tmpl,
+                                                    const std::string &label,
+                                                    const CallExpr *call,
+                                                    const SourceLocation &loc,
+                                                    std::vector<TypePtr> &outResolvedArgs)
+    {
+        std::unordered_set<std::string> tpSet(tmpl->typeParams.begin(), tmpl->typeParams.end());
+        std::unordered_map<std::string, TypePtr> inferred;
+        for (size_t i = 0; i < call->args.size() && i < tmpl->params.size(); ++i)
+        {
+            if (auto *lamArg = dynamic_cast<const LambdaExpr *>(call->args[i].get()))
+            {
+                bool hasUntyped = false;
+                for (const auto &lp : lamArg->params)
+                {
+                    if (!lp.second)
+                    {
+                        hasUntyped = true;
+                        break;
+                    }
+                }
+                if (hasUntyped)
+                    continue;
+            }
+            TypePtr aTy = checkExpr(call->args[i].get());
+            unifyGenericParamPattern(tmpl->params[i].type.get(), aTy, tpSet, inferred);
+        }
+        outResolvedArgs.clear();
+        for (const auto &tp : tmpl->typeParams)
+        {
+            auto it = inferred.find(tp);
+            if (it == inferred.end())
+            {
+                error(loc, "Could not infer type arguments for generic '" + label +
+                               "'; specify explicit '<...>' type arguments");
+                return false;
+            }
+            outResolvedArgs.push_back(it->second);
+        }
+        return !tmpl->typeParams.empty();
+    }
+
+    TypePtr SemanticAnalyzer::instantiateGenericMethodFromTypes(const std::string &ownerName,
+                                                               const std::string &methodName,
+                                                               const std::vector<TypePtr> &resolvedArgs,
+                                                               const SourceLocation &loc,
+                                                               std::string *outMangledMethod)
+    {
+        auto gmIt = genericMethods_.find(ownerName + "::" + methodName);
+        if (gmIt == genericMethods_.end() || !gmIt->second.decl)
+        {
+            error(loc, "Unknown generic method '" + ownerName + "." + methodName + "'");
+            return types::error();
+        }
+        const FuncDecl *tmpl = gmIt->second.decl;
+        if (resolvedArgs.size() != tmpl->typeParams.size())
+        {
+            error(loc, "Generic method '" + ownerName + "." + methodName + "' expects " +
+                           std::to_string(tmpl->typeParams.size()) + " type arguments");
+            return types::error();
+        }
+        TypePtr ownerTy = lookupType(ownerName);
+        if (!ownerTy)
+            return types::error();
+
+        checkTypeConstraints(tmpl->typeParams, tmpl->typeParamBounds, resolvedArgs, loc);
+        std::string mangledMethod = mangleGenericName(methodName, resolvedArgs);
+        if (outMangledMethod)
+            *outMangledMethod = mangledMethod;
+        std::string fullKey = ownerName + "__" + mangledMethod;
+        if (auto it = instantiatedTypes_.find(fullKey); it != instantiatedTypes_.end())
+        {
+            return it->second;
+        }
+
+        std::vector<std::unique_ptr<TypeNode>> synthNodes;
+        synthNodes.reserve(resolvedArgs.size());
+        for (const auto &rt : resolvedArgs)
+        {
+            synthNodes.push_back(typePtrToSyntheticNode(rt, loc));
+        }
+        std::unordered_map<std::string, const TypeNode *> sub;
+        for (size_t i = 0; i < tmpl->typeParams.size(); ++i)
+        {
+            sub[tmpl->typeParams[i]] = synthNodes[i].get();
+        }
+        ASTCloner cloner(sub);
+        auto clonedFn = cloner.cloneFunc(tmpl, mangledMethod);
+        auto extb = std::make_unique<ExtBlockDecl>();
+        extb->loc = tmpl->loc;
+        extb->targetName = ownerName;
+        extb->isPublic = gmIt->second.isPublic;
+        extb->methods.push_back(std::move(clonedFn));
+
+        Stmt *raw = extb.get();
+        instantiatedDecls_.push_back(std::move(extb));
+        predeclareTopLevel(raw);
+        auto mIt = ownerTy->methods.find(mangledMethod);
+        TypePtr fnTy = (mIt != ownerTy->methods.end()) ? mIt->second.funcType : types::error();
+        instantiatedTypes_[fullKey] = fnTy;
+        checkTopLevelDecl(raw);
+        return fnTy;
     }
 
     TypePtr SemanticAnalyzer::resolveTypeNode(const TypeNode *node)
@@ -1380,8 +1484,10 @@ namespace iyal
         }
     }
 
-    void SemanticAnalyzer::analyze(const Program &program, const ModuleGraph *moduleGraph)
+    void SemanticAnalyzer::analyze(const Program &program, const ModuleGraph *moduleGraph,
+                                   const std::string &targetTriple)
     {
+        resolveTargetOsAndArch(targetTriple, targetOs_, targetArch_);
         scopes_.clear();
         errors_.clear();
         warnings_.clear();
@@ -1402,6 +1508,7 @@ namespace iyal
         genericEnums_.clear();
         genericClasses_.clear();
         genericFuncs_.clear();
+        genericMethods_.clear();
         constFuncs_.clear();
         instantiatedTypes_.clear();
         instantiatedDecls_.clear();
@@ -1411,16 +1518,22 @@ namespace iyal
         // Pass 1: Pre-declare types (structs, enums, classes, aliases)
         for (const auto &decl : program.declarations)
         {
+            if (!stmtMatchesTarget(decl.get(), targetOs_, targetArch_))
+                continue;
             predeclareTypeDecl(decl.get());
         }
         // Pass 1b: Pre-declare functions, externs, and populate struct/class members
         for (const auto &decl : program.declarations)
         {
+            if (!stmtMatchesTarget(decl.get(), targetOs_, targetArch_))
+                continue;
             predeclareTopLevel(decl.get());
         }
         // Pass 1c: Register aliased module imports and per-item import aliases
         for (const auto &decl : program.declarations)
         {
+            if (!stmtMatchesTarget(decl.get(), targetOs_, targetArch_))
+                continue;
             if (auto *imp = dynamic_cast<const ImportDecl *>(decl.get()))
             {
                 registerImportBindings(imp, moduleGraph);
@@ -1429,6 +1542,8 @@ namespace iyal
         // Pass 2: Type-check bodies and statements
         for (const auto &decl : program.declarations)
         {
+            if (!stmtMatchesTarget(decl.get(), targetOs_, targetArch_))
+                continue;
             checkTopLevelDecl(decl.get());
         }
         // Pass 3: Lower to typed MIR CFG & analyze return paths
@@ -1626,7 +1741,14 @@ namespace iyal
             }
             for (const auto &m : cls->methods)
             {
-                t->methods[m->name] = MethodInfo{m->name, buildFunctionType(m->params, m->returnType.get()), m->isPublic};
+                if (!m->typeParams.empty())
+                {
+                    genericMethods_[cls->name + "::" + m->name] = GenericMethodTemplate{cls->name, m.get(), m->isPublic};
+                }
+                else
+                {
+                    t->methods[m->name] = MethodInfo{m->name, buildFunctionType(m->params, m->returnType.get()), m->isPublic};
+                }
             }
             t->hasDestructor = (cls->destructor != nullptr);
         }
@@ -1685,7 +1807,14 @@ namespace iyal
             }
             for (const auto &m : extb->methods)
             {
-                targetTy->methods[m->name] = MethodInfo{m->name, buildFunctionType(m->params, m->returnType.get()), m->isPublic};
+                if (!m->typeParams.empty())
+                {
+                    genericMethods_[extb->targetName + "::" + m->name] = GenericMethodTemplate{extb->targetName, m.get(), m->isPublic};
+                }
+                else
+                {
+                    targetTy->methods[m->name] = MethodInfo{m->name, buildFunctionType(m->params, m->returnType.get()), m->isPublic};
+                }
             }
         }
     }
@@ -1713,6 +1842,8 @@ namespace iyal
             currentClass_ = targetTy;
             for (const auto &m : extb->methods)
             {
+                if (!m->typeParams.empty())
+                    continue;
                 checkFuncDecl(m.get(), targetTy);
             }
             currentClass_ = prevClass;
@@ -1829,6 +1960,8 @@ namespace iyal
 
         for (const auto &m : cls->methods)
         {
+            if (!m->typeParams.empty())
+                continue;
             checkFuncDecl(m.get(), clsType);
         }
 
@@ -3370,40 +3503,9 @@ namespace iyal
                 else if (genericFuncs_.count(realName))
                 {
                     const FuncDecl *tmpl = genericFuncs_.at(realName);
-                    std::unordered_set<std::string> tpSet(tmpl->typeParams.begin(), tmpl->typeParams.end());
-                    std::unordered_map<std::string, TypePtr> inferred;
-                    for (size_t i = 0; i < call->args.size() && i < tmpl->params.size(); ++i)
-                    {
-                        if (auto *lamArg = dynamic_cast<const LambdaExpr *>(call->args[i].get()))
-                        {
-                            bool hasUntyped = false;
-                            for (const auto &lp : lamArg->params)
-                            {
-                                if (!lp.second) { hasUntyped = true; break; }
-                            }
-                            if (hasUntyped) continue;
-                        }
-                        TypePtr aTy = checkExpr(call->args[i].get());
-                        unifyGenericParamPattern(tmpl->params[i].type.get(), aTy, tpSet, inferred);
-                    }
-                    bool allInferred = !tmpl->typeParams.empty();
                     std::vector<TypePtr> resolvedArgs;
-                    for (const auto &tp : tmpl->typeParams)
-                    {
-                        auto it = inferred.find(tp);
-                        if (it == inferred.end())
-                        {
-                            allInferred = false;
-                            break;
-                        }
-                        resolvedArgs.push_back(it->second);
-                    }
-                    if (!allInferred)
-                    {
-                        error(id->loc, "Could not infer type arguments for generic 'seyal " + realName +
-                                           "'; specify explicit '<...>' type arguments");
+                    if (!inferGenericCallTypeArgs(tmpl, "seyal " + realName, call, id->loc, resolvedArgs))
                         return types::error();
-                    }
                     std::string mangled;
                     TypePtr fnTy = instantiateGenericFuncFromTypes(realName, resolvedArgs, id->loc, &mangled);
                     resolvedGenericNames_[expr] = mangled;
@@ -3435,6 +3537,75 @@ namespace iyal
                     result = clsTy;
                     exprTypes_[expr] = result;
                     return result;
+                }
+            }
+            if (auto *mem = dynamic_cast<const MemberExpr *>(call->callee.get()))
+            {
+                TypePtr preObjTy = checkExpr(mem->object.get());
+                TypePtr preBaseTy = (preObjTy->kind == TypeKind::POINTER) ? preObjTy->elementType : preObjTy;
+                if (preObjTy->kind == TypeKind::MODULE)
+                {
+                    auto modIt = moduleMembers_.find(preObjTy.get());
+                    if (modIt != moduleMembers_.end())
+                    {
+                        auto memIt = modIt->second.find(mem->member);
+                        if (memIt != modIt->second.end() && genericFuncs_.count(memIt->second.actualName))
+                        {
+                            checkSymbolVisibility(memIt->second.sym, mem->loc);
+                            const std::string &realFn = memIt->second.actualName;
+                            const FuncDecl *tmpl = genericFuncs_.at(realFn);
+                            std::vector<TypePtr> resolvedArgs;
+                            if (!mem->typeArgs.empty())
+                            {
+                                for (const auto &ta : mem->typeArgs)
+                                    resolvedArgs.push_back(resolveTypeNode(ta.get()));
+                            }
+                            else if (!inferGenericCallTypeArgs(tmpl, "seyal " + realFn, call, mem->loc, resolvedArgs))
+                            {
+                                return types::error();
+                            }
+                            std::string mangled;
+                            TypePtr fnTy = instantiateGenericFuncFromTypes(realFn, resolvedArgs, mem->loc, &mangled);
+                            resolvedGenericNames_[expr] = mangled;
+                            exprTypes_[call->callee.get()] = fnTy;
+                            resolveCallArguments(call, fnTy);
+                            result = fnTy->returnType;
+                            exprTypes_[expr] = result;
+                            return result;
+                        }
+                    }
+                }
+                if (preBaseTy && (preBaseTy->kind == TypeKind::STRUCT || preBaseTy->kind == TypeKind::CLASS))
+                {
+                    auto gmIt = genericMethods_.find(preBaseTy->name + "::" + mem->member);
+                    if (gmIt != genericMethods_.end())
+                    {
+                        if (!gmIt->second.isPublic && (!currentClass_ || currentClass_->name != preBaseTy->name))
+                        {
+                            error(mem->loc, "Method '" + mem->member + "' of '" + preBaseTy->name + "' is 'thani' (private)");
+                        }
+                        std::vector<TypePtr> resolvedArgs;
+                        if (!mem->typeArgs.empty())
+                        {
+                            for (const auto &ta : mem->typeArgs)
+                                resolvedArgs.push_back(resolveTypeNode(ta.get()));
+                        }
+                        else if (!inferGenericCallTypeArgs(gmIt->second.decl,
+                                                           preBaseTy->name + "." + mem->member,
+                                                           call, mem->loc, resolvedArgs))
+                        {
+                            return types::error();
+                        }
+                        std::string mangledMethod;
+                        TypePtr fnTy = instantiateGenericMethodFromTypes(preBaseTy->name, mem->member,
+                                                                         resolvedArgs, mem->loc, &mangledMethod);
+                        resolvedGenericNames_[expr] = preBaseTy->name + "__" + mangledMethod;
+                        exprTypes_[call->callee.get()] = fnTy;
+                        resolveCallArguments(call, fnTy);
+                        result = fnTy->returnType;
+                        exprTypes_[expr] = result;
+                        return result;
+                    }
                 }
             }
             TypePtr calleeTy = checkExpr(call->callee.get());

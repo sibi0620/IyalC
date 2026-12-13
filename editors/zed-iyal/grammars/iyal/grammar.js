@@ -32,6 +32,7 @@ module.exports = grammar({
   conflicts: ($) => [
     [$.type_expression, $.primary_expression],
     [$.generic_expression, $.primary_expression],
+    [$.member_expression],
     [$.struct_literal, $.primary_expression],
     [$.if_statement],
     [$.match_arm],
@@ -47,6 +48,8 @@ module.exports = grammar({
         $.function_declaration,
         $.type_declaration,
         $.extension_declaration,
+        $.extern_block,
+        $.global_asm_declaration,
         $.test_declaration,
         $.variable_declaration,
         $.ffi_declaration
@@ -81,6 +84,7 @@ module.exports = grammar({
 
     import_declaration: ($) =>
       seq(
+        repeat($.attribute),
         optional($.visibility_modifier),
         "serku",
         choice(
@@ -158,6 +162,8 @@ module.exports = grammar({
 
     extension_declaration: ($) =>
       seq(
+        repeat($.attribute),
+        optional($.visibility_modifier),
         "virivu",
         field("target", $.type_expression),
         optional(seq(":", commaSep1($.type_expression))),
@@ -188,6 +194,35 @@ module.exports = grammar({
           field("parameters", $.parameter_list),
           optional(seq(choice(":", "->"), field("return_type", $.type_expression))),
           choice(field("body", $.block), ";")
+        )
+      ),
+
+    extern_block: ($) =>
+      prec(
+        2,
+        seq(
+          repeat($.attribute),
+          optional($.visibility_modifier),
+          "veliyil",
+          optional($.string_literal),
+          "{",
+          repeat(choice($.function_declaration, $.ffi_declaration)),
+          "}"
+        )
+      ),
+
+    global_asm_declaration: ($) =>
+      prec(
+        2,
+        seq(
+          repeat($.attribute),
+          optional($.visibility_modifier),
+          choice("asm_global", "asm_global_intel", "asm", "asm_intel"),
+          "!",
+          "(",
+          $.string_literal,
+          ")",
+          optional(";")
         )
       ),
 
@@ -352,7 +387,6 @@ module.exports = grammar({
         $.if_statement,
         $.while_statement,
         $.do_while_statement,
-        $.loop_statement,
         $.for_statement,
         $.match_statement,
         $.return_statement,
@@ -393,12 +427,11 @@ module.exports = grammar({
       seq(
         "sei",
         field("body", $.block),
-        "varai",
-        choice($.condition_clause, seq("(", $.expression, ")")),
-        ";"
+        choice(
+          seq(choice($.condition_clause, seq("(", $.expression, ")")), "varai", optional(";")),
+          seq("varai", choice($.condition_clause, seq("(", $.expression, ")")), optional(";"))
+        )
       ),
-
-    loop_statement: ($) => seq("sutri", field("body", $.block)),
 
     for_statement: ($) =>
       choice(
@@ -621,7 +654,12 @@ module.exports = grammar({
     member_expression: ($) =>
       prec(
         PREC.MEMBER,
-        seq(field("object", $.expression), ".", field("property", $.identifier))
+        seq(
+          field("object", $.expression),
+          ".",
+          field("property", $.identifier),
+          optional($.generic_arguments)
+        )
       ),
 
     generic_expression: ($) =>

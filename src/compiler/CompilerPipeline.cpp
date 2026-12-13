@@ -91,7 +91,7 @@ int CompilerPipeline::compileOrRunFile(const CompileOptions& opts, ModuleCache* 
     // Stage 2: Module Graph Resolution & Source Registration
     if (!diag.hasErrors() && program->isModule &&
         !opts.emitObj && !opts.emitLib && !opts.emitShared &&
-        !opts.testMode && !opts.emitLLVM && !opts.emitMIR) {
+        !opts.testMode && !opts.emitLLVM && !opts.emitMIR && !opts.checkOnly) {
         diag.reportError(program->moduleLoc,
                          "Cannot build or run module '" + program->moduleName + "' directly as an executable",
                          "Import it via 'serku' from a program with 'thodakkam', or use '--test' / '-c' / '--lib' / '--shared'");
@@ -101,7 +101,7 @@ int CompilerPipeline::compileOrRunFile(const CompileOptions& opts, ModuleCache* 
 
     ModuleLoader loader(searchDirs, modCache, opts.packageRoots);
     if (!diag.hasErrors()) {
-        if (!loader.resolveImports(*program, opts.inputPath)) {
+        if (!loader.resolveImports(*program, opts.inputPath, opts.targetTriple)) {
             for (const auto& e : loader.errors()) {
                 diag.reportError(e.loc, e.message);
             }
@@ -118,7 +118,7 @@ int CompilerPipeline::compileOrRunFile(const CompileOptions& opts, ModuleCache* 
     std::string cachedObjPath;
     bool cacheHit = false;
     if (opts.useCache && !opts.incrementalModules && !diag.hasErrors() && !opts.emitLLVM &&
-        !opts.emitMIR && !opts.runJitMode) {
+        !opts.emitMIR && !opts.runJitMode && !opts.checkOnly) {
         buildHash = BuildCache::computeHash(opts.inputPath, source, loader.loadedFiles(), opts);
         cacheHit = BuildCache::tryRestoreObject(opts.cacheDir, buildHash, cachedObjPath);
     }
@@ -134,7 +134,7 @@ int CompilerPipeline::compileOrRunFile(const CompileOptions& opts, ModuleCache* 
         auto ts0 = Clock::now();
         SemanticAnalyzer sema;
         if (!diag.hasErrors()) {
-            sema.analyze(*program, &loader.graph());
+            sema.analyze(*program, &loader.graph(), opts.targetTriple);
             for (const auto& e : sema.errors()) {
                 diag.reportError(e.loc, e.message, e.hint);
             }
@@ -153,6 +153,10 @@ int CompilerPipeline::compileOrRunFile(const CompileOptions& opts, ModuleCache* 
         }
         if (!diag.diagnostics().empty()) {
             diag.printAll(std::cerr);
+        }
+
+        if (opts.checkOnly) {
+            return 0;
         }
 
         if (opts.emitMIR) {

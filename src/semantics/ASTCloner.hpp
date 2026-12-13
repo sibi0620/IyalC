@@ -87,7 +87,9 @@ public:
                                               std::move(args), call->argNames);
         }
         if (auto* mem = dynamic_cast<const MemberExpr*>(e)) {
-            return std::make_unique<MemberExpr>(mem->loc, cloneExpr(mem->object.get()), mem->member);
+            std::vector<std::unique_ptr<TypeNode>> args;
+            for (const auto& a : mem->typeArgs) args.push_back(cloneType(a.get()));
+            return std::make_unique<MemberExpr>(mem->loc, cloneExpr(mem->object.get()), mem->member, std::move(args));
         }
         if (auto* idx = dynamic_cast<const IndexExpr*>(e)) {
             return std::make_unique<IndexExpr>(idx->loc, cloneExpr(idx->array.get()), cloneExpr(idx->index.get()));
@@ -263,6 +265,14 @@ public:
         if (preserveGenerics_) {
             n->typeParams = fn->typeParams;
             n->typeParamBounds = fn->typeParamBounds;
+        } else if (!fn->typeParams.empty()) {
+            for (const auto& tp : fn->typeParams) {
+                if (typeSub_.find(tp) == typeSub_.end()) {
+                    n->typeParams.push_back(tp);
+                    auto bit = fn->typeParamBounds.find(tp);
+                    if (bit != fn->typeParamBounds.end()) n->typeParamBounds[tp] = bit->second;
+                }
+            }
         }
         n->isPublic = fn->isPublic;
         n->isInline = fn->isInline;
@@ -376,19 +386,26 @@ public:
 
     std::unique_ptr<Stmt> cloneTopLevelDecl(const Stmt* s) const {
         if (!s) return nullptr;
-        if (auto* fn = dynamic_cast<const FuncDecl*>(s)) return cloneFunc(fn, fn->name);
-        if (auto* ext = dynamic_cast<const ExternDecl*>(s)) return cloneExtern(ext);
-        if (auto* st = dynamic_cast<const StructDecl*>(s)) return cloneStruct(st, st->name);
-        if (auto* en = dynamic_cast<const EnumDecl*>(s)) return cloneEnum(en, en->name);
-        if (auto* cls = dynamic_cast<const ClassDecl*>(s)) return cloneClass(cls, cls->name);
-        if (auto* iface = dynamic_cast<const InterfaceDecl*>(s)) return cloneInterface(iface);
+        auto finish = [&](std::unique_ptr<Stmt> cloned) -> std::unique_ptr<Stmt> {
+            if (cloned) {
+                cloned->targetOsFilter = s->targetOsFilter;
+                cloned->targetArchFilter = s->targetArchFilter;
+            }
+            return cloned;
+        };
+        if (auto* fn = dynamic_cast<const FuncDecl*>(s)) return finish(cloneFunc(fn, fn->name));
+        if (auto* ext = dynamic_cast<const ExternDecl*>(s)) return finish(cloneExtern(ext));
+        if (auto* st = dynamic_cast<const StructDecl*>(s)) return finish(cloneStruct(st, st->name));
+        if (auto* en = dynamic_cast<const EnumDecl*>(s)) return finish(cloneEnum(en, en->name));
+        if (auto* cls = dynamic_cast<const ClassDecl*>(s)) return finish(cloneClass(cls, cls->name));
+        if (auto* iface = dynamic_cast<const InterfaceDecl*>(s)) return finish(cloneInterface(iface));
         if (auto* extb = dynamic_cast<const ExtBlockDecl*>(s)) {
             auto n = std::make_unique<ExtBlockDecl>();
             n->loc = extb->loc;
             n->targetName = extb->targetName;
             n->isPublic = extb->isPublic;
             for (const auto& m : extb->methods) n->methods.push_back(cloneFunc(m.get(), m->name));
-            return n;
+            return finish(std::move(n));
         }
         if (auto* ta = dynamic_cast<const TypeAliasDecl*>(s)) {
             auto n = std::make_unique<TypeAliasDecl>();
@@ -396,7 +413,7 @@ public:
             n->name = ta->name;
             n->isPublic = ta->isPublic;
             n->targetType = cloneType(ta->targetType.get());
-            return n;
+            return finish(std::move(n));
         }
         if (auto* imp = dynamic_cast<const ImportDecl*>(s)) {
             auto n = std::make_unique<ImportDecl>();
@@ -408,7 +425,15 @@ public:
             n->items = imp->items;
             n->itemSpecs = imp->itemSpecs;
             n->alias = imp->alias;
-            return n;
+            return finish(std::move(n));
+        }
+        if (auto* ga = dynamic_cast<const GlobalAsmDecl*>(s)) {
+            auto n = std::make_unique<GlobalAsmDecl>();
+            n->loc = ga->loc;
+            n->code = ga->code;
+            n->isIntel = ga->isIntel;
+            n->isPublic = ga->isPublic;
+            return finish(std::move(n));
         }
         if (auto* td = dynamic_cast<const TestDecl*>(s)) {
             auto n = std::make_unique<TestDecl>();
@@ -416,9 +441,9 @@ public:
             n->name = td->name;
             n->isPublic = td->isPublic;
             n->body = cloneBlock(td->body.get());
-            return n;
+            return finish(std::move(n));
         }
-        return cloneStmt(s);
+        return finish(cloneStmt(s));
     }
 
     std::unique_ptr<Program> cloneProgram(const Program& prog) const {

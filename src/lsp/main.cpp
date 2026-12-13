@@ -1148,7 +1148,10 @@ const std::unordered_map<std::string, std::string>& keywordDocs() {
         {"@inline", "Function hint attribute: prefer inlining into callers"},
         {"@noinline", "Function hint attribute: prevent inlining into callers"},
         {"@export_c", "Export symbol with unmangled C ABI linkage"},
-        {"@align", "Alignment attribute (`@align(16)`) specifying byte alignment"}
+        {"@align", "Alignment attribute (`@align(16)`) specifying byte alignment"},
+        {"@target", "Conditional compilation OS filter (`@target(\"linux\")` or `@target(\"windows,macos\")`)"},
+        {"@target_arch", "Conditional compilation CPU arch filter (`@target_arch(\"x86_64\")` or `@target_arch(\"aarch64\")`)"},
+        {"Kootam", "Generic open-addressing hash set (`std/kootam`): `Kootam<T>(cap, hashFn, eqFn)`"}
     };
     return docs;
 }
@@ -3120,9 +3123,12 @@ int main(int argc, char** argv) {
             std::string resp = "{\"jsonrpc\":\"2.0\",\"id\":" + idJson +
                                ",\"result\":{\"capabilities\":{\"textDocumentSync\":1,"
                                "\"hoverProvider\":true,\"definitionProvider\":true,"
+                               "\"typeDefinitionProvider\":true,"
                                "\"referencesProvider\":true,"
                                "\"renameProvider\":{\"prepareProvider\":true},"
                                "\"inlayHintProvider\":true,"
+                               "\"codeLensProvider\":{\"resolveProvider\":false},"
+                               "\"linkedEditingRangeProvider\":true,"
                                "\"documentFormattingProvider\":true,"
                                "\"workspaceSymbolProvider\":true,"
                                "\"codeActionProvider\":true,"
@@ -4173,6 +4179,164 @@ int main(int argc, char** argv) {
                 }
             }
             sendLspMessage("{\"jsonrpc\":\"2.0\",\"id\":" + idJson + ",\"result\":{\"data\":" + dataJson + "}}");
+        } else if (method == "textDocument/typeDefinition" && !idJson.empty()) {
+            std::string locJson = "null";
+            if (const JsonVal* params = msg.get("params")) {
+                const JsonVal* td = params->get("textDocument");
+                const JsonVal* pos = params->get("position");
+                if (td && pos) {
+                    std::string docUri = td->getStr("uri");
+                    auto it = docs.find(docUri);
+                    if (it != docs.end()) {
+                        int line0 = pos->getInt("line");
+                        int char0 = pos->getInt("character");
+                        std::string word = wordAtPosition(it->second.text, line0, char0);
+                        EnclosingScopeInfo scope = findEnclosingScope(
+                            it->second.program.get(), static_cast<uint32_t>(line0 + 1), it->second.sema.get());
+
+                        iyal::TypePtr valTy;
+                        std::vector<std::string> chain;
+                        std::string tail;
+                        if (!word.empty() &&
+                            extractMemberChainAt(it->second.text, line0, char0, chain, tail, false) &&
+                            !tail.empty()) {
+                            iyal::TypePtr baseTy = resolveReceiverChain(chain, it->second, scope, modCache);
+                            while (baseTy && baseTy->kind == iyal::TypeKind::POINTER) {
+                                baseTy = baseTy->elementType;
+                            }
+                            if (baseTy) {
+                                if (baseTy->kind == iyal::TypeKind::MODULE && it->second.sema) {
+                                    for (const auto& [mName, mSym] : it->second.sema->getModuleMembers(baseTy.get())) {
+                                        if (mName == tail) {
+                                            valTy = mSym.type;
+                                            break;
+                                        }
+                                    }
+                                } else if (baseTy->fieldIndex.count(tail)) {
+                                    valTy = baseTy->fields[baseTy->fieldIndex.at(tail)].type;
+                                } else if (baseTy->methods.count(tail)) {
+                                    const auto& ft = baseTy->methods.at(tail).funcType;
+                                    valTy = (ft && ft->returnType) ? ft->returnType : ft;
+                                } else if (baseTy->enumPayloads.count(tail)) {
+                                    valTy = baseTy->enumPayloads.at(tail);
+                                } else if (baseTy->enumVariants.count(tail)) {
+                                    valTy = baseTy;
+                                }
+                            }
+                        }
+                        if (!valTy && !word.empty()) {
+                            for (auto lit = scope.locals.rbegin(); lit != scope.locals.rend(); ++lit) {
+                                if (lit->name == word) {
+                                    valTy = lit->type;
+                                    break;
+                                }
+                            }
+                        }
+                        if (!valTy && !word.empty()) {
+                            auto symIt = it->second.symbols.find(word);
+                            if (symIt != it->second.symbols.end()) {
+                                const auto& st = symIt->second.type;
+                                if (st && st->kind == iyal::TypeKind::FUNCTION && !symIt->second.isType && st->returnType) {
+                                    valTy = st->returnType;
+                                } else {
+                                    valTy = st;
+                                }
+                            }
+                        }
+                        while (valTy && (valTy->kind == iyal::TypeKind::POINTER ||
+                                         valTy->kind == iyal::TypeKind::SLICE ||
+                                         valTy->kind == iyal::TypeKind::ARRAY)) {
+                            valTy = valTy->elementType;
+                        }
+                        if (valTy && (valTy->kind == iyal::TypeKind::STRUCT ||
+                                      valTy->kind == iyal::TypeKind::CLASS ||
+                                      valTy->kind == iyal::TypeKind::ENUM ||
+                                      valTy->kind == iyal::TypeKind::INTERFACE)) {
+                            std::string typeName = valTy->name;
+                            size_t manglePos = typeName.find("__");
+                            if (manglePos != std::string::npos) {
+                                typeName = typeName.substr(0, manglePos);
+                            }
+                            auto tIt = it->second.symbols.find(typeName);
+                            if (tIt != it->second.symbols.end() && tIt->second.loc.line > 0) {
+                                const auto& tloc = tIt->second.loc;
+                                std::string targetUri = (tloc.filename == "<input>" || tloc.filename.empty())
+                                                            ? docUri
+                                                            : pathToUri(tloc.filename);
+                                locJson = "{\"uri\":\"" + jsonEscape(targetUri) +
+                                          "\",\"range\":" + lspRangeJson(tloc.line, tloc.column, typeName.size()) + "}";
+                            }
+                        }
+                    }
+                }
+            }
+            sendLspMessage("{\"jsonrpc\":\"2.0\",\"id\":" + idJson + ",\"result\":" + locJson + "}");
+        } else if (method == "textDocument/codeLens" && !idJson.empty()) {
+            std::ostringstream oss;
+            oss << "{\"jsonrpc\":\"2.0\",\"id\":" << idJson << ",\"result\":[";
+            bool firstLens = true;
+            if (const JsonVal* params = msg.get("params")) {
+                if (const JsonVal* td = params->get("textDocument")) {
+                    std::string docUri = td->getStr("uri");
+                    if (auto it = docs.find(docUri); it != docs.end() && it->second.program) {
+                        for (const auto& s : it->second.program->declarations) {
+                            if (!isDocSourceFile(s->loc.filename, it->second.path)) continue;
+                            if (auto* fn = dynamic_cast<const iyal::FuncDecl*>(s.get())) {
+                                if (fn->name == "thodakkam" && fn->loc.line > 0) {
+                                    if (!firstLens) oss << ",";
+                                    firstLens = false;
+                                    oss << "{\"range\":" << lspRangeJson(fn->loc.line, fn->loc.column, fn->name.size())
+                                        << ",\"command\":{\"title\":\"\\u25b6 Run Iyal\",\"command\":\"iyal.runFile\","
+                                        << "\"arguments\":[\"" << jsonEscape(docUri) << "\"]}}";
+                                }
+                            } else if (auto* testD = dynamic_cast<const iyal::TestDecl*>(s.get())) {
+                                if (testD->loc.line > 0) {
+                                    if (!firstLens) oss << ",";
+                                    firstLens = false;
+                                    oss << "{\"range\":" << lspRangeJson(testD->loc.line, testD->loc.column, 8)
+                                        << ",\"command\":{\"title\":\"\\u25b6 Run Test: " << jsonEscape(testD->name)
+                                        << "\",\"command\":\"iyal.testFile\","
+                                        << "\"arguments\":[\"" << jsonEscape(docUri) << "\"]}}";
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            oss << "]}";
+            sendLspMessage(oss.str());
+        } else if (method == "textDocument/linkedEditingRange" && !idJson.empty()) {
+            std::string resultJson = "null";
+            if (const JsonVal* params = msg.get("params")) {
+                const JsonVal* td = params->get("textDocument");
+                const JsonVal* pos = params->get("position");
+                if (td && pos) {
+                    std::string docUri = td->getStr("uri");
+                    auto it = docs.find(docUri);
+                    if (it != docs.end()) {
+                        ResolvedTarget tgt = resolveTargetAtCursor(
+                            it->second, docUri, pos->getInt("line"), pos->getInt("character"), modCache, exeDir);
+                        if (tgt.kind == SymbolTargetKind::Local && !tgt.name.empty()) {
+                            auto occs = collectReferencesForTarget(tgt, docs, modCache, exeDir, true, true);
+                            std::ostringstream rangesOss;
+                            rangesOss << "[";
+                            bool firstR = true;
+                            for (const auto& o : occs) {
+                                if (o.uri != docUri) continue;
+                                if (!firstR) rangesOss << ",";
+                                firstR = false;
+                                rangesOss << lspRangeJson(o.loc.line, o.loc.column, tgt.name.size());
+                            }
+                            rangesOss << "]";
+                            if (!firstR) {
+                                resultJson = "{\"ranges\":" + rangesOss.str() +
+                                             ",\"wordPattern\":\"[A-Za-z_][A-Za-z0-9_]*\"}";
+                            }
+                        }
+                    }
+                }
+            }
+            sendLspMessage("{\"jsonrpc\":\"2.0\",\"id\":" + idJson + ",\"result\":" + resultJson + "}");
         } else if (method == "shutdown" && !idJson.empty()) {
             shutdownRequested = true;
             sendLspMessage("{\"jsonrpc\":\"2.0\",\"id\":" + idJson + ",\"result\":null}");

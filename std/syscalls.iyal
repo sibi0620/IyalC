@@ -256,3 +256,240 @@ seyal ninaivuPageAlloc(bytes : u_alavu) : *ezhuthu {
 seyal ninaivuPageFree(ptr : *ezhuthu, bytes : u_alavu) : boolium {
     thiruppu ninaivuUnmap(ptr, bytes aaga en64);
 }
+
+// Pure-Iyal Linux kernel socket & reactor syscalls (x86_64 & aarch64)
+seyal packSockaddrIn(sa : *u_en32, addr_be : u_en32, port_be : u_en16) : inmai {
+    sa[0] = (2 aaga u_en32) | ((port_be aaga u_en32) << 16);
+    sa[1] = addr_be;
+    sa[2] = 0;
+    sa[3] = 0;
+}
+
+seyal amaippuSocket(domain : en32, stype : en32, proto : en32) : en64 {
+    @(target_os!() == "linux") enil {
+        edu nr : en64 = linuxSysNr(41, 198); // socket
+        edu r : en64 = syscall!(nr, domain, stype, proto);
+        @(r < 0) enil { thiruppu -1; }
+        thiruppu r;
+    }
+    thiruppu -1;
+}
+
+seyal amaippuBindIpv4(fd : en64, addr_be : u_en32, port_be : u_en16) : en32 {
+    @(target_os!() == "linux") enil {
+        edu maari sa : [u_en32; 4] = [0, 0, 0, 0];
+        packSockaddrIn(&sa[0], addr_be, port_be);
+        edu nr : en64 = linuxSysNr(49, 200); // bind
+        edu r : en64 = syscall!(nr, fd, &sa[0], 16);
+        @(r < 0) enil { thiruppu -1 aaga en32; }
+        thiruppu 0 aaga en32;
+    }
+    thiruppu -1 aaga en32;
+}
+
+seyal amaippuConnectIpv4(fd : en64, addr_be : u_en32, port_be : u_en16) : en32 {
+    @(target_os!() == "linux") enil {
+        edu maari sa : [u_en32; 4] = [0, 0, 0, 0];
+        packSockaddrIn(&sa[0], addr_be, port_be);
+        edu nr : en64 = linuxSysNr(42, 203); // connect
+        edu r : en64 = syscall!(nr, fd, &sa[0], 16);
+        @(r < 0) enil { thiruppu -1 aaga en32; }
+        thiruppu 0 aaga en32;
+    }
+    thiruppu -1 aaga en32;
+}
+
+seyal amaippuListen(fd : en64, backlog : en32) : en32 {
+    @(target_os!() == "linux") enil {
+        edu nr : en64 = linuxSysNr(50, 201); // listen
+        edu r : en64 = syscall!(nr, fd, backlog);
+        @(r < 0) enil { thiruppu -1 aaga en32; }
+        thiruppu 0 aaga en32;
+    }
+    thiruppu -1 aaga en32;
+}
+
+seyal amaippuAccept(fd : en64) : en64 {
+    @(target_os!() == "linux") enil {
+        edu nr : en64 = linuxSysNr(43, 202); // accept
+        edu r : en64 = syscall!(nr, fd, verumai, verumai);
+        @(r < 0) enil { thiruppu -1; }
+        thiruppu r;
+    }
+    thiruppu -1;
+}
+
+seyal amaippuSend(fd : en64, buf : *ezhuthu, len : en32, flags : en32 = 0 aaga en32) : en32 {
+    @(target_os!() == "linux") enil {
+        edu nr : en64 = linuxSysNr(44, 206); // sendto(fd, buf, len, flags, NULL, 0)
+        edu r : en64 = syscall!(nr, fd, buf, len, flags, verumai, 0);
+        @(r < 0) enil { thiruppu -1 aaga en32; }
+        thiruppu r aaga en32;
+    }
+    thiruppu -1 aaga en32;
+}
+
+seyal amaippuRecv(fd : en64, buf : *ezhuthu, len : en32, flags : en32 = 0 aaga en32) : en32 {
+    @(target_os!() == "linux") enil {
+        edu nr : en64 = linuxSysNr(45, 207); // recvfrom(fd, buf, len, flags, NULL, NULL)
+        edu r : en64 = syscall!(nr, fd, buf, len, flags, verumai, verumai);
+        @(r < 0) enil { thiruppu -1 aaga en32; }
+        thiruppu r aaga en32;
+    }
+    thiruppu -1 aaga en32;
+}
+
+seyal amaippuSendtoIpv4(fd : en64, buf : *ezhuthu, len : en32, addr_be : u_en32, port_be : u_en16) : en32 {
+    @(target_os!() == "linux") enil {
+        edu maari sa : [u_en32; 4] = [0, 0, 0, 0];
+        packSockaddrIn(&sa[0], addr_be, port_be);
+        edu nr : en64 = linuxSysNr(44, 206); // sendto
+        edu r : en64 = syscall!(nr, fd, buf, len, 0, &sa[0], 16);
+        @(r < 0) enil { thiruppu -1 aaga en32; }
+        thiruppu r aaga en32;
+    }
+    thiruppu -1 aaga en32;
+}
+
+seyal amaippuRecvfromIpv4(fd : en64, buf : *ezhuthu, max_len : en32,
+                          out_ip_be : *u_en32, out_port_be : *u_en16) : en32 {
+    @(target_os!() == "linux") enil {
+        edu maari sa : [u_en32; 4] = [0, 0, 0, 0];
+        edu maari alen : u_en32 = 16;
+        edu nr : en64 = linuxSysNr(45, 207); // recvfrom
+        edu r : en64 = syscall!(nr, fd, buf, max_len, 0, &sa[0], &alen);
+        @(r < 0) enil { thiruppu -1 aaga en32; }
+        @(out_ip_be != verumai) enil { *out_ip_be = sa[1]; }
+        @(out_port_be != verumai) enil { *out_port_be = ((sa[0] >> 16) & 65535) aaga u_en16; }
+        thiruppu r aaga en32;
+    }
+    thiruppu -1 aaga en32;
+}
+
+seyal amaippuSetSockOptInt(fd : en64, level : en32, optname : en32, val : en32) : en32 {
+    @(target_os!() == "linux") enil {
+        edu maari optval : en32 = val;
+        edu nr : en64 = linuxSysNr(54, 208); // setsockopt
+        edu r : en64 = syscall!(nr, fd, level, optname, &optval, 4);
+        @(r < 0) enil { thiruppu -1 aaga en32; }
+        thiruppu 0 aaga en32;
+    }
+    thiruppu -1 aaga en32;
+}
+
+seyal amaippuSetSockTimeoutsMs(fd : en64, rx_ms : en32, tx_ms : en32) : en32 {
+    @(target_os!() == "linux") enil {
+        edu nr : en64 = linuxSysNr(54, 208); // setsockopt(SOL_SOCKET=1, SO_RCVTIMEO=20 / SO_SNDTIMEO=21)
+        edu maari ok : en32 = 0;
+        @(rx_ms >= 0) enil {
+            edu maari tv : [en64; 2] = [(rx_ms / 1000) aaga en64, ((rx_ms % 1000) aaga en64) * 1000];
+            edu r1 : en64 = syscall!(nr, fd, 1, 20, &tv[0], 16);
+            @(r1 < 0) enil { ok = -1 aaga en32; }
+        }
+        @(tx_ms >= 0) enil {
+            edu maari tv2 : [en64; 2] = [(tx_ms / 1000) aaga en64, ((tx_ms % 1000) aaga en64) * 1000];
+            edu r2 : en64 = syscall!(nr, fd, 1, 21, &tv2[0], 16);
+            @(r2 < 0) enil { ok = -1 aaga en32; }
+        }
+        thiruppu ok;
+    }
+    thiruppu -1 aaga en32;
+}
+
+seyal amaippuSetNonblocking(fd : en64, enabled : boolium) : boolium {
+    @(target_os!() == "linux") enil {
+        edu nr : en64 = linuxSysNr(72, 25); // fcntl(fd, F_GETFL=3 / F_SETFL=4, flags)
+        edu flags : en64 = syscall!(nr, fd, 3, 0);
+        @(flags < 0) enil { thiruppu illai; }
+        edu nflags : en64 = enabled ? (flags | 2048) : (flags & (~2048));
+        thiruppu syscall!(nr, fd, 4, nflags) >= 0;
+    }
+    thiruppu illai;
+}
+
+seyal amaippuGetsockPort(fd : en64) : en32 {
+    @(target_os!() == "linux") enil {
+        edu maari sa : [u_en32; 4] = [0, 0, 0, 0];
+        edu maari alen : u_en32 = 16;
+        edu nr : en64 = linuxSysNr(51, 204); // getsockname
+        edu r : en64 = syscall!(nr, fd, &sa[0], &alen);
+        @(r < 0) enil { thiruppu -1 aaga en32; }
+        edu pbe : u_en32 = (sa[0] >> 16) & 65535;
+        edu phost : u_en32 = ((pbe & 255) << 8) | ((pbe >> 8) & 255);
+        thiruppu phost aaga en32;
+    }
+    thiruppu -1 aaga en32;
+}
+
+seyal amaippuPollRead(fd : en64, timeout_ms : en32) : en32 {
+    @(target_os!() == "linux") enil {
+        edu maari pfd : u_en64 = ((fd aaga u_en64) & 4294967295) | ((1 aaga u_en64) << 32); // POLLIN=1
+        edu nr : en64 = linuxSysNr(271, 73); // ppoll
+        edu maari r : en64 = 0;
+        @(timeout_ms < 0) enil {
+            r = syscall!(nr, &pfd, 1, verumai, verumai, 8);
+        } illayanil {
+            edu maari ts : [en64; 2] = [(timeout_ms / 1000) aaga en64, ((timeout_ms % 1000) aaga en64) * 1000000];
+            r = syscall!(nr, &pfd, 1, &ts[0], verumai, 8);
+        }
+        @(r < 0) enil { thiruppu -1 aaga en32; }
+        @(r == 0) enil { thiruppu 0 aaga en32; }
+        edu rev : en32 = ((pfd >> 48) & 65535) aaga en32;
+        @((rev & 1) != 0) enil { thiruppu 1 aaga en32; }
+        thiruppu 0 aaga en32;
+    }
+    thiruppu -1 aaga en32;
+}
+
+seyal amaippuPollMulti(fds : *en64, req_events : *en32, out_events : *en32,
+                       count : en32, timeout_ms : en32) : en32 {
+    @(target_os!() == "linux") enil {
+        @(count <= 0 || fds == verumai || req_events == verumai || out_events == verumai) enil {
+            thiruppu 0 aaga en32;
+        }
+        edu n : en64 = count aaga en64;
+        edu maari stack_pfds : [u_en64; 16] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        edu maari heap_pfds : *u_en64 = verumai;
+        edu maari use_pfds : *u_en64 = &stack_pfds[0];
+        @(n > 16) enil {
+            heap_pfds = ninaivuMap(n * 8) aaga *u_en64;
+            @(heap_pfds == verumai) enil { thiruppu -1 aaga en32; }
+            use_pfds = heap_pfds;
+        }
+        edu maari i : en64 = 0;
+        @(i < n) varai {
+            edu maari mut_ev : en32 = 0;
+            @((req_events[i] & 1) != 0) enil { mut_ev = mut_ev | 1; } // POLLIN
+            @((req_events[i] & 2) != 0) enil { mut_ev = mut_ev | 4; } // POLLOUT
+            use_pfds[i] = ((fds[i] aaga u_en64) & 4294967295) | (((mut_ev aaga u_en64) & 65535) << 32);
+            out_events[i] = 0;
+            i += 1;
+        }
+        edu nr : en64 = linuxSysNr(271, 73); // ppoll
+        edu maari r : en64 = 0;
+        @(timeout_ms < 0) enil {
+            r = syscall!(nr, use_pfds, n, verumai, verumai, 8);
+        } illayanil {
+            edu maari ts : [en64; 2] = [(timeout_ms / 1000) aaga en64, ((timeout_ms % 1000) aaga en64) * 1000000];
+            r = syscall!(nr, use_pfds, n, &ts[0], verumai, 8);
+        }
+        @(r > 0) enil {
+            i = 0;
+            @(i < n) varai {
+                edu rev : en32 = ((use_pfds[i] >> 48) & 65535) aaga en32;
+                edu maari mask : en32 = 0;
+                @((rev & 17) != 0) enil { mask = mask | 1; } // POLLIN(1) | POLLHUP(16)
+                @((rev & 4) != 0) enil { mask = mask | 2; }  // POLLOUT(4)
+                @((rev & 40) != 0) enil { mask = mask | 4; } // POLLERR(8) | POLLNVAL(32)
+                out_events[i] = mask;
+                i += 1;
+            }
+        }
+        @(heap_pfds != verumai) enil {
+            ninaivuUnmap(heap_pfds aaga *ezhuthu, n * 8);
+        }
+        @(r < 0) enil { thiruppu -1 aaga en32; }
+        thiruppu r aaga en32;
+    }
+    thiruppu -1 aaga en32;
+}

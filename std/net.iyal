@@ -3,13 +3,23 @@
 
 thoguppu net;
 
+@target("windows,macos,freebsd")
 serku ffi {
     socket, listen, send, recv,
     iyal_net_init, iyal_net_close, iyal_net_bind_ipv4, iyal_net_connect_ipv4,
-    iyal_net_accept, iyal_net_resolve_ipv4, iyal_net_set_nonblocking,
+    iyal_net_accept, iyal_net_set_nonblocking,
     iyal_net_set_nodelay, iyal_net_set_reuseaddr, iyal_net_set_timeout_ms,
     iyal_net_getsock_port, iyal_net_sendto_ipv4, iyal_net_recvfrom_ipv4,
     iyal_net_poll_read
+};
+serku ffi { iyal_net_resolve_ipv4 };
+@target("linux")
+serku syscalls {
+    amaippuMoodu, amaippuSocket, amaippuBindIpv4, amaippuConnectIpv4,
+    amaippuListen, amaippuAccept, amaippuSend, amaippuRecv,
+    amaippuSendtoIpv4, amaippuRecvfromIpv4, amaippuSetSockOptInt,
+    amaippuSetSockTimeoutsMs, amaippuSetNonblocking,
+    amaippuGetsockPort, amaippuPollRead
 };
 
 maradha AF_INET_IYAL     : en32 = 2;
@@ -60,32 +70,152 @@ seyal ipv4Parse(ip : sorgal) : u_en32 {
     thiruppu ipv4Pack(octets[0], octets[1], octets[2], octets[3]);
 }
 
+// Platform-specific socket backends (pure kernel syscall! on Linux; FFI on Windows/macOS)
+@target("linux")
+seyal netInitImpl() : inmai {}
+@target("windows,macos,freebsd")
+seyal netInitImpl() : inmai { iyal_net_init(); }
+
+@target("linux")
+seyal netSocketImpl(domain : en32, stype : en32) : en64 { thiruppu amaippuSocket(domain, stype, 0); }
+@target("windows,macos,freebsd")
+seyal netSocketImpl(domain : en32, stype : en32) : en64 { thiruppu socket(domain, stype, 0); }
+
+@target("linux")
+seyal netBindIpv4Impl(fd : en64, addr : u_en32, netPort : u_en16) : boolium {
+    thiruppu amaippuBindIpv4(fd, addr, netPort) == 0;
+}
+@target("windows,macos,freebsd")
+seyal netBindIpv4Impl(fd : en64, addr : u_en32, netPort : u_en16) : boolium {
+    thiruppu iyal_net_bind_ipv4(fd, addr, netPort) == 0;
+}
+
+@target("linux")
+seyal netConnectIpv4Impl(fd : en64, addr : u_en32, netPort : u_en16) : boolium {
+    thiruppu amaippuConnectIpv4(fd, addr, netPort) == 0;
+}
+@target("windows,macos,freebsd")
+seyal netConnectIpv4Impl(fd : en64, addr : u_en32, netPort : u_en16) : boolium {
+    thiruppu iyal_net_connect_ipv4(fd, addr, netPort) == 0;
+}
+
+@target("linux")
+seyal netListenImpl(fd : en64, backlog : en32) : boolium { thiruppu amaippuListen(fd, backlog) == 0; }
+@target("windows,macos,freebsd")
+seyal netListenImpl(fd : en64, backlog : en32) : boolium { thiruppu listen(fd, backlog) == 0; }
+
+@target("linux")
+seyal netAcceptImpl(fd : en64) : en64 { thiruppu amaippuAccept(fd); }
+@target("windows,macos,freebsd")
+seyal netAcceptImpl(fd : en64) : en64 { thiruppu iyal_net_accept(fd); }
+
+@target("linux")
+seyal netSendImpl(fd : en64, buf : *ezhuthu, len : en32) : en32 { thiruppu amaippuSend(fd, buf, len, 0); }
+@target("windows,macos,freebsd")
+seyal netSendImpl(fd : en64, buf : *ezhuthu, len : en32) : en32 { thiruppu send(fd, buf, len, 0); }
+
+@target("linux")
+seyal netRecvImpl(fd : en64, buf : *ezhuthu, len : en32) : en32 { thiruppu amaippuRecv(fd, buf, len, 0); }
+@target("windows,macos,freebsd")
+seyal netRecvImpl(fd : en64, buf : *ezhuthu, len : en32) : en32 { thiruppu recv(fd, buf, len, 0); }
+
+@target("linux")
+seyal netSendtoIpv4Impl(fd : en64, buf : *ezhuthu, len : en32, addr : u_en32, netPort : u_en16) : en32 {
+    thiruppu amaippuSendtoIpv4(fd, buf, len, addr, netPort);
+}
+@target("windows,macos,freebsd")
+seyal netSendtoIpv4Impl(fd : en64, buf : *ezhuthu, len : en32, addr : u_en32, netPort : u_en16) : en32 {
+    thiruppu iyal_net_sendto_ipv4(fd, buf, len, addr, netPort);
+}
+
+@target("linux")
+seyal netRecvfromIpv4Impl(fd : en64, buf : *ezhuthu, max_len : en32,
+                          out_ip_be : *u_en32, out_port_be : *u_en16) : en32 {
+    thiruppu amaippuRecvfromIpv4(fd, buf, max_len, out_ip_be, out_port_be);
+}
+@target("windows,macos,freebsd")
+seyal netRecvfromIpv4Impl(fd : en64, buf : *ezhuthu, max_len : en32,
+                          out_ip_be : *u_en32, out_port_be : *u_en16) : en32 {
+    thiruppu iyal_net_recvfrom_ipv4(fd, buf, max_len, out_ip_be, out_port_be);
+}
+
+@target("linux")
+seyal netSetNonblockingImpl(fd : en64, enabled : boolium) : boolium {
+    thiruppu amaippuSetNonblocking(fd, enabled);
+}
+@target("windows,macos,freebsd")
+seyal netSetNonblockingImpl(fd : en64, enabled : boolium) : boolium {
+    thiruppu iyal_net_set_nonblocking(fd, enabled ? (1 aaga en32) : (0 aaga en32)) == 0;
+}
+
+@target("linux")
+seyal netSetNodelayImpl(fd : en64, enabled : boolium) : boolium {
+    thiruppu amaippuSetSockOptInt(fd, 6, 1, enabled ? (1 aaga en32) : (0 aaga en32)) == 0; // IPPROTO_TCP=6, TCP_NODELAY=1
+}
+@target("windows,macos,freebsd")
+seyal netSetNodelayImpl(fd : en64, enabled : boolium) : boolium {
+    thiruppu iyal_net_set_nodelay(fd, enabled ? (1 aaga en32) : (0 aaga en32)) == 0;
+}
+
+@target("linux")
+seyal netSetReuseaddrImpl(fd : en64, enabled : boolium) : boolium {
+    thiruppu amaippuSetSockOptInt(fd, 1, 2, enabled ? (1 aaga en32) : (0 aaga en32)) == 0; // SOL_SOCKET=1, SO_REUSEADDR=2
+}
+@target("windows,macos,freebsd")
+seyal netSetReuseaddrImpl(fd : en64, enabled : boolium) : boolium {
+    thiruppu iyal_net_set_reuseaddr(fd, enabled ? (1 aaga en32) : (0 aaga en32)) == 0;
+}
+
+@target("linux")
+seyal netSetTimeoutMsImpl(fd : en64, rx_ms : en32, tx_ms : en32) : boolium {
+    thiruppu amaippuSetSockTimeoutsMs(fd, rx_ms, tx_ms) == 0;
+}
+@target("windows,macos,freebsd")
+seyal netSetTimeoutMsImpl(fd : en64, rx_ms : en32, tx_ms : en32) : boolium {
+    thiruppu iyal_net_set_timeout_ms(fd, rx_ms, tx_ms) == 0;
+}
+
+@target("linux")
+seyal netSockPortImpl(fd : en64) : en32 { thiruppu amaippuGetsockPort(fd); }
+@target("windows,macos,freebsd")
+seyal netSockPortImpl(fd : en64) : en32 { thiruppu iyal_net_getsock_port(fd); }
+
+@target("linux")
+seyal netPollReadImpl(fd : en64, timeout_ms : en32) : en32 { thiruppu amaippuPollRead(fd, timeout_ms); }
+@target("windows,macos,freebsd")
+seyal netPollReadImpl(fd : en64, timeout_ms : en32) : en32 { thiruppu iyal_net_poll_read(fd, timeout_ms); }
+
+@target("linux")
+seyal netCloseImpl(fd : en64) : inmai { amaippuMoodu(fd aaga en32); }
+@target("windows,macos,freebsd")
+seyal netCloseImpl(fd : en64) : inmai { iyal_net_close(fd); }
+
 // Shared low-level socket helpers used by both ValaiThodarbu and UdpThodarbu
 seyal sockBindIpv4(fd : en64, ip : sorgal, port : u_en16) : boolium {
     edu addr : u_en32 = ipv4Parse(ip);
     edu netPort : u_en16 = htonsIyal(port);
-    thiruppu iyal_net_bind_ipv4(fd, addr, netPort) == 0;
+    thiruppu netBindIpv4Impl(fd, addr, netPort);
 }
 
 seyal sockSetNonblocking(fd : en64, enabled : boolium) : boolium {
-    thiruppu iyal_net_set_nonblocking(fd, enabled ? (1 aaga en32) : (0 aaga en32)) == 0;
+    thiruppu netSetNonblockingImpl(fd, enabled);
 }
 
 seyal sockSetTimeoutMs(fd : en64, rx_ms : en32, tx_ms : en32) : boolium {
-    thiruppu iyal_net_set_timeout_ms(fd, rx_ms, tx_ms) == 0;
+    thiruppu netSetTimeoutMsImpl(fd, rx_ms, tx_ms);
 }
 
 seyal sockPort(fd : en64) : en32 {
-    thiruppu iyal_net_getsock_port(fd);
+    thiruppu netSockPortImpl(fd);
 }
 
 seyal sockPollRead(fd : en64, timeout_ms : en32) : en32 {
-    thiruppu iyal_net_poll_read(fd, timeout_ms);
+    thiruppu netPollReadImpl(fd, timeout_ms);
 }
 
 seyal sockClose(fd : *en64) : inmai {
     @(*fd >= 0) enil {
-        iyal_net_close(*fd);
+        netCloseImpl(*fd);
         *fd = -1;
     }
 }
@@ -97,11 +227,11 @@ vagai ValaiThodarbu vaguppu {
 
     pothu:
         uruvakku(existing_fd : en64 = -1) {
-            iyal_net_init();
+            netInitImpl();
             @(existing_fd >= 0) enil {
                 suya.fd = existing_fd;
             } illayanil {
-                suya.fd = socket(AF_INET_IYAL, SOCK_STREAM_IYAL, 0);
+                suya.fd = netSocketImpl(AF_INET_IYAL, SOCK_STREAM_IYAL);
             }
         }
 
@@ -121,7 +251,7 @@ vagai ValaiThodarbu vaguppu {
         seyal inai(ip : sorgal, port : u_en16) : boolium {
             edu addr : u_en32 = ipv4Parse(ip);
             edu net_port : u_en16 = htonsIyal(port);
-            thiruppu iyal_net_connect_ipv4(suya.fd, addr, net_port) == 0;
+            thiruppu netConnectIpv4Impl(suya.fd, addr, net_port);
         }
 
         seyal inaiHost(host : sorgal, port : u_en16) : boolium {
@@ -130,7 +260,7 @@ vagai ValaiThodarbu vaguppu {
                 thiruppu illai;
             }
             edu net_port : u_en16 = htonsIyal(port);
-            thiruppu iyal_net_connect_ipv4(suya.fd, addr, net_port) == 0;
+            thiruppu netConnectIpv4Impl(suya.fd, addr, net_port);
         }
 
         seyal setNonblocking(enabled : boolium) : boolium {
@@ -138,11 +268,11 @@ vagai ValaiThodarbu vaguppu {
         }
 
         seyal setNodelay(enabled : boolium) : boolium {
-            thiruppu iyal_net_set_nodelay(suya.fd, enabled ? (1 aaga en32) : (0 aaga en32)) == 0;
+            thiruppu netSetNodelayImpl(suya.fd, enabled);
         }
 
         seyal setReuseaddr(enabled : boolium) : boolium {
-            thiruppu iyal_net_set_reuseaddr(suya.fd, enabled ? (1 aaga en32) : (0 aaga en32)) == 0;
+            thiruppu netSetReuseaddrImpl(suya.fd, enabled);
         }
 
         seyal setTimeoutMs(rx_ms : en32, tx_ms : en32) : boolium {
@@ -162,22 +292,22 @@ vagai ValaiThodarbu vaguppu {
         }
 
         seyal kel(backlog : en32) : boolium {
-            thiruppu listen(suya.fd, backlog) == 0;
+            thiruppu netListenImpl(suya.fd, backlog);
         }
 
         seyal etru() : en64 {
-            thiruppu iyal_net_accept(suya.fd);
+            thiruppu netAcceptImpl(suya.fd);
         }
 
         // Accept and wrap client socket directly into RAII ValaiThodarbu
         seyal etruClient() : ValaiThodarbu {
-            edu cfd : en64 = iyal_net_accept(suya.fd);
+            edu cfd : en64 = netAcceptImpl(suya.fd);
             edu client := ValaiThodarbu(cfd);
             thiruppu client;
         }
 
         seyal anuppu(data : sorgal) : en32 {
-            thiruppu send(suya.fd, c_sorgal!(data), data.alavu aaga en32, 0);
+            thiruppu netSendImpl(suya.fd, c_sorgal!(data), data.alavu aaga en32);
         }
 
         // Reliable loop sending all bytes of `data`
@@ -186,7 +316,7 @@ vagai ValaiThodarbu vaguppu {
             edu maari sentTotal : u_alavu = 0;
             @(sentTotal < data.alavu) varai {
                 edu rem : en32 = (data.alavu - sentTotal) aaga en32;
-                edu n : en32 = send(suya.fd, &ptr[sentTotal], rem, 0);
+                edu n : en32 = netSendImpl(suya.fd, &ptr[sentTotal], rem);
                 @(n <= 0) enil { thiruppu illai; }
                 sentTotal += n aaga u_alavu;
             }
@@ -194,14 +324,14 @@ vagai ValaiThodarbu vaguppu {
         }
 
         seyal peru(buf : *ezhuthu, max_len : en32) : en32 {
-            thiruppu recv(suya.fd, buf, max_len, 0);
+            thiruppu netRecvImpl(suya.fd, buf, max_len);
         }
 
         // Reliable loop reading `exact_len` bytes into `buf`
         seyal recvExact(buf : *ezhuthu, exact_len : en32) : boolium {
             edu maari recvd : en32 = 0;
             @(recvd < exact_len) varai {
-                edu n : en32 = recv(suya.fd, &buf[recvd aaga u_alavu], exact_len - recvd, 0);
+                edu n : en32 = netRecvImpl(suya.fd, &buf[recvd aaga u_alavu], exact_len - recvd);
                 @(n <= 0) enil { thiruppu illai; }
                 recvd += n;
             }
@@ -219,7 +349,7 @@ vagai ValaiThodarbu vaguppu {
 
 // Pure-Iyal DNS helper -> big-endian IPv4 (returns 0 on failure)
 seyal netResolveIpv4(host : sorgal) : u_en32 {
-    iyal_net_init();
+    netInitImpl();
     edu maari out_ip : u_en32 = 0;
     @(iyal_net_resolve_ipv4(c_sorgal!(host), &out_ip) != 0) enil {
         thiruppu 0;
@@ -233,8 +363,8 @@ vagai UdpThodarbu vaguppu {
         fd : en64;
 
         uruvakku() {
-            iyal_net_init();
-            suya.fd = socket(AF_INET_IYAL, SOCK_DGRAM_IYAL, 0);
+            netInitImpl();
+            suya.fd = netSocketImpl(AF_INET_IYAL, SOCK_DGRAM_IYAL);
         }
 
         seyal seriyadhaa() : boolium {
@@ -264,7 +394,7 @@ vagai UdpThodarbu vaguppu {
         seyal anuppuTo(ip : sorgal, port : u_en16, buf : *ezhuthu, len : en32) : en32 {
             edu addr : u_en32 = ipv4Parse(ip);
             edu net_port : u_en16 = htonsIyal(port);
-            thiruppu iyal_net_sendto_ipv4(suya.fd, buf, len, addr, net_port);
+            thiruppu netSendtoIpv4Impl(suya.fd, buf, len, addr, net_port);
         }
 
         seyal anuppuSorgalTo(ip : sorgal, port : u_en16, data : sorgal) : en32 {
@@ -273,7 +403,7 @@ vagai UdpThodarbu vaguppu {
 
         seyal peruFrom(buf : *ezhuthu, max_len : en32, out_ip_be : *u_en32, out_port_host : *u_en16) : en32 {
             edu maari raw_port : u_en16 = 0;
-            edu n : en32 = iyal_net_recvfrom_ipv4(suya.fd, buf, max_len, out_ip_be, &raw_port);
+            edu n : en32 = netRecvfromIpv4Impl(suya.fd, buf, max_len, out_ip_be, &raw_port);
             @(n >= 0 && out_port_host != verumai) enil {
                 *out_port_host = ntohsIyal(raw_port);
             }

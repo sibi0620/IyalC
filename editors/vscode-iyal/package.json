@@ -3,7 +3,7 @@
   "displayName": "Iyal Language Support & Theme",
   "publisher": "iyal-lang",
   "description": "Syntax highlighting, snippets, formatter/LSP settings, and Iyal Dark color theme for Iyal (.iyal)",
-  "version": "0.16.0",
+  "version": "0.17.0",
   "icon": "images/icon.png",
   "main": "./extension.js",
   "activationEvents": [
@@ -77,6 +77,16 @@
         }
       }
     },
+    "commands": [
+      {
+        "command": "iyal.runFile",
+        "title": "Iyal: Run Current File"
+      },
+      {
+        "command": "iyal.testFile",
+        "title": "Iyal: Run Tests in Current File"
+      }
+    ],
     "themes": [
       {
         "label": "Iyal Dark",

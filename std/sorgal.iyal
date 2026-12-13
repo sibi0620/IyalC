@@ -274,6 +274,10 @@ vagai SorgalValar vaguppu {
             }
         }
 
+        seyal clear() : inmai {
+            suya.azhikkavum();
+        }
+
         seyal sorgalAakku() : sorgal {
             edu out : *ezhuthu = ninaivuPudhu(suya.len + 1);
             edu maari i : u_alavu = 0;
@@ -418,4 +422,31 @@ seyal sorgalPadRight(s : sorgal, width : en64, padCh : ezhuthu = ' ') : sorgal {
         i += 1;
     }
     thiruppu sb.sorgalAakku();
+}
+
+// Count UTF-8 codepoints (ignoring continuation bytes 10xxxxxx) ("sorgalUtf8Len")
+seyal sorgalUtf8Len(s : sorgal) : u_alavu {
+    edu maari count : u_alavu = 0;
+    edu maari i : u_alavu = 0;
+    @(i < s.alavu) varai {
+        edu b : u_en8 = s[i] aaga u_en8;
+        @((b & 192) != 128) enil {
+            count += 1;
+        }
+        i += 1;
+    }
+    thiruppu count;
+}
+
+// Count occurrences of byte character `ch` in `s` ("sorgalCount")
+seyal sorgalCount(s : sorgal, ch : ezhuthu) : en64 {
+    edu maari count : en64 = 0;
+    edu maari i : u_alavu = 0;
+    @(i < s.alavu) varai {
+        @(s[i] == ch) enil {
+            count += 1;
+        }
+        i += 1;
+    }
+    thiruppu count;
 }

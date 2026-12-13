@@ -81,6 +81,7 @@ iyalc hello.iyal -O2 -o hello
 | `iyalc build` | Build the current project using `iyal.toml` |
 | `iyalc run [-- args...]` | Build and run the project, forwarding CLI args after `--` |
 | `iyalc test [file\|dir]` | Discover and execute `sothanai` unit test blocks |
+| `iyalc check [file]` | Parse and type-check without emitting binaries (`--check`) |
 | `iyalc clean` | Remove `.iyal-cache` and generated build artifacts |
 | `iyalc fmt [args...]` | Invoke `iyal-fmt` on the project |
 | `iyalc bindgen <hdr.h>` | Generate `.iyal` FFI bindings (and optional C shim) from a C header |
@@ -91,7 +92,8 @@ iyalc hello.iyal -O2 -o hello
 |---|---|
 | `-o <file>` | Output binary, object, archive, shared library, or IR path |
 | `-O0`, `-O1`, `-O2`, `-O3` | Optimization level (default `-O0`) |
-| `-v`, `--version` | Show compiler version (`iyalc 0.16.0`) |
+| `-v`, `--version` | Show compiler version (`iyalc 0.17.0`) |
+| `--check` | Parse and type-check without code generation |
 | `-g` | Emit DWARF debug information |
 | `--run` | Execute directly in memory via LLVM ORC JIT (no disk linker needed) |
 | `--test` | Compile and run `sothanai` blocks inside `<input.iyal>` |
