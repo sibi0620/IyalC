@@ -336,6 +336,17 @@ edu buf : [en64; ctFib(5)] = [1, 2, 3, 4, 5];
   - `asm!("nop")` or `asm!("template", "constraints" [, operands...])` -> `en64` (emits AT&T `llvm::InlineAsm`)
   - `asm_intel!("template" [, "constraints" [, operands...]])` -> `en64` (emits Intel-dialect `llvm::InlineAsm`)
   - `asm_global!("...")` / `asm_global_intel!("...")` at file or module scope (emits module-level assembly via LLVM `ModuleInlineAsm`).
+- **Formatting & compile-time reflection (`v0.18.0`):**
+  - `format!(fmt, args...)` -> heap-allocated `sorgal` with Jai-style `%` formatting
+  - `type_name!(TypeOrExpr)` -> compile-time `sorgal` type name
+  - `field_count!(TypeOrExpr)` -> compile-time `u_alavu` struct/class field count
+
+### Modern Ergonomics & Control Flow (`v0.18.0`)
+- **Literals:** Numeric `_` separators (`1_000_000`, `0xFF_00`), explicit numeric type suffixes (`42u8`, `100i32`, `3.5f32`, `7en16`, `9u_alavu`), array repeat literals (`[0u8; 32]`), multiline strings (`"""..."""`, `$"""..."""`), and raw strings (`r"..."`, `r"""..."""`).
+- **Pattern Binding & Let-Else:** `@(edu Pat := expr) enil`, `@(edu Pat := expr) varai`, and `edu Pat := expr illayanil { ...; }` (refutable destructuring with diverging fallback).
+- **Expression-Oriented Control Flow:** Blocks `{ ...; tail }`, `enil` chains, and `poruthu` (`nilai Pat => expr`) evaluate to values.
+- **Deep Patterns & Generic Aliases:** Nested tuple `(a, b)`, struct `Point { x: 0, y }`, and wildcard `_` patterns in `poruthu` and `edu` bindings; generic type aliases `vagai Alias<T> = Target<T>;`.
+- **Labeled Loops & Errdefer:** `@outer: ovvoru / ovvondraga / varai / sei` paired with `niruthu @outer;` / `thodaru @outer;`, plus `mudivil?` (`errdefer`) executing only on error returns (`Mudivu.Err` / `Thervu.Illai`) or `?` propagation.
 
 ---
 

@@ -181,12 +181,15 @@ namespace iyal
         deferScopes_.emplace_back();
     }
 
-    void CodeGen::emitScopeDefers(const std::vector<CleanupItem> &defers, llvm::Value *skipObjPtr)
+    void CodeGen::emitScopeDefers(const std::vector<CleanupItem> &defers, llvm::Value *skipObjPtr,
+                                  bool isErrorReturn)
     {
         for (auto it = defers.rbegin(); it != defers.rend(); ++it)
         {
             if (builder_->GetInsertBlock()->hasTerminator())
                 break;
+            if (it->onErrorOnly && !isErrorReturn)
+                continue;
             if (it->deferStmt)
             {
                 genStmt(it->deferStmt);
@@ -198,14 +201,27 @@ namespace iyal
         }
     }
 
-    void CodeGen::emitAllDefers(llvm::Value *skipObjPtr)
+    bool CodeGen::hasActiveErrDefers() const
+    {
+        for (const auto &scope : deferScopes_)
+        {
+            for (const auto &item : scope)
+            {
+                if (item.onErrorOnly)
+                    return true;
+            }
+        }
+        return false;
+    }
+
+    void CodeGen::emitAllDefers(llvm::Value *skipObjPtr, bool isErrorReturn)
     {
         for (size_t i = deferScopes_.size(); i > 0; --i)
         {
             if (deferScopes_[i - 1].empty())
                 continue;
             auto defers = deferScopes_[i - 1];
-            emitScopeDefers(defers, skipObjPtr);
+            emitScopeDefers(defers, skipObjPtr, isErrorReturn);
         }
     }
 
@@ -217,7 +233,7 @@ namespace iyal
             deferScopes_.pop_back();
             if (emitDefers && !builder_->GetInsertBlock()->hasTerminator())
             {
-                emitScopeDefers(defers);
+                emitScopeDefers(defers, nullptr, false);
             }
         }
         if (!namedValues_.empty())
@@ -1703,20 +1719,57 @@ namespace iyal
         popScope();
     }
 
-    void CodeGen::genBlock(const BlockStmt *block, bool createScope)
+    llvm::Value *CodeGen::genBlockValue(const BlockStmt *block, const TypePtr &resultTy, bool createScope)
     {
         if (!block)
-            return;
+            return nullptr;
         if (createScope)
             pushScope();
-        for (const auto &s : block->statements)
+        bool wantVal = (resultTy && resultTy->kind != TypeKind::INMAI);
+        llvm::Value *resVal = nullptr;
+        for (size_t idx = 0; idx < block->statements.size(); ++idx)
         {
             if (builder_->GetInsertBlock()->hasTerminator())
                 break;
-            genStmt(s.get());
+            const Stmt *s = block->statements[idx].get();
+            bool isLastWithoutTail = (wantVal && !block->tailExpr && idx + 1 == block->statements.size());
+            if (isLastWithoutTail)
+            {
+                if (auto *ifs = dynamic_cast<const IfStmt *>(s))
+                {
+                    resVal = genIfValue(ifs, resultTy);
+                    break;
+                }
+                if (auto *ms = dynamic_cast<const MatchStmt *>(s))
+                {
+                    resVal = genMatchValue(ms, resultTy);
+                    break;
+                }
+                if (auto *nb = dynamic_cast<const BlockStmt *>(s))
+                {
+                    resVal = genBlockValue(nb, resultTy, true);
+                    break;
+                }
+            }
+            genStmt(s);
+        }
+        if (block->tailExpr && !builder_->GetInsertBlock()->hasTerminator())
+        {
+            resVal = genExpr(block->tailExpr.get());
+            if (resVal && wantVal)
+            {
+                resVal = coerceValue(resVal, sema_.getExprType(block->tailExpr.get()),
+                                     toLLVMType(resultTy), block->tailExpr.get(), resultTy);
+            }
         }
         if (createScope)
             popScope();
+        return resVal;
+    }
+
+    void CodeGen::genBlock(const BlockStmt *block, bool createScope)
+    {
+        (void)genBlockValue(block, nullptr, createScope);
     }
 
     void CodeGen::genStmt(const Stmt *stmt)
@@ -1744,12 +1797,17 @@ namespace iyal
         {
             genExpr(es->expr.get());
         }
+        else if (auto *le = dynamic_cast<const LetElseStmt *>(stmt))
+        {
+            genLetElseStmt(le);
+        }
         else if (auto *ds = dynamic_cast<const DeferStmt *>(stmt))
         {
             if (!deferScopes_.empty())
             {
                 CleanupItem item;
                 item.deferStmt = ds->action.get();
+                item.onErrorOnly = ds->onErrorOnly;
                 deferScopes_.back().push_back(item);
             }
         }
@@ -1812,7 +1870,33 @@ namespace iyal
                 v = coerceValue(v, sema_.getExprType(rs->value.get()), curFn->getReturnType(),
                                 rs->value.get(), currentReturnType_);
             }
-            emitAllDefers(skipObjPtr);
+            if (v && hasActiveErrDefers() && currentReturnType_ &&
+                currentReturnType_->kind == TypeKind::ENUM && currentReturnType_->isTaggedUnion())
+            {
+                std::string okName = currentReturnType_->enumPayloads.count("Ok")        ? "Ok"
+                                     : currentReturnType_->enumPayloads.count("Ulladhu") ? "Ulladhu"
+                                                                                         : "";
+                if (!okName.empty() && currentReturnType_->enumVariants.count(okName))
+                {
+                    llvm::Function *curFn = builder_->GetInsertBlock()->getParent();
+                    int64_t okTag = currentReturnType_->enumVariants.at(okName);
+                    llvm::Value *tag = builder_->CreateExtractValue(v, 0, "ret.tag");
+                    llvm::Value *isErr = builder_->CreateICmpNE(tag, llvm::ConstantInt::get(i64Ty_, okTag));
+                    llvm::BasicBlock *errBB = llvm::BasicBlock::Create(*ctx_, "ret.errdefer", curFn);
+                    llvm::BasicBlock *okBB = llvm::BasicBlock::Create(*ctx_, "ret.okdefer", curFn);
+                    builder_->CreateCondBr(isErr, errBB, okBB);
+
+                    builder_->SetInsertPoint(errBB);
+                    emitAllDefers(skipObjPtr, true);
+                    builder_->CreateRet(v);
+
+                    builder_->SetInsertPoint(okBB);
+                    emitAllDefers(skipObjPtr, false);
+                    builder_->CreateRet(v);
+                    return;
+                }
+            }
+            emitAllDefers(skipObjPtr, false);
             if (v)
             {
                 builder_->CreateRet(v);
@@ -1822,15 +1906,43 @@ namespace iyal
                 builder_->CreateRetVoid();
             }
         }
-        else if (dynamic_cast<const BreakStmt *>(stmt))
+        else if (auto *br = dynamic_cast<const BreakStmt *>(stmt))
         {
             if (!loopStack_.empty())
-                builder_->CreateBr(loopStack_.back().breakBB);
+            {
+                llvm::BasicBlock *targetBB = loopStack_.back().breakBB;
+                if (!br->label.empty())
+                {
+                    for (auto it = loopStack_.rbegin(); it != loopStack_.rend(); ++it)
+                    {
+                        if (it->label == br->label)
+                        {
+                            targetBB = it->breakBB;
+                            break;
+                        }
+                    }
+                }
+                builder_->CreateBr(targetBB);
+            }
         }
-        else if (dynamic_cast<const ContinueStmt *>(stmt))
+        else if (auto *cont = dynamic_cast<const ContinueStmt *>(stmt))
         {
             if (!loopStack_.empty())
-                builder_->CreateBr(loopStack_.back().continueBB);
+            {
+                llvm::BasicBlock *targetBB = loopStack_.back().continueBB;
+                if (!cont->label.empty())
+                {
+                    for (auto it = loopStack_.rbegin(); it != loopStack_.rend(); ++it)
+                    {
+                        if (it->label == cont->label)
+                        {
+                            targetBB = it->continueBB;
+                            break;
+                        }
+                    }
+                }
+                builder_->CreateBr(targetBB);
+            }
         }
         else if (dynamic_cast<const StructDecl *>(stmt) ||
                  dynamic_cast<const EnumDecl *>(stmt) ||
@@ -2096,23 +2208,170 @@ namespace iyal
         return std::nullopt;
     }
 
-    void CodeGen::genIf(const IfStmt *stmt)
+    void CodeGen::emitPatternMatchAndBind(const Expr *pat, const TypePtr &scrTy,
+                                          llvm::Value *scrVal, llvm::BasicBlock *failBB,
+                                          bool allowBareIdentBind)
     {
+        if (!pat || !scrTy || scrTy->kind == TypeKind::ERROR_TYPE)
+            return;
+        llvm::Function *fn = builder_->GetInsertBlock()->getParent();
+
+        if (auto *id = dynamic_cast<const IdentExpr *>(pat))
+        {
+            if (id->name == "_")
+                return;
+            if (scrTy->kind == TypeKind::ENUM && scrTy->enumVariants.count(id->name) && !lookupVar(id->name))
+            {
+                llvm::Value *scrTag = scrTy->isTaggedUnion()
+                                          ? builder_->CreateExtractValue(scrVal, 0, "pat.tag")
+                                          : scrVal;
+                int64_t tVal = scrTy->enumVariants.at(id->name);
+                llvm::Value *eq = builder_->CreateICmpEQ(scrTag, llvm::ConstantInt::get(i64Ty_, tVal));
+                llvm::BasicBlock *okBB = llvm::BasicBlock::Create(*ctx_, "pat.enum.ok", fn);
+                builder_->CreateCondBr(eq, okBB, failBB);
+                builder_->SetInsertPoint(okBB);
+                return;
+            }
+            if (allowBareIdentBind)
+            {
+                llvm::Type *vLLVM = scrVal->getType();
+                llvm::AllocaInst *alloca = createEntryAlloca(fn, vLLVM, id->name);
+                builder_->CreateStore(scrVal, alloca);
+                (*namedValues_.rbegin())[id->name] = VarSlot{alloca, vLLVM, scrTy};
+                return;
+            }
+            llvm::Value *pVal = genExpr(pat);
+            llvm::Value *eq = (scrTy->kind == TypeKind::SORGAL)
+                                  ? emitSorgalEquals(scrVal, pVal)
+                                  : builder_->CreateICmpEQ(scrVal, coerceValue(pVal, sema_.getExprType(pat), scrVal->getType(), pat, scrTy));
+            llvm::BasicBlock *okBB = llvm::BasicBlock::Create(*ctx_, "pat.id.ok", fn);
+            builder_->CreateCondBr(eq, okBB, failBB);
+            builder_->SetInsertPoint(okBB);
+            return;
+        }
+        if (auto *tl = dynamic_cast<const TupleLitExpr *>(pat))
+        {
+            for (size_t i = 0; i < tl->elements.size() && i < scrTy->tupleElements.size(); ++i)
+            {
+                llvm::Value *elVal = builder_->CreateExtractValue(scrVal, static_cast<unsigned>(i));
+                emitPatternMatchAndBind(tl->elements[i].get(), scrTy->tupleElements[i], elVal, failBB, true);
+            }
+            return;
+        }
+        if (auto *sl = dynamic_cast<const StructLitExpr *>(pat))
+        {
+            for (const auto &fi : sl->fields)
+            {
+                auto fIt = scrTy->fieldIndex.find(fi.name);
+                if (fIt == scrTy->fieldIndex.end())
+                    continue;
+                size_t idx = fIt->second;
+                llvm::Value *fVal = builder_->CreateExtractValue(scrVal, static_cast<unsigned>(idx));
+                emitPatternMatchAndBind(fi.value.get(), scrTy->fields[idx].type, fVal, failBB, true);
+            }
+            return;
+        }
+        if (scrTy->kind == TypeKind::ENUM)
+        {
+            if (auto *call = dynamic_cast<const CallExpr *>(pat))
+            {
+                std::string variant;
+                if (auto *mem = dynamic_cast<const MemberExpr *>(call->callee.get()))
+                    variant = mem->member;
+                else if (auto *cid = dynamic_cast<const IdentExpr *>(call->callee.get()))
+                    variant = cid->name;
+                if (!variant.empty() && scrTy->enumVariants.count(variant))
+                {
+                    llvm::Value *scrTag = scrTy->isTaggedUnion()
+                                              ? builder_->CreateExtractValue(scrVal, 0, "pat.tag")
+                                              : scrVal;
+                    llvm::Value *eq = builder_->CreateICmpEQ(
+                        scrTag, llvm::ConstantInt::get(i64Ty_, scrTy->enumVariants.at(variant)));
+                    llvm::BasicBlock *okBB = llvm::BasicBlock::Create(*ctx_, "pat.tag.ok", fn);
+                    builder_->CreateCondBr(eq, okBB, failBB);
+                    builder_->SetInsertPoint(okBB);
+
+                    if (scrTy->isTaggedUnion() && scrTy->enumPayloads.count(variant) && call->args.size() == 1)
+                    {
+                        llvm::Type *uLLVM = toLLVMType(scrTy);
+                        llvm::AllocaInst *tmp = createEntryAlloca(fn, uLLVM, "pat.union");
+                        builder_->CreateStore(scrVal, tmp);
+                        TypePtr pTy = scrTy->enumPayloads.at(variant);
+                        llvm::Type *pLLVM = toLLVMType(pTy);
+                        llvm::Value *payPtr = builder_->CreateStructGEP(uLLVM, tmp, 1);
+                        llvm::Value *payVal = builder_->CreateLoad(pLLVM, payPtr);
+                        emitPatternMatchAndBind(call->args[0].get(), pTy, payVal, failBB, true);
+                    }
+                    return;
+                }
+            }
+            else if (auto *mem = dynamic_cast<const MemberExpr *>(pat))
+            {
+                if (scrTy->enumVariants.count(mem->member))
+                {
+                    llvm::Value *scrTag = scrTy->isTaggedUnion()
+                                              ? builder_->CreateExtractValue(scrVal, 0, "pat.tag")
+                                              : scrVal;
+                    llvm::Value *eq = builder_->CreateICmpEQ(
+                        scrTag, llvm::ConstantInt::get(i64Ty_, scrTy->enumVariants.at(mem->member)));
+                    llvm::BasicBlock *okBB = llvm::BasicBlock::Create(*ctx_, "pat.enum.ok", fn);
+                    builder_->CreateCondBr(eq, okBB, failBB);
+                    builder_->SetInsertPoint(okBB);
+                    return;
+                }
+            }
+        }
+        llvm::Value *patVal = genExpr(pat);
+        llvm::Value *eq = (scrTy->kind == TypeKind::SORGAL)
+                              ? emitSorgalEquals(scrVal, patVal)
+                              : (scrTy->isFloat()
+                                     ? builder_->CreateFCmpOEQ(scrVal, coerceValue(patVal, sema_.getExprType(pat), scrVal->getType(), pat, scrTy))
+                                     : builder_->CreateICmpEQ(scrVal, coerceValue(patVal, sema_.getExprType(pat), scrVal->getType(), pat, scrTy)));
+        llvm::BasicBlock *okBB = llvm::BasicBlock::Create(*ctx_, "pat.lit.ok", fn);
+        builder_->CreateCondBr(eq, okBB, failBB);
+        builder_->SetInsertPoint(okBB);
+    }
+
+    void CodeGen::genLetElseStmt(const LetElseStmt *stmt)
+    {
+        llvm::Function *fn = builder_->GetInsertBlock()->getParent();
+        TypePtr scrTy = sema_.getExprType(stmt->scrutinee.get());
+        llvm::Value *scrVal = genExpr(stmt->scrutinee.get());
+        llvm::BasicBlock *elseBB = llvm::BasicBlock::Create(*ctx_, "let.else", fn);
+        emitPatternMatchAndBind(stmt->pattern.get(), scrTy, scrVal, elseBB, true);
+        llvm::BasicBlock *contBB = llvm::BasicBlock::Create(*ctx_, "let.ok", fn);
+        builder_->CreateBr(contBB);
+
+        builder_->SetInsertPoint(elseBB);
+        if (stmt->elseBlock)
+            genBlock(stmt->elseBlock.get(), true);
+        if (!builder_->GetInsertBlock()->hasTerminator())
+            builder_->CreateUnreachable();
+
+        builder_->SetInsertPoint(contBB);
+    }
+
+    llvm::Value *CodeGen::genIfValue(const IfStmt *stmt, const TypePtr &resultTy)
+    {
+        bool wantVal = (resultTy && resultTy->kind != TypeKind::INMAI);
         std::vector<const IfBranch *> activeBranches;
         bool hasAlwaysTrue = false;
         auto considerBranch = [&](const IfBranch *br)
         {
             if (hasAlwaysTrue)
                 return;
-            auto cv = evalTargetCond(br->condition.get());
-            if (cv)
+            if (!br->letPattern)
             {
-                if (*cv)
+                auto cv = evalTargetCond(br->condition.get());
+                if (cv)
                 {
-                    activeBranches.push_back(br);
-                    hasAlwaysTrue = true;
+                    if (*cv)
+                    {
+                        activeBranches.push_back(br);
+                        hasAlwaysTrue = true;
+                    }
+                    return; // skip statically false branch
                 }
-                return; // skip statically false branch
             }
             activeBranches.push_back(br);
         };
@@ -2122,52 +2381,82 @@ namespace iyal
 
         if (activeBranches.empty())
         {
-            if (stmt->elseBranch)
-                genBlock(stmt->elseBranch.get(), true);
-            return;
+            return stmt->elseBranch ? genBlockValue(stmt->elseBranch.get(), resultTy, true) : nullptr;
         }
-        if (activeBranches.size() == 1 && hasAlwaysTrue)
+        if (activeBranches.size() == 1 && hasAlwaysTrue && !activeBranches[0]->letPattern)
         {
-            genBlock(activeBranches[0]->body.get(), true);
-            return;
+            return genBlockValue(activeBranches[0]->body.get(), resultTy, true);
         }
 
         llvm::Function *fn = builder_->GetInsertBlock()->getParent();
+        llvm::Type *resLLVM = wantVal ? toLLVMType(resultTy) : nullptr;
+        llvm::AllocaInst *resSlot = wantVal ? createEntryAlloca(fn, resLLVM, "enil.res") : nullptr;
         llvm::BasicBlock *mergeBB = llvm::BasicBlock::Create(*ctx_, "enil.merge", fn);
 
         for (size_t idx = 0; idx < activeBranches.size(); ++idx)
         {
             const IfBranch *br = activeBranches[idx];
-            auto cv = evalTargetCond(br->condition.get());
-            if (cv && *cv)
+            if (!br->letPattern)
             {
-                genBlock(br->body.get(), true);
-                if (!builder_->GetInsertBlock()->hasTerminator())
-                    builder_->CreateBr(mergeBB);
-                builder_->SetInsertPoint(mergeBB);
-                return;
+                auto cv = evalTargetCond(br->condition.get());
+                if (cv && *cv)
+                {
+                    llvm::Value *bv = genBlockValue(br->body.get(), resultTy, true);
+                    if (resSlot && bv && !builder_->GetInsertBlock()->hasTerminator())
+                        builder_->CreateStore(bv, resSlot);
+                    if (!builder_->GetInsertBlock()->hasTerminator())
+                        builder_->CreateBr(mergeBB);
+                    builder_->SetInsertPoint(mergeBB);
+                    return resSlot ? builder_->CreateLoad(resLLVM, resSlot) : nullptr;
+                }
             }
             llvm::BasicBlock *thenBB = llvm::BasicBlock::Create(*ctx_, idx == 0 ? "enil.then" : "allathu.then", fn);
             llvm::BasicBlock *nextBB = llvm::BasicBlock::Create(*ctx_, idx == 0 ? "enil.next" : "allathu.next", fn);
-            llvm::Value *cond = genExpr(br->condition.get());
-            builder_->CreateCondBr(cond, thenBB, nextBB);
-
-            builder_->SetInsertPoint(thenBB);
-            genBlock(br->body.get(), true);
-            if (!builder_->GetInsertBlock()->hasTerminator())
-                builder_->CreateBr(mergeBB);
-
+            if (br->letPattern)
+            {
+                TypePtr scrTy = sema_.getExprType(br->condition.get());
+                llvm::Value *scrVal = genExpr(br->condition.get());
+                pushScope();
+                emitPatternMatchAndBind(br->letPattern.get(), scrTy, scrVal, nextBB, true);
+                builder_->CreateBr(thenBB);
+                builder_->SetInsertPoint(thenBB);
+                llvm::Value *bv = genBlockValue(br->body.get(), resultTy, false);
+                if (resSlot && bv && !builder_->GetInsertBlock()->hasTerminator())
+                    builder_->CreateStore(bv, resSlot);
+                popScope();
+                if (!builder_->GetInsertBlock()->hasTerminator())
+                    builder_->CreateBr(mergeBB);
+            }
+            else
+            {
+                llvm::Value *cond = genExpr(br->condition.get());
+                builder_->CreateCondBr(cond, thenBB, nextBB);
+                builder_->SetInsertPoint(thenBB);
+                llvm::Value *bv = genBlockValue(br->body.get(), resultTy, true);
+                if (resSlot && bv && !builder_->GetInsertBlock()->hasTerminator())
+                    builder_->CreateStore(bv, resSlot);
+                if (!builder_->GetInsertBlock()->hasTerminator())
+                    builder_->CreateBr(mergeBB);
+            }
             builder_->SetInsertPoint(nextBB);
         }
 
         if (stmt->elseBranch)
         {
-            genBlock(stmt->elseBranch.get(), true);
+            llvm::Value *ev = genBlockValue(stmt->elseBranch.get(), resultTy, true);
+            if (resSlot && ev && !builder_->GetInsertBlock()->hasTerminator())
+                builder_->CreateStore(ev, resSlot);
         }
         if (!builder_->GetInsertBlock()->hasTerminator())
             builder_->CreateBr(mergeBB);
 
         builder_->SetInsertPoint(mergeBB);
+        return resSlot ? builder_->CreateLoad(resLLVM, resSlot) : nullptr;
+    }
+
+    void CodeGen::genIf(const IfStmt *stmt)
+    {
+        (void)genIfValue(stmt, nullptr);
     }
 
     void CodeGen::genWhile(const WhileStmt *stmt)
@@ -2179,11 +2468,28 @@ namespace iyal
 
         builder_->CreateBr(condBB);
         builder_->SetInsertPoint(condBB);
+        if (stmt->letPattern)
+        {
+            TypePtr scrTy = sema_.getExprType(stmt->condition.get());
+            llvm::Value *scrVal = genExpr(stmt->condition.get());
+            pushScope();
+            emitPatternMatchAndBind(stmt->letPattern.get(), scrTy, scrVal, afterBB, true);
+            builder_->CreateBr(bodyBB);
+            builder_->SetInsertPoint(bodyBB);
+            loopStack_.push_back({condBB, afterBB, stmt->label});
+            genBlock(stmt->body.get(), false);
+            loopStack_.pop_back();
+            popScope();
+            if (!builder_->GetInsertBlock()->hasTerminator())
+                builder_->CreateBr(condBB);
+            builder_->SetInsertPoint(afterBB);
+            return;
+        }
         llvm::Value *condVal = genExpr(stmt->condition.get());
         builder_->CreateCondBr(condVal, bodyBB, afterBB);
 
         builder_->SetInsertPoint(bodyBB);
-        loopStack_.push_back({condBB, afterBB});
+        loopStack_.push_back({condBB, afterBB, stmt->label});
         genBlock(stmt->body.get(), true);
         loopStack_.pop_back();
         if (!builder_->GetInsertBlock()->hasTerminator())
@@ -2201,7 +2507,7 @@ namespace iyal
 
         builder_->CreateBr(bodyBB);
         builder_->SetInsertPoint(bodyBB);
-        loopStack_.push_back({condBB, afterBB});
+        loopStack_.push_back({condBB, afterBB, stmt->label});
         genBlock(stmt->body.get(), true);
         loopStack_.pop_back();
         if (!builder_->GetInsertBlock()->hasTerminator())
@@ -2238,7 +2544,7 @@ namespace iyal
         }
 
         builder_->SetInsertPoint(bodyBB);
-        loopStack_.push_back({stepBB, afterBB});
+        loopStack_.push_back({stepBB, afterBB, stmt->label});
         genBlock(stmt->body.get(), false);
         loopStack_.pop_back();
         if (!builder_->GetInsertBlock()->hasTerminator())
@@ -2354,7 +2660,7 @@ namespace iyal
             builder_->SetInsertPoint(bodyBB);
             llvm::Value *curIter = builder_->CreateLoad(i64Ty_, iterAlloca);
             storeLoopVars(curIter, curVal, collTy, loopAllocas);
-            loopStack_.push_back({stepBB, afterBB});
+            loopStack_.push_back({stepBB, afterBB, stmt->label});
             genBlock(stmt->body.get(), false);
             loopStack_.pop_back();
             if (!builder_->GetInsertBlock()->hasTerminator())
@@ -2428,7 +2734,7 @@ namespace iyal
                 llvm::Value *callIdx = coerceValue(curIdx, lenIyalTy, getFn->getFunctionType()->getParamType(1), nullptr, idxParamTy);
                 llvm::Value *elemVal = builder_->CreateCall(getFn, {objPtr, callIdx});
                 storeLoopVars(curIdx, elemVal, elemTy, loopAllocas);
-                loopStack_.push_back({stepBB, afterBB});
+                loopStack_.push_back({stepBB, afterBB, stmt->label});
                 genBlock(stmt->body.get(), false);
                 loopStack_.pop_back();
                 if (!builder_->GetInsertBlock()->hasTerminator())
@@ -2481,7 +2787,7 @@ namespace iyal
             llvm::Value *elemPtr = builder_->CreateGEP(elemLLVM, seqPtr, curIdx);
             llvm::Value *elemVal = builder_->CreateLoad(elemLLVM, elemPtr);
             storeLoopVars(curIdx, elemVal, elemTy, loopAllocas);
-            loopStack_.push_back({stepBB, afterBB});
+            loopStack_.push_back({stepBB, afterBB, stmt->label});
             genBlock(stmt->body.get(), false);
             loopStack_.pop_back();
             if (!builder_->GetInsertBlock()->hasTerminator())
@@ -2534,7 +2840,7 @@ namespace iyal
         llvm::Value *elemVal = builder_->CreateLoad(elemLLVM, elemPtr);
         storeLoopVars(curIdx, elemVal, collTy->elementType, loopAllocas);
 
-        loopStack_.push_back({stepBB, afterBB});
+        loopStack_.push_back({stepBB, afterBB, stmt->label});
         genBlock(stmt->body.get(), false);
         loopStack_.pop_back();
         if (!builder_->GetInsertBlock()->hasTerminator())
@@ -2551,70 +2857,28 @@ namespace iyal
         popScope();
     }
 
-    void CodeGen::genMatch(const MatchStmt *stmt)
+    llvm::Value *CodeGen::genMatchValue(const MatchStmt *stmt, const TypePtr &resultTy)
     {
+        bool wantVal = (resultTy && resultTy->kind != TypeKind::INMAI);
         llvm::Function *fn = builder_->GetInsertBlock()->getParent();
         TypePtr scrTy = sema_.getExprType(stmt->scrutinee.get());
         llvm::Value *scr = genExpr(stmt->scrutinee.get());
+        llvm::Type *resLLVM = wantVal ? toLLVMType(resultTy) : nullptr;
+        llvm::AllocaInst *resSlot = wantVal ? createEntryAlloca(fn, resLLVM, "poruthu.res") : nullptr;
         llvm::BasicBlock *mergeBB = llvm::BasicBlock::Create(*ctx_, "poruthu.merge", fn);
 
-        if (scrTy && scrTy->kind == TypeKind::ENUM && scrTy->isTaggedUnion())
+        for (const auto &arm : stmt->arms)
         {
-            llvm::AllocaInst *scrAlloca = createEntryAlloca(fn, toLLVMType(scrTy), "poruthu.scr");
-            builder_->CreateStore(scr, scrAlloca);
-            llvm::Value *scrTag = builder_->CreateExtractValue(scr, 0, "tag");
-
-            for (const auto &arm : stmt->arms)
+            llvm::BasicBlock *nextBB = llvm::BasicBlock::Create(*ctx_, "nilai.next", fn);
+            bool isComplexPat = dynamic_cast<const TupleLitExpr *>(arm.pattern.get()) ||
+                                dynamic_cast<const StructLitExpr *>(arm.pattern.get()) ||
+                                (scrTy && scrTy->kind == TypeKind::ENUM && scrTy->isTaggedUnion()) ||
+                                (dynamic_cast<const IdentExpr *>(arm.pattern.get()) &&
+                                 static_cast<const IdentExpr *>(arm.pattern.get())->name == "_");
+            if (isComplexPat && arm.extraPatterns.empty() && !arm.rangeEnd)
             {
-                std::string variantName;
-                std::string bindName;
-                if (auto *call = dynamic_cast<const CallExpr *>(arm.pattern.get()))
-                {
-                    if (auto *mem = dynamic_cast<const MemberExpr *>(call->callee.get()))
-                    {
-                        variantName = mem->member;
-                    }
-                    else if (auto *id = dynamic_cast<const IdentExpr *>(call->callee.get()))
-                    {
-                        variantName = id->name;
-                    }
-                    if (call->args.size() == 1)
-                    {
-                        if (auto *bindId = dynamic_cast<const IdentExpr *>(call->args[0].get()))
-                        {
-                            bindName = bindId->name;
-                        }
-                    }
-                }
-                else if (auto *mem = dynamic_cast<const MemberExpr *>(arm.pattern.get()))
-                {
-                    variantName = mem->member;
-                }
-                else if (auto *id = dynamic_cast<const IdentExpr *>(arm.pattern.get()))
-                {
-                    variantName = id->name;
-                }
-
-                int64_t tagVal = scrTy->enumVariants.count(variantName) ? scrTy->enumVariants.at(variantName) : -1;
-                llvm::Value *eq = builder_->CreateICmpEQ(
-                    scrTag, llvm::ConstantInt::get(i64Ty_, tagVal));
-
-                llvm::BasicBlock *armBB = llvm::BasicBlock::Create(*ctx_, "nilai.arm", fn);
-                llvm::BasicBlock *nextBB = llvm::BasicBlock::Create(*ctx_, "nilai.next", fn);
-                builder_->CreateCondBr(eq, armBB, nextBB);
-
-                builder_->SetInsertPoint(armBB);
                 pushScope();
-                if (!bindName.empty() && scrTy->enumPayloads.count(variantName))
-                {
-                    TypePtr pTy = scrTy->enumPayloads.at(variantName);
-                    llvm::Type *pLLVM = toLLVMType(pTy);
-                    llvm::Value *payloadPtr = builder_->CreateStructGEP(toLLVMType(scrTy), scrAlloca, 1);
-                    llvm::Value *payloadVal = builder_->CreateLoad(pLLVM, payloadPtr, bindName);
-                    llvm::AllocaInst *bindAlloca = createEntryAlloca(fn, pLLVM, bindName);
-                    builder_->CreateStore(payloadVal, bindAlloca);
-                    (*namedValues_.rbegin())[bindName] = VarSlot{bindAlloca, pLLVM, pTy};
-                }
+                emitPatternMatchAndBind(arm.pattern.get(), scrTy, scr, nextBB, false);
                 if (arm.guard)
                 {
                     llvm::Value *guardVal = genExpr(arm.guard.get());
@@ -2622,52 +2886,46 @@ namespace iyal
                     builder_->CreateCondBr(guardVal, guardedBodyBB, nextBB);
                     builder_->SetInsertPoint(guardedBodyBB);
                 }
-                genBlock(arm.body.get(), false);
+                else
+                {
+                    llvm::BasicBlock *armBB = llvm::BasicBlock::Create(*ctx_, "nilai.arm", fn);
+                    builder_->CreateBr(armBB);
+                    builder_->SetInsertPoint(armBB);
+                }
+                llvm::Value *av = genBlockValue(arm.body.get(), resultTy, false);
+                if (resSlot && av && !builder_->GetInsertBlock()->hasTerminator())
+                    builder_->CreateStore(av, resSlot);
                 popScope();
                 if (!builder_->GetInsertBlock()->hasTerminator())
                     builder_->CreateBr(mergeBB);
-
                 builder_->SetInsertPoint(nextBB);
+                continue;
             }
 
-            if (stmt->defaultArm)
-            {
-                genBlock(stmt->defaultArm.get(), true);
-            }
-            if (!builder_->GetInsertBlock()->hasTerminator())
-                builder_->CreateBr(mergeBB);
-
-            builder_->SetInsertPoint(mergeBB);
-            return;
-        }
-
-        for (const auto &arm : stmt->arms)
-        {
             auto evalPatternVal = [&](const Expr *patExpr) -> llvm::Value * {
                 if (scrTy && scrTy->kind == TypeKind::ENUM)
                 {
                     if (auto *id = dynamic_cast<const IdentExpr *>(patExpr))
                     {
                         if (scrTy->enumVariants.count(id->name) && !lookupVar(id->name))
-                        {
                             return llvm::ConstantInt::get(i64Ty_, scrTy->enumVariants.at(id->name));
-                        }
                     }
                     else if (auto *mem = dynamic_cast<const MemberExpr *>(patExpr))
                     {
                         if (scrTy->enumVariants.count(mem->member))
-                        {
                             return llvm::ConstantInt::get(i64Ty_, scrTy->enumVariants.at(mem->member));
-                        }
                     }
                 }
-                return genExpr(patExpr);
+                llvm::Value *pv = genExpr(patExpr);
+                return (scrTy && scrTy->kind != TypeKind::SORGAL)
+                           ? coerceValue(pv, sema_.getExprType(patExpr), scr->getType(), patExpr, scrTy)
+                           : pv;
             };
             auto compareOnePattern = [&](llvm::Value *patVal) -> llvm::Value * {
                 if (scrTy && scrTy->kind == TypeKind::SORGAL)
-                {
                     return emitSorgalEquals(scr, patVal);
-                }
+                if (scrTy && scrTy->isFloat())
+                    return builder_->CreateFCmpOEQ(scr, patVal);
                 return builder_->CreateICmpEQ(scr, patVal);
             };
 
@@ -2693,7 +2951,6 @@ namespace iyal
                 }
             }
             llvm::BasicBlock *armBB = llvm::BasicBlock::Create(*ctx_, "nilai.arm", fn);
-            llvm::BasicBlock *nextBB = llvm::BasicBlock::Create(*ctx_, "nilai.next", fn);
             builder_->CreateCondBr(eq, armBB, nextBB);
 
             builder_->SetInsertPoint(armBB);
@@ -2704,7 +2961,9 @@ namespace iyal
                 builder_->CreateCondBr(guardVal, guardedBodyBB, nextBB);
                 builder_->SetInsertPoint(guardedBodyBB);
             }
-            genBlock(arm.body.get(), true);
+            llvm::Value *av = genBlockValue(arm.body.get(), resultTy, true);
+            if (resSlot && av && !builder_->GetInsertBlock()->hasTerminator())
+                builder_->CreateStore(av, resSlot);
             if (!builder_->GetInsertBlock()->hasTerminator())
                 builder_->CreateBr(mergeBB);
 
@@ -2713,12 +2972,20 @@ namespace iyal
 
         if (stmt->defaultArm)
         {
-            genBlock(stmt->defaultArm.get(), true);
+            llvm::Value *dv = genBlockValue(stmt->defaultArm.get(), resultTy, true);
+            if (resSlot && dv && !builder_->GetInsertBlock()->hasTerminator())
+                builder_->CreateStore(dv, resSlot);
         }
         if (!builder_->GetInsertBlock()->hasTerminator())
             builder_->CreateBr(mergeBB);
 
         builder_->SetInsertPoint(mergeBB);
+        return resSlot ? builder_->CreateLoad(resLLVM, resSlot) : nullptr;
+    }
+
+    void CodeGen::genMatch(const MatchStmt *stmt)
+    {
+        (void)genMatchValue(stmt, nullptr);
     }
 
     llvm::Value *CodeGen::genLValuePtr(const Expr *expr, TypePtr *outType)
@@ -3480,12 +3747,12 @@ namespace iyal
                                              ? resolvedGen
                                              : (!resolvedSym.empty() ? resolvedSym : sema_.resolveSymbolAlias(id->name));
                 TypePtr calleeIyalTy = sema_.getExprType(call->callee.get());
-                if (ty && ty->kind == TypeKind::CLASS &&
+                llvm::Function *calleeFn = lookupCalleeFunction(targetName);
+                if (ty && ty->kind == TypeKind::CLASS && !calleeFn &&
                     (!calleeIyalTy || calleeIyalTy->kind != TypeKind::FUNCTION))
                 {
                     return emitClassCtor(targetName);
                 }
-                llvm::Function *calleeFn = lookupCalleeFunction(targetName);
                 if (calleeFn)
                 {
                     bool isExt = externFuncs_.count(targetName) > 0;
@@ -3639,15 +3906,31 @@ namespace iyal
             llvm::Type *arrTy = toLLVMType(ty);
             llvm::AllocaInst *tmp = createEntryAlloca(fn, arrTy, "arr.lit");
             llvm::Type *elemLLVM = toLLVMType(ty->elementType);
-            for (size_t i = 0; i < al->elements.size(); ++i)
+            if (al->repeatCount && !al->elements.empty())
             {
-                llvm::Value *elemPtr = builder_->CreateGEP(
-                    arrTy, tmp,
-                    {llvm::ConstantInt::get(i64Ty_, 0), llvm::ConstantInt::get(i64Ty_, i)});
-                llvm::Value *ev = genExpr(al->elements[i].get());
-                ev = coerceValue(ev, sema_.getExprType(al->elements[i].get()),
-                                 elemLLVM, al->elements[i].get(), ty->elementType);
-                builder_->CreateStore(ev, elemPtr);
+                llvm::Value *ev = genExpr(al->elements[0].get());
+                ev = coerceValue(ev, sema_.getExprType(al->elements[0].get()),
+                                 elemLLVM, al->elements[0].get(), ty->elementType);
+                for (uint64_t i = 0; i < ty->arraySize; ++i)
+                {
+                    llvm::Value *elemPtr = builder_->CreateGEP(
+                        arrTy, tmp,
+                        {llvm::ConstantInt::get(i64Ty_, 0), llvm::ConstantInt::get(i64Ty_, i)});
+                    builder_->CreateStore(ev, elemPtr);
+                }
+            }
+            else
+            {
+                for (size_t i = 0; i < al->elements.size(); ++i)
+                {
+                    llvm::Value *elemPtr = builder_->CreateGEP(
+                        arrTy, tmp,
+                        {llvm::ConstantInt::get(i64Ty_, 0), llvm::ConstantInt::get(i64Ty_, i)});
+                    llvm::Value *ev = genExpr(al->elements[i].get());
+                    ev = coerceValue(ev, sema_.getExprType(al->elements[i].get()),
+                                     elemLLVM, al->elements[i].get(), ty->elementType);
+                    builder_->CreateStore(ev, elemPtr);
+                }
             }
             return builder_->CreateLoad(arrTy, tmp);
         }
@@ -3989,6 +4272,64 @@ namespace iyal
                 return packSorgal(builder_->CreateGlobalString(arch, "tgt.arch"),
                                   llvm::ConstantInt::get(i64Ty_, arch.size()));
             }
+            if (mc->name == "type_name")
+            {
+                TypePtr tgt = sema_.getTryReturnType(expr);
+                std::string tname = tgt ? tgt->toString() : "unknown";
+                return packSorgal(builder_->CreateGlobalString(tname, "refl.tname"),
+                                  llvm::ConstantInt::get(i64Ty_, tname.size()));
+            }
+            if (mc->name == "field_count")
+            {
+                TypePtr tgt = sema_.getTryReturnType(expr);
+                size_t cnt = tgt ? tgt->fields.size() : 0;
+                return llvm::ConstantInt::get(i64Ty_, cnt);
+            }
+            if (mc->name == "format" && !mc->args.empty())
+            {
+                std::vector<std::pair<llvm::Value *, llvm::Value *>> parts;
+                if (mc->args.size() == 1)
+                {
+                    parts.push_back(formatExprToSorgalParts(mc->args[0].get()));
+                }
+                else
+                {
+                    auto *fmtLit = dynamic_cast<const StringLitExpr *>(mc->args[0].get());
+                    auto segs = fmtLit ? SemanticAnalyzer::parsePrintFormatSegments(fmtLit->value)
+                                       : std::vector<std::string>{""};
+                    for (size_t i = 0; i < segs.size(); ++i)
+                    {
+                        if (!segs[i].empty())
+                        {
+                            parts.push_back({builder_->CreateGlobalString(segs[i], "fmt.lit"),
+                                             llvm::ConstantInt::get(i64Ty_, segs[i].size())});
+                        }
+                        if (i + 1 < mc->args.size())
+                        {
+                            parts.push_back(formatExprToSorgalParts(mc->args[i + 1].get()));
+                        }
+                    }
+                }
+                if (parts.empty())
+                {
+                    return packSorgal(builder_->CreateGlobalString("", "fmt.empty"),
+                                      llvm::ConstantInt::get(i64Ty_, 0));
+                }
+                auto [bufPtr, bufLen] = buildSorgalPartsRaw(parts);
+                return packSorgal(bufPtr, bufLen);
+            }
+        }
+        if (auto *be = dynamic_cast<const BlockExpr *>(expr))
+        {
+            return genBlockValue(be->block.get(), ty, true);
+        }
+        if (auto *ie = dynamic_cast<const IfExpr *>(expr))
+        {
+            return genIfValue(ie->ifStmt.get(), ty);
+        }
+        if (auto *me = dynamic_cast<const MatchExpr *>(expr))
+        {
+            return genMatchValue(me->matchStmt.get(), ty);
         }
         if (auto *te = dynamic_cast<const TryExpr *>(expr))
         {
@@ -4027,12 +4368,12 @@ namespace iyal
                     builder_->CreateStore(errPayload, builder_->CreateStructGEP(retLLVM, retAlloca, 1));
                 }
                 llvm::Value *retVal = builder_->CreateLoad(retLLVM, retAlloca);
-                emitAllDefers();
+                emitAllDefers(nullptr, true);
                 builder_->CreateRet(retVal);
             }
             else
             {
-                emitAllDefers();
+                emitAllDefers(nullptr, true);
                 builder_->CreateRet(llvm::Constant::getNullValue(fn->getReturnType()));
             }
 

@@ -98,6 +98,18 @@
 (condition_clause
   "@" @punctuation.special)
 
+(loop_label
+  "@" @punctuation.special
+  label: (identifier) @label)
+
+(break_statement
+  "@" @punctuation.special
+  label: (identifier) @label)
+
+(continue_statement
+  "@" @punctuation.special
+  label: (identifier) @label)
+
 ; Types
 (primitive_type) @type.builtin
 

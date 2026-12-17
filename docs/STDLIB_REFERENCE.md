@@ -113,8 +113,10 @@ Both integrate directly with `?` early-return propagation and `??` fallback coal
   - `reserve(minCap : en64)`
   - `serkkavum(val : T)`, `edukkavum(idx : en64) : T` (bounds-guarded), `maattru(idx : en64, val : T)` (bounds-guarded)
   - `neekkuKadaisi() : T`, `tryPop(outVal : *T) : boolium`, `neekkuKadaisiOpt() : Thervu<T>`, `firstOpt() : Thervu<T>`, `lastOpt() : Thervu<T>`
+  - `map(fn : seyal(T) : T) : Pattiyal<T>`, `filter(pred : seyal(T) : boolium) : Pattiyal<T>`, `any(pred : seyal(T) : boolium) : boolium`, `all(pred : seyal(T) : boolium) : boolium`, `forEach(fn : seyal(T) : inmai)`
   - `clear()`, `isEmpty() : boolium`, `alavuKandu() : en64`, `ulloorPtr() : *T`, `azhikkavum()`
 - **Algorithms:**
+  - `pattiyalMap<T, U>(p : *Pattiyal<T>, fn : seyal(T) : U) : Pattiyal<U>` — generic cross-type transform
   - `thiraippu<T>(arr : *T, len : en64)` — generic in-place reverse
   - `enNerpaduthu(arr : *en64, len : en64)` — hybrid `O(n log n)` quicksort + insertion sort (`enQsortRange`)
   - `enBsearch(arr : *en64, len : en64, target : en64) : en64` — binary search (`-1` if absent)

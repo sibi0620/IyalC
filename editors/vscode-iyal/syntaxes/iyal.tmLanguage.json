@@ -54,6 +54,48 @@
     "strings": {
       "patterns": [
         {
+          "name": "string.quoted.double.raw.multiline.iyal",
+          "begin": "r\"\"\"",
+          "end": "\"\"\""
+        },
+        {
+          "name": "string.quoted.double.raw.iyal",
+          "begin": "r\"",
+          "end": "\""
+        },
+        {
+          "name": "string.interpolated.multiline.iyal",
+          "begin": "\\$\"\"\"",
+          "end": "\"\"\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.iyal",
+              "match": "\\\\."
+            },
+            {
+              "name": "meta.embedded.expression.iyal",
+              "begin": "\\{",
+              "end": "\\}",
+              "beginCaptures": { "0": { "name": "punctuation.definition.interpolation.iyal" } },
+              "endCaptures": { "0": { "name": "punctuation.definition.interpolation.iyal" } },
+              "patterns": [
+                { "include": "$self" }
+              ]
+            }
+          ]
+        },
+        {
+          "name": "string.quoted.double.multiline.iyal",
+          "begin": "\"\"\"",
+          "end": "\"\"\"",
+          "patterns": [
+            {
+              "name": "constant.character.escape.iyal",
+              "match": "\\\\."
+            }
+          ]
+        },
+        {
           "name": "string.interpolated.iyal",
           "begin": "\\$\"",
           "end": "\"",
@@ -88,7 +130,7 @@
       ]
     },
     "attributes": {
-      "match": "@(?:packed|inline|noinline|export_c|naked|align)\\b",
+      "match": "@(?:packed|inline|noinline|export_c|naked|align|target|target_arch)\\b",
       "name": "storage.type.attribute.iyal"
     },
     "chars": {
@@ -106,19 +148,19 @@
       "patterns": [
         {
           "name": "constant.numeric.hex.iyal",
-          "match": "\\b0[xX][0-9a-fA-F]+\\b"
+          "match": "\\b0[xX][0-9a-fA-F_]+(?:(?:en|u_en|i|u)(?:8|16|32|64)|isize|usize|alavu|u_alavu)?\\b"
         },
         {
           "name": "constant.numeric.binary.iyal",
-          "match": "\\b0[bB][01]+\\b"
+          "match": "\\b0[bB][01_]+(?:(?:en|u_en|i|u)(?:8|16|32|64)|isize|usize|alavu|u_alavu)?\\b"
         },
         {
           "name": "constant.numeric.float.iyal",
-          "match": "\\b[0-9]+\\.[0-9]+([eE][+-]?[0-9]+)?\\b"
+          "match": "\\b[0-9][0-9_]*\\.[0-9][0-9_]*(?:[eE][+-]?[0-9_]+)?(?:f32|f64|thasam32|thasam64)?\\b"
         },
         {
           "name": "constant.numeric.integer.iyal",
-          "match": "\\b[0-9]+\\b"
+          "match": "\\b[0-9][0-9_]*(?:(?:en|u_en|i|u)(?:8|16|32|64)|isize|usize|alavu|u_alavu|f32|f64|thasam32|thasam64)?\\b"
         }
       ]
     },
@@ -166,7 +208,7 @@
       "patterns": [
         {
           "name": "support.function.builtin.iyal",
-          "match": "\\b(urudhi|sorgal|c_sorgal|bit_ctpop|bit_clz|bit_ctz|bit_bswap32|bit_bswap64|atomic_load|atomic_store|atomic_add|atomic_cas|volatile_load|volatile_store|memory_fence|cpu_pause|ptr_add|ptr_diff|target_os|target_arch|syscall|v4f32|v4f64|v4i32|simd_dot4|simd_hadd|asm|asm_intel|asm_global|asm_global_intel)!"
+          "match": "\\b(urudhi|sorgal|c_sorgal|format|type_name|field_count|bit_ctpop|bit_clz|bit_ctz|bit_bswap32|bit_bswap64|atomic_load|atomic_store|atomic_add|atomic_cas|volatile_load|volatile_store|memory_fence|cpu_pause|ptr_add|ptr_diff|target_os|target_arch|syscall|v4f32|v4f64|v4i32|simd_dot4|simd_hadd|asm|asm_intel|asm_global|asm_global_intel)!"
         },
         {
           "name": "support.function.builtin.iyal",

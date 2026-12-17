@@ -1151,7 +1151,11 @@ const std::unordered_map<std::string, std::string>& keywordDocs() {
         {"@align", "Alignment attribute (`@align(16)`) specifying byte alignment"},
         {"@target", "Conditional compilation OS filter (`@target(\"linux\")` or `@target(\"windows,macos\")`)"},
         {"@target_arch", "Conditional compilation CPU arch filter (`@target_arch(\"x86_64\")` or `@target_arch(\"aarch64\")`)"},
-        {"Kootam", "Generic open-addressing hash set (`std/kootam`): `Kootam<T>(cap, hashFn, eqFn)`"}
+        {"Kootam", "Generic open-addressing hash set (`std/kootam`): `Kootam<T>(cap, hashFn, eqFn)`"},
+        {"format!", "Allocate a formatted `sorgal` from `%` format string and arguments: `format!(\"x=%, y=%\", x, y)`"},
+        {"type_name!", "Compile-time type name string literal (`sorgal`) for a type or expression: `type_name!(en64)`"},
+        {"field_count!", "Compile-time field count (`u_alavu`) for a struct/class type or expression: `field_count!(Point)`"},
+        {"mudivil?", "Error-only defer statement: executes cleanup only when returning an error (`Mudivu.Thavaru` / `Thervu.Illai`) or propagating via `?`"}
     };
     return docs;
 }
@@ -3510,6 +3514,9 @@ int main(int argc, char** argv) {
                                 else if (callee == "ptr_diff!") { label = "ptr_diff!(a : *T, b : *T) : alavu"; paramLabels = {"a : *T", "b : *T"}; }
                                 else if (callee == "target_os!") { label = "target_os!() : sorgal"; }
                                 else if (callee == "target_arch!") { label = "target_arch!() : sorgal"; }
+                                else if (callee == "format!") { label = "format!(fmt : sorgal, ...) : sorgal"; paramLabels = {"fmt : sorgal", "..."}; }
+                                else if (callee == "type_name!") { label = "type_name!(TypeOrExpr) : sorgal"; paramLabels = {"TypeOrExpr"}; }
+                                else if (callee == "field_count!") { label = "field_count!(TypeOrExpr) : u_alavu"; paramLabels = {"TypeOrExpr"}; }
                                 if (auto kwIt = keywordDocs().find(callee); kwIt != keywordDocs().end()) sigDoc = kwIt->second;
                             }
                             if (!label.empty()) {

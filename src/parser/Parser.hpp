@@ -65,21 +65,25 @@ private:
     std::unique_ptr<TypeNode> parseType();
 
     // Statements
-    std::unique_ptr<BlockStmt> parseBlock();
-    std::unique_ptr<Stmt> parseStmt();
+    std::unique_ptr<BlockStmt> parseBlock(std::unique_ptr<Expr>* outTailExpr = nullptr);
+    std::unique_ptr<Stmt> parseStmt(std::unique_ptr<Expr>* outTailExpr = nullptr);
+    std::unique_ptr<Stmt> parseLabeledLoop();
+    std::unique_ptr<Stmt> parseLetElseOrVarDecl();
     std::unique_ptr<VarDeclStmt> parseVarDecl(bool isConst);
     std::unique_ptr<DestructureDeclStmt> parseDestructureDecl();
-    std::unique_ptr<Expr> parseCondMarker();
+    std::unique_ptr<Expr> parseCondMarker(std::unique_ptr<Expr>* outLetPattern = nullptr);
     std::unique_ptr<Stmt> parseCondStartStmt(); // @(cond) -> enil or varai
-    std::unique_ptr<IfStmt> parseIfStmt(std::unique_ptr<Expr> firstCond, const SourceLocation& loc);
-    std::unique_ptr<WhileStmt> parseWhileStmt(std::unique_ptr<Expr> cond, const SourceLocation& loc);
+    std::unique_ptr<IfStmt> parseIfStmt(std::unique_ptr<Expr> firstCond, const SourceLocation& loc,
+                                        std::unique_ptr<Expr> firstLetPat = nullptr);
+    std::unique_ptr<WhileStmt> parseWhileStmt(std::unique_ptr<Expr> cond, const SourceLocation& loc,
+                                              std::unique_ptr<Expr> letPat = nullptr);
     std::unique_ptr<DoWhileStmt> parseDoWhileStmt();
     std::unique_ptr<ForStmt> parseForStmt();
     std::unique_ptr<ForeachStmt> parseForeachStmt();
     std::unique_ptr<MatchStmt> parseMatchStmt();
     std::unique_ptr<ReturnStmt> parseReturnStmt();
     std::unique_ptr<DeferStmt> parseDeferStmt();
-    std::unique_ptr<Stmt> parseAssignOrExprStmt();
+    std::unique_ptr<Stmt> parseAssignOrExprStmt(std::unique_ptr<Expr>* outTailExpr = nullptr);
 
     // Expressions
     bool hasTernaryColonAhead() const;
@@ -105,6 +109,7 @@ private:
     std::unique_ptr<Expr> parsePostfix();
     std::unique_ptr<Expr> parsePrimary();
     bool suppressStructLit_ = false;
+    bool inPatternContext_ = false;
 };
 
 } // namespace iyal

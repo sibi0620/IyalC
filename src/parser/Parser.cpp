@@ -680,6 +680,8 @@ std::unique_ptr<Stmt> Parser::parseTypeDecl() {
         auto alias = std::make_unique<TypeAliasDecl>();
         alias->loc = loc;
         alias->name = nameTok.lexeme;
+        alias->typeParams = std::move(typeParams);
+        alias->typeParamBounds = std::move(typeParamBounds);
         alias->targetType = std::move(target);
         return alias;
     }
@@ -949,30 +951,130 @@ std::unique_ptr<TypeNode> Parser::parseType() {
     throw ParsePanic();
 }
 
-std::unique_ptr<BlockStmt> Parser::parseBlock() {
+std::unique_ptr<BlockStmt> Parser::parseBlock(std::unique_ptr<Expr>* outTailExpr) {
     SourceLocation loc = peek().loc;
     expect(TokenKind::LBRACE, "Expected '{'");
     auto block = std::make_unique<BlockStmt>(loc);
     while (!check(TokenKind::RBRACE) && !isAtEnd()) {
         try {
-            auto stmt = parseStmt();
+            std::unique_ptr<Expr> maybeTail;
+            auto stmt = parseStmt(&maybeTail);
+            if (maybeTail) {
+                block->tailExpr = std::move(maybeTail);
+                break;
+            }
             if (stmt) block->statements.push_back(std::move(stmt));
         } catch (const ParsePanic&) {
             synchronize();
         }
     }
     expect(TokenKind::RBRACE, "Expected '}'");
+    if (outTailExpr && block->tailExpr) {
+        *outTailExpr = nullptr;
+    }
     return block;
 }
 
-std::unique_ptr<Stmt> Parser::parseStmt() {
-    if (check(TokenKind::KW_EDU) &&
-        (peek(1).kind == TokenKind::LBRACE || peek(1).kind == TokenKind::LPAREN)) {
+std::unique_ptr<Stmt> Parser::parseLabeledLoop() {
+    SourceLocation loc = peek().loc;
+    advance(); // '@'
+    std::string label = advance().lexeme;
+    expect(TokenKind::COLON, "Expected ':' after loop label");
+    std::unique_ptr<Stmt> loopStmt;
+    if (check(TokenKind::AT)) {
+        std::unique_ptr<Expr> letPat;
+        SourceLocation wLoc = peek().loc;
+        auto cond = parseCondMarker(&letPat);
+        expect(TokenKind::KW_VARAI, "Labeled '@" + label + ":' expects a loop ('varai', 'sei', 'ovvoru', or 'ovvondraga')");
+        auto ws = parseWhileStmt(std::move(cond), wLoc, std::move(letPat));
+        ws->label = label;
+        loopStmt = std::move(ws);
+    } else if (check(TokenKind::KW_SEI)) {
+        auto dws = parseDoWhileStmt();
+        dws->label = label;
+        loopStmt = std::move(dws);
+    } else if (check(TokenKind::KW_OVVORU)) {
+        auto fs = parseForStmt();
+        fs->label = label;
+        loopStmt = std::move(fs);
+    } else if (check(TokenKind::KW_OVVONDRAGA)) {
+        auto fes = parseForeachStmt();
+        fes->label = label;
+        loopStmt = std::move(fes);
+    } else {
+        reportError(loc, "Labeled '@" + label + ":' must precede a loop ('varai', 'sei', 'ovvoru', or 'ovvondraga')");
+        throw ParsePanic();
+    }
+    return loopStmt;
+}
+
+std::unique_ptr<Stmt> Parser::parseLetElseOrVarDecl() {
+    SourceLocation loc = peek().loc;
+    // Fast-path flat tuple/struct destructuring (which supports `maari` per binding) when no `illayanil` follows
+    bool startsWithComposite = (peek(1).kind == TokenKind::LBRACE || peek(1).kind == TokenKind::LPAREN);
+    if (startsWithComposite) {
+        size_t savedPos = pos_;
+        size_t savedErrs = errors_.size();
+        try {
+            auto dest = parseDestructureDecl();
+            return dest;
+        } catch (const ParsePanic&) {
+        }
+        pos_ = savedPos;
+        errors_.resize(savedErrs);
+    }
+    if (peek(1).kind != TokenKind::KW_MAARI) {
+        size_t savedPos = pos_;
+        size_t savedErrs = errors_.size();
+        bool prevPat = inPatternContext_;
+        try {
+            advance(); // 'edu'
+            inPatternContext_ = true;
+            auto pat = parseExpr();
+            inPatternContext_ = prevPat;
+            if (match(TokenKind::COLON_EQ) || match(TokenKind::EQ)) {
+                auto scrut = parseExpr();
+                bool hasElse = match(TokenKind::KW_ILLAYANIL);
+                if (hasElse) {
+                    auto elseBlk = parseBlock();
+                    match(TokenKind::SEMICOLON); // optional trailing ';'
+                    auto le = std::make_unique<LetElseStmt>();
+                    le->loc = loc;
+                    le->pattern = std::move(pat);
+                    le->scrutinee = std::move(scrut);
+                    le->elseBlock = std::move(elseBlk);
+                    return le;
+                }
+                if ((dynamic_cast<const TupleLitExpr*>(pat.get()) || dynamic_cast<const StructLitExpr*>(pat.get())) &&
+                    match(TokenKind::SEMICOLON)) {
+                    auto le = std::make_unique<LetElseStmt>();
+                    le->loc = loc;
+                    le->pattern = std::move(pat);
+                    le->scrutinee = std::move(scrut);
+                    return le;
+                }
+            }
+        } catch (const ParsePanic&) {
+        }
+        inPatternContext_ = prevPat;
+        pos_ = savedPos;
+        errors_.resize(savedErrs);
+    }
+    if (startsWithComposite) {
         return parseDestructureDecl();
     }
-    if (check(TokenKind::KW_EDU)) return parseVarDecl(false);
+    return parseVarDecl(false);
+}
+
+std::unique_ptr<Stmt> Parser::parseStmt(std::unique_ptr<Expr>* outTailExpr) {
+    if (check(TokenKind::KW_EDU)) {
+        return parseLetElseOrVarDecl();
+    }
     if (check(TokenKind::KW_MARADHA)) return parseVarDecl(true);
     if (check(TokenKind::KW_VAGAI)) return parseTypeDecl();
+    if (check(TokenKind::AT) && peek(1).kind == TokenKind::IDENT && peek(2).kind == TokenKind::COLON) {
+        return parseLabeledLoop();
+    }
     if (check(TokenKind::AT)) return parseCondStartStmt();
     if (check(TokenKind::KW_SEI)) return parseDoWhileStmt();
     if (check(TokenKind::KW_OVVORU)) return parseForStmt();
@@ -982,16 +1084,24 @@ std::unique_ptr<Stmt> Parser::parseStmt() {
     if (check(TokenKind::KW_MUDIVIL)) return parseDeferStmt();
     if (check(TokenKind::KW_NIRUTHU)) {
         SourceLocation loc = advance().loc;
+        std::string lbl;
+        if (match(TokenKind::AT)) {
+            lbl = expect(TokenKind::IDENT, "Expected loop label name after '@'").lexeme;
+        }
         expect(TokenKind::SEMICOLON, "Expected ';' after 'niruthu'");
-        return std::make_unique<BreakStmt>(loc);
+        return std::make_unique<BreakStmt>(loc, std::move(lbl));
     }
     if (check(TokenKind::KW_THODARU)) {
         SourceLocation loc = advance().loc;
+        std::string lbl;
+        if (match(TokenKind::AT)) {
+            lbl = expect(TokenKind::IDENT, "Expected loop label name after '@'").lexeme;
+        }
         expect(TokenKind::SEMICOLON, "Expected ';' after 'thodaru'");
-        return std::make_unique<ContinueStmt>(loc);
+        return std::make_unique<ContinueStmt>(loc, std::move(lbl));
     }
     if (check(TokenKind::LBRACE)) return parseBlock();
-    return parseAssignOrExprStmt();
+    return parseAssignOrExprStmt(outTailExpr);
 }
 
 std::unique_ptr<DestructureDeclStmt> Parser::parseDestructureDecl() {
@@ -1077,32 +1187,45 @@ std::unique_ptr<VarDeclStmt> Parser::parseVarDecl(bool isConst) {
     return decl;
 }
 
-std::unique_ptr<Expr> Parser::parseCondMarker() {
+std::unique_ptr<Expr> Parser::parseCondMarker(std::unique_ptr<Expr>* outLetPattern) {
     if (!match(TokenKind::AT)) {
         if (check(TokenKind::KW_THOGUPPU)) {
-        reportError(peek().loc,
-                    "'thoguppu' module declaration must appear at the top of the file");
-        throw ParsePanic();
-    }
-
-    reportError(peek().loc, "Expected '@' before condition '(...)'");
+            reportError(peek().loc,
+                        "'thoguppu' module declaration must appear at the top of the file");
+            throw ParsePanic();
+        }
+        reportError(peek().loc, "Expected '@' before condition '(...)'");
         throw ParsePanic();
     }
     expect(TokenKind::LPAREN, "Expected '(' after condition marker");
-    auto cond = parseExpr();
+    std::unique_ptr<Expr> cond;
+    if (outLetPattern && match(TokenKind::KW_EDU)) {
+        bool prevPat = inPatternContext_;
+        inPatternContext_ = true;
+        *outLetPattern = parseExpr();
+        inPatternContext_ = prevPat;
+        if (!match(TokenKind::COLON_EQ) && !match(TokenKind::EQ)) {
+            reportError(peek().loc, "Expected ':=' or '=' after pattern in '@(edu <pattern> := <expr>)'");
+            throw ParsePanic();
+        }
+        cond = parseExpr();
+    } else {
+        cond = parseExpr();
+    }
     expect(TokenKind::RPAREN, "Expected ')' after condition");
     return cond;
 }
 
 std::unique_ptr<Stmt> Parser::parseCondStartStmt() {
     SourceLocation loc = peek().loc;
-    auto cond = parseCondMarker();
+    std::unique_ptr<Expr> letPat;
+    auto cond = parseCondMarker(&letPat);
 
     if (match(TokenKind::KW_ENIL)) {
-        return parseIfStmt(std::move(cond), loc);
+        return parseIfStmt(std::move(cond), loc, std::move(letPat));
     }
     if (match(TokenKind::KW_VARAI)) {
-        return parseWhileStmt(std::move(cond), loc);
+        return parseWhileStmt(std::move(cond), loc, std::move(letPat));
     }
 
     if (check(TokenKind::KW_THOGUPPU)) {
@@ -1117,18 +1240,21 @@ std::unique_ptr<Stmt> Parser::parseCondStartStmt() {
     throw ParsePanic();
 }
 
-std::unique_ptr<IfStmt> Parser::parseIfStmt(std::unique_ptr<Expr> firstCond, const SourceLocation& loc) {
+std::unique_ptr<IfStmt> Parser::parseIfStmt(std::unique_ptr<Expr> firstCond, const SourceLocation& loc,
+                                            std::unique_ptr<Expr> firstLetPat) {
     auto stmt = std::make_unique<IfStmt>();
     stmt->loc = loc;
     stmt->ifBranch.loc = loc;
     stmt->ifBranch.condition = std::move(firstCond);
+    stmt->ifBranch.letPattern = std::move(firstLetPat);
     stmt->ifBranch.body = parseBlock();
 
     while (check(TokenKind::AT)) {
         size_t savedPos = pos_;
         size_t savedErrs = errors_.size();
         SourceLocation branchLoc = peek().loc;
-        auto branchCond = parseCondMarker();
+        std::unique_ptr<Expr> branchLetPat;
+        auto branchCond = parseCondMarker(&branchLetPat);
         if (!match(TokenKind::KW_ALLATHU)) {
             pos_ = savedPos;
             errors_.resize(savedErrs);
@@ -1136,7 +1262,8 @@ std::unique_ptr<IfStmt> Parser::parseIfStmt(std::unique_ptr<Expr> firstCond, con
         }
         expect(TokenKind::KW_ENIL, "Expected 'enil' after 'allathu'");
         auto branchBody = parseBlock();
-        stmt->elseIfBranches.push_back(IfBranch{branchLoc, std::move(branchCond), std::move(branchBody)});
+        stmt->elseIfBranches.push_back(IfBranch{
+            branchLoc, std::move(branchCond), std::move(branchBody), std::move(branchLetPat)});
     }
 
     if (match(TokenKind::KW_ILLAYANIL)) {
@@ -1146,10 +1273,12 @@ std::unique_ptr<IfStmt> Parser::parseIfStmt(std::unique_ptr<Expr> firstCond, con
     return stmt;
 }
 
-std::unique_ptr<WhileStmt> Parser::parseWhileStmt(std::unique_ptr<Expr> cond, const SourceLocation& loc) {
+std::unique_ptr<WhileStmt> Parser::parseWhileStmt(std::unique_ptr<Expr> cond, const SourceLocation& loc,
+                                                  std::unique_ptr<Expr> letPat) {
     auto stmt = std::make_unique<WhileStmt>();
     stmt->loc = loc;
     stmt->condition = std::move(cond);
+    stmt->letPattern = std::move(letPat);
     stmt->body = parseBlock();
     return stmt;
 }
@@ -1254,14 +1383,32 @@ std::unique_ptr<MatchStmt> Parser::parseMatchStmt() {
     expect(TokenKind::KW_PORUTHU, "Expected 'poruthu'");
     auto stmt = std::make_unique<MatchStmt>();
     stmt->loc = loc;
+    bool prevSuppress = suppressStructLit_;
+    suppressStructLit_ = true;
     stmt->scrutinee = parseExpr();
+    suppressStructLit_ = prevSuppress;
     expect(TokenKind::LBRACE, "Expected '{' after 'poruthu' expression");
+
+    auto parseArmBody = [&]() -> std::unique_ptr<BlockStmt> {
+        if (match(TokenKind::FAT_ARROW)) {
+            SourceLocation aLoc = previous().loc;
+            auto b = std::make_unique<BlockStmt>(aLoc);
+            b->tailExpr = parseExpr();
+            match(TokenKind::COMMA) || match(TokenKind::SEMICOLON);
+            return b;
+        }
+        auto b = parseBlock();
+        match(TokenKind::COMMA);
+        return b;
+    };
 
     while (!check(TokenKind::RBRACE) && !isAtEnd()) {
         if (match(TokenKind::KW_NILAI)) {
             SourceLocation armLoc = previous().loc;
-            bool prevSuppress = suppressStructLit_;
+            bool prevSup = suppressStructLit_;
+            bool prevPat = inPatternContext_;
             suppressStructLit_ = true;
+            inPatternContext_ = true;
             auto pattern = parseExpr();
             std::vector<std::unique_ptr<Expr>> extraPatterns;
             std::unique_ptr<Expr> rangeEnd;
@@ -1274,17 +1421,18 @@ std::unique_ptr<MatchStmt> Parser::parseMatchStmt() {
                     extraPatterns.push_back(parseExpr());
                 }
             }
-            suppressStructLit_ = prevSuppress;
+            suppressStructLit_ = prevSup;
+            inPatternContext_ = prevPat;
             std::unique_ptr<Expr> guard;
             if (check(TokenKind::AT)) {
                 guard = parseCondMarker();
             }
-            auto body = parseBlock();
+            auto body = parseArmBody();
             stmt->arms.push_back(MatchArm{armLoc, std::move(pattern), std::move(extraPatterns),
                                           std::move(rangeEnd), rangeInclusive, "",
                                           std::move(body), std::move(guard)});
         } else if (match(TokenKind::KW_MATRAVAI)) {
-            stmt->defaultArm = parseBlock();
+            stmt->defaultArm = parseArmBody();
         } else {
             if (check(TokenKind::KW_THOGUPPU)) {
         reportError(peek().loc,
@@ -1315,16 +1463,17 @@ std::unique_ptr<ReturnStmt> Parser::parseReturnStmt() {
 std::unique_ptr<DeferStmt> Parser::parseDeferStmt() {
     SourceLocation loc = peek().loc;
     expect(TokenKind::KW_MUDIVIL, "Expected 'mudivil'");
+    bool onErr = match(TokenKind::QUESTION);
     std::unique_ptr<Stmt> action;
     if (check(TokenKind::LBRACE)) {
         action = parseBlock();
     } else {
         action = parseAssignOrExprStmt();
     }
-    return std::make_unique<DeferStmt>(loc, std::move(action));
+    return std::make_unique<DeferStmt>(loc, std::move(action), onErr);
 }
 
-std::unique_ptr<Stmt> Parser::parseAssignOrExprStmt() {
+std::unique_ptr<Stmt> Parser::parseAssignOrExprStmt(std::unique_ptr<Expr>* outTailExpr) {
     SourceLocation loc = peek().loc;
     auto lhs = parseExpr();
     if (match(TokenKind::EQ) || match(TokenKind::PLUS_EQ) || match(TokenKind::MINUS_EQ) ||
@@ -1333,6 +1482,10 @@ std::unique_ptr<Stmt> Parser::parseAssignOrExprStmt() {
         auto rhs = parseExpr();
         expect(TokenKind::SEMICOLON, "Expected ';' after assignment");
         return std::make_unique<AssignStmt>(loc, std::move(lhs), std::move(rhs), op);
+    }
+    if (outTailExpr && !check(TokenKind::SEMICOLON) && check(TokenKind::RBRACE)) {
+        *outTailExpr = std::move(lhs);
+        return nullptr;
     }
     expect(TokenKind::SEMICOLON, "Expected ';' after expression");
     return std::make_unique<ExprStmt>(loc, std::move(lhs));
@@ -1362,6 +1515,9 @@ static bool canStartExprToken(TokenKind k) {
         case TokenKind::LPAREN:
         case TokenKind::LBRACKET:
         case TokenKind::KW_SEYAL:
+        case TokenKind::LBRACE:
+        case TokenKind::AT:
+        case TokenKind::KW_PORUTHU:
         case TokenKind::BANG:
         case TokenKind::MINUS:
         case TokenKind::TILDE:
@@ -1586,6 +1742,22 @@ std::unique_ptr<Expr> Parser::parseUnary() {
 }
 
 bool Parser::isStructLitAhead() const {
+    if (inPatternContext_ && check(TokenKind::LBRACE)) {
+        if (peek(1).kind == TokenKind::IDENT &&
+            (peek(2).kind == TokenKind::COLON || peek(2).kind == TokenKind::COMMA)) {
+            return true;
+        }
+        if (peek(1).kind == TokenKind::IDENT && peek(2).kind == TokenKind::RBRACE) {
+            TokenKind after = peek(3).kind;
+            if (after == TokenKind::LBRACE || after == TokenKind::FAT_ARROW ||
+                after == TokenKind::COLON || after == TokenKind::AT ||
+                after == TokenKind::COLON_EQ || after == TokenKind::EQ ||
+                after == TokenKind::KW_ILLAYANIL || after == TokenKind::COMMA) {
+                return true;
+            }
+        }
+        return false;
+    }
     if (suppressStructLit_) return false;
     return check(TokenKind::LBRACE) &&
            (peek(1).kind == TokenKind::RBRACE ||
@@ -1597,8 +1769,12 @@ std::vector<FieldInit> Parser::parseStructLitFields() {
     std::vector<FieldInit> fields;
     while (!check(TokenKind::RBRACE) && !isAtEnd()) {
         const Token& fName = expect(TokenKind::IDENT, "Expected field name in struct literal");
-        expect(TokenKind::COLON, "Expected ':' after field name");
-        auto fVal = parseExpr();
+        std::unique_ptr<Expr> fVal;
+        if (match(TokenKind::COLON)) {
+            fVal = parseExpr();
+        } else {
+            fVal = std::make_unique<IdentExpr>(fName.loc, fName.lexeme);
+        }
         fields.push_back(FieldInit{fName.loc, fName.lexeme, std::move(fVal)});
         if (!match(TokenKind::COMMA)) break;
     }
@@ -1763,10 +1939,10 @@ bool Parser::isArrowLambdaAhead() const {
 std::unique_ptr<Expr> Parser::parsePrimary() {
     const Token& tok = peek();
     if (match(TokenKind::INT_LIT)) {
-        return std::make_unique<IntLitExpr>(tok.loc, tok.intVal);
+        return std::make_unique<IntLitExpr>(tok.loc, tok.intVal, tok.suffixKind);
     }
     if (match(TokenKind::FLOAT_LIT)) {
-        return std::make_unique<FloatLitExpr>(tok.loc, tok.floatVal);
+        return std::make_unique<FloatLitExpr>(tok.loc, tok.floatVal, tok.suffixKind);
     }
     if (match(TokenKind::CHAR_LIT)) {
         return std::make_unique<CharLitExpr>(tok.loc, tok.charVal);
@@ -1817,6 +1993,20 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
         expect(TokenKind::RPAREN, "Expected ')' after macro arguments");
         return std::make_unique<MacroCallExpr>(tok.loc, std::move(name), std::move(args));
     }
+    if (match(TokenKind::LBRACE)) {
+        pos_--; // rewind '{'
+        return std::make_unique<BlockExpr>(tok.loc, parseBlock());
+    }
+    if (check(TokenKind::AT)) {
+        SourceLocation condLoc = peek().loc;
+        std::unique_ptr<Expr> letPat;
+        auto cond = parseCondMarker(&letPat);
+        expect(TokenKind::KW_ENIL, "Expected 'enil' after '@(...)' in conditional expression");
+        return std::make_unique<IfExpr>(tok.loc, parseIfStmt(std::move(cond), condLoc, std::move(letPat)));
+    }
+    if (check(TokenKind::KW_PORUTHU)) {
+        return std::make_unique<MatchExpr>(tok.loc, parseMatchStmt());
+    }
     if (check(TokenKind::IDENT)) {
         if (peek(1).kind == TokenKind::FAT_ARROW) {
             std::string pname = advance().lexeme;
@@ -1840,13 +2030,33 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
             advance(); // '!'
             advance(); // '('
             std::vector<std::unique_ptr<Expr>> args;
-            if (!check(TokenKind::RPAREN)) {
+            std::vector<std::unique_ptr<TypeNode>> macroTypeArgs;
+            if ((name == "type_name" || name == "field_count") && !check(TokenKind::RPAREN)) {
+                size_t savedPos = pos_;
+                size_t savedErrs = errors_.size();
+                bool parsedAsExpr = false;
+                try {
+                    if (canStartExprToken(peek().kind)) {
+                        auto e = parseExpr();
+                        if (errors_.size() == savedErrs && check(TokenKind::RPAREN)) {
+                            args.push_back(std::move(e));
+                            parsedAsExpr = true;
+                        }
+                    }
+                } catch (const ParsePanic&) {
+                }
+                if (!parsedAsExpr) {
+                    pos_ = savedPos;
+                    errors_.resize(savedErrs);
+                    macroTypeArgs.push_back(parseType());
+                }
+            } else if (!check(TokenKind::RPAREN)) {
                 do {
                     args.push_back(parseExpr());
                 } while (match(TokenKind::COMMA));
             }
             expect(TokenKind::RPAREN, "Expected ')' after macro arguments");
-            return std::make_unique<MacroCallExpr>(tok.loc, std::move(name), std::move(args));
+            return std::make_unique<MacroCallExpr>(tok.loc, std::move(name), std::move(args), std::move(macroTypeArgs));
         }
         std::vector<std::unique_ptr<TypeNode>> typeArgs;
         if (check(TokenKind::LT)) {
@@ -1906,13 +2116,20 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
     }
     if (match(TokenKind::LBRACKET)) {
         std::vector<std::unique_ptr<Expr>> elems;
+        std::unique_ptr<Expr> repeatCnt;
         if (!check(TokenKind::RBRACKET)) {
-            do {
-                elems.push_back(parseExpr());
-            } while (match(TokenKind::COMMA));
+            elems.push_back(parseExpr());
+            if (match(TokenKind::SEMICOLON)) {
+                repeatCnt = parseExpr();
+            } else {
+                while (match(TokenKind::COMMA)) {
+                    if (check(TokenKind::RBRACKET)) break;
+                    elems.push_back(parseExpr());
+                }
+            }
         }
         expect(TokenKind::RBRACKET, "Expected ']' at end of array literal");
-        return std::make_unique<ArrayLitExpr>(tok.loc, std::move(elems));
+        return std::make_unique<ArrayLitExpr>(tok.loc, std::move(elems), std::move(repeatCnt));
     }
     if (match(TokenKind::KW_ALAVU_OF)) {
         expect(TokenKind::LPAREN, "Expected '(' after 'alavu_of'");

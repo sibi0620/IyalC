@@ -36,6 +36,9 @@ module.exports = grammar({
     [$.struct_literal, $.primary_expression],
     [$.if_statement],
     [$.match_arm],
+    [$.statement, $.primary_expression],
+    [$.variable_declaration],
+    [$.block],
   ],
 
   rules: {
@@ -285,7 +288,15 @@ module.exports = grammar({
             field("name", $.identifier),
             optional(seq(":", field("type", $.type_expression))),
             optional(seq(choice(":=", "="), field("value", $.expression))),
-            ";"
+            choice(";", seq("illayanil", $.block))
+          ),
+          seq(
+            "edu",
+            optional("maari"),
+            field("pattern", $.expression),
+            choice(":=", "="),
+            field("value", $.expression),
+            choice(";", seq("illayanil", $.block))
           ),
           seq(
             "maradha",
@@ -377,10 +388,20 @@ module.exports = grammar({
             $.statement
           )
         ),
+        optional($.expression),
         "}"
       ),
 
-    condition_clause: ($) => seq("@", "(", field("condition", $.expression), ")"),
+    condition_clause: ($) =>
+      seq(
+        "@",
+        "(",
+        optional(seq("edu", optional("maari"), field("pattern", $.expression), ":=")),
+        field("condition", $.expression),
+        ")"
+      ),
+
+    loop_label: ($) => seq("@", field("label", $.identifier), ":"),
 
     statement: ($) =>
       choice(
@@ -421,10 +442,11 @@ module.exports = grammar({
       ),
 
     while_statement: ($) =>
-      seq($.condition_clause, "varai", field("body", $.block)),
+      seq(optional($.loop_label), $.condition_clause, "varai", field("body", $.block)),
 
     do_while_statement: ($) =>
       seq(
+        optional($.loop_label),
         "sei",
         field("body", $.block),
         choice(
@@ -434,23 +456,26 @@ module.exports = grammar({
       ),
 
     for_statement: ($) =>
-      choice(
-        seq(
-          choice("ovvoru", "ovvondraga"),
-          field("binding", choice($.identifier, seq("(", commaSep1($.identifier), ")"))),
-          "ul",
-          field("iterable", $.expression),
-          field("body", $.block)
-        ),
-        seq(
-          "ovvoru",
-          "(",
-          optional(choice($.variable_declaration, seq($.expression, ";"), ";")),
-          optional($.expression),
-          ";",
-          optional($.expression),
-          ")",
-          field("body", $.block)
+      seq(
+        optional($.loop_label),
+        choice(
+          seq(
+            choice("ovvoru", "ovvondraga"),
+            field("binding", choice($.identifier, seq("(", commaSep1($.identifier), ")"))),
+            "ul",
+            field("iterable", $.expression),
+            field("body", $.block)
+          ),
+          seq(
+            "ovvoru",
+            "(",
+            optional(choice($.variable_declaration, seq($.expression, ";"), ";")),
+            optional($.expression),
+            ";",
+            optional($.expression),
+            ")",
+            field("body", $.block)
+          )
         )
       ),
 
@@ -485,9 +510,9 @@ module.exports = grammar({
       ),
 
     return_statement: ($) => seq("thiruppu", optional($.expression), ";"),
-    break_statement: (_) => seq("niruthu", ";"),
-    continue_statement: (_) => seq("thodaru", ";"),
-    defer_statement: ($) => seq("mudivil", choice($.block, $.expression_statement)),
+    break_statement: ($) => seq("niruthu", optional(seq("@", field("label", $.identifier))), ";"),
+    continue_statement: ($) => seq("thodaru", optional(seq("@", field("label", $.identifier))), ";"),
+    defer_statement: ($) => seq("mudivil", optional("?"), choice($.block, $.expression_statement)),
 
     expression_statement: ($) => seq($.expression, ";"),
 
@@ -607,7 +632,7 @@ module.exports = grammar({
           field("name", alias(choice($.identifier, "sorgal", "v4f32", "v4f64", "v4i32"), $.macro_identifier)),
           "!",
           "(",
-          commaSep($.expression),
+          commaSep(choice($.expression, $.type_expression)),
           optional(","),
           ")"
         )
@@ -687,7 +712,10 @@ module.exports = grammar({
         $.interpolated_string,
         $.array_literal,
         $.tuple_expression,
-        $.parenthesized_expression
+        $.parenthesized_expression,
+        prec(-1, $.if_statement),
+        prec(-1, $.match_statement),
+        prec(-1, $.block)
       ),
 
     parenthesized_expression: ($) => seq("(", $.expression, ")"),
@@ -696,7 +724,14 @@ module.exports = grammar({
       seq("(", $.expression, ",", commaSep($.expression), optional(","), ")"),
 
     array_literal: ($) =>
-      seq("[", commaSep($.expression), optional(","), "]"),
+      seq(
+        "[",
+        choice(
+          seq($.expression, ";", $.expression),
+          seq(commaSep($.expression), optional(","))
+        ),
+        "]"
+      ),
 
     self_keyword: (_) => "suya",
     boolean_literal: (_) => choice("aam", "illai"),
@@ -704,37 +739,63 @@ module.exports = grammar({
 
     integer_literal: (_) =>
       token(
-        choice(
-          /0[xX][0-9a-fA-F_]+/,
-          /0[bB][01_]+/,
-          /[0-9][0-9_]*/
+        seq(
+          choice(
+            /0[xX][0-9a-fA-F_]+/,
+            /0[bB][01_]+/,
+            /[0-9][0-9_]*/
+          ),
+          optional(/(en(8|16|32|64)|u_en(8|16|32|64)|i(8|16|32|64)|u(8|16|32|64)|isize|usize|alavu|u_alavu|f32|f64|thasam32|thasam64)/)
         )
       ),
 
     float_literal: (_) =>
-      token(/[0-9][0-9_]*\.[0-9][0-9_]*([eE][+-]?[0-9]+)?/),
+      token(
+        seq(
+          /[0-9][0-9_]*\.[0-9][0-9_]*([eE][+-]?[0-9_]+)?/,
+          optional(/(f32|f64|thasam32|thasam64)/)
+        )
+      ),
 
     char_literal: (_) =>
       token(seq("'", choice(/[^'\\]/, /\\./), "'")),
 
     string_literal: ($) =>
-      seq(
-        '"',
-        repeat(choice(token.immediate(prec(1, /[^"\\]+/)), $.escape_sequence)),
-        '"'
+      choice(
+        token(/r"""([^"]|"[^"]|""[^"])*"""/),
+        token(/r"[^"]*"/),
+        token(/"""([^"\\]|\\.|"[^"]|""[^"])*"""/),
+        seq(
+          '"',
+          repeat(choice(token.immediate(prec(1, /[^"\\]+/)), $.escape_sequence)),
+          '"'
+        )
       ),
 
     interpolated_string: ($) =>
-      seq(
-        '$"',
-        repeat(
-          choice(
-            token.immediate(prec(1, /[^"\\{]+/)),
-            $.escape_sequence,
-            $.interpolation
-          )
+      choice(
+        seq(
+          '$"""',
+          repeat(
+            choice(
+              token.immediate(prec(1, /([^"\\{]|"[^"]|""[^"])+/)),
+              $.escape_sequence,
+              $.interpolation
+            )
+          ),
+          '"""'
         ),
-        '"'
+        seq(
+          '$"',
+          repeat(
+            choice(
+              token.immediate(prec(1, /[^"\\{]+/)),
+              $.escape_sequence,
+              $.interpolation
+            )
+          ),
+          '"'
+        )
       ),
 
     interpolation: ($) => seq("{", $.expression, "}"),

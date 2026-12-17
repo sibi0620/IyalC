@@ -66,12 +66,14 @@ private:
     struct LoopTarget {
         llvm::BasicBlock* continueBB = nullptr;
         llvm::BasicBlock* breakBB = nullptr;
+        std::string label;
     };
 
     struct CleanupItem {
         const Stmt* deferStmt = nullptr;
         llvm::Value* objPtr = nullptr;
         llvm::Function* dtorFn = nullptr;
+        bool onErrorOnly = false;
     };
 
     const SemanticAnalyzer& sema_;
@@ -166,8 +168,10 @@ private:
 
     void pushScope();
     void popScope(bool emitDefers = true);
-    void emitScopeDefers(const std::vector<CleanupItem>& defers, llvm::Value* skipObjPtr = nullptr);
-    void emitAllDefers(llvm::Value* skipObjPtr = nullptr);
+    void emitScopeDefers(const std::vector<CleanupItem>& defers, llvm::Value* skipObjPtr = nullptr,
+                         bool isErrorReturn = false);
+    void emitAllDefers(llvm::Value* skipObjPtr = nullptr, bool isErrorReturn = false);
+    bool hasActiveErrDefers() const;
     VarSlot* lookupVar(const std::string& name);
     llvm::AllocaInst* createEntryAlloca(llvm::Function* fn, llvm::Type* ty, const std::string& name);
 
@@ -189,10 +193,16 @@ private:
     void genConstructor(const ClassDecl* cls, const ConstructorDecl& ctor, size_t index);
     void genDestructor(const ClassDecl* cls);
 
+    llvm::Value* genBlockValue(const BlockStmt* block, const TypePtr& resultTy, bool createScope = true);
+    llvm::Value* genIfValue(const IfStmt* stmt, const TypePtr& resultTy);
+    llvm::Value* genMatchValue(const MatchStmt* stmt, const TypePtr& resultTy);
+    void emitPatternMatchAndBind(const Expr* pat, const TypePtr& scrTy, llvm::Value* scrVal,
+                                 llvm::BasicBlock* failBB, bool allowBareIdentBind);
     void genBlock(const BlockStmt* block, bool createScope = true);
     void genStmt(const Stmt* stmt);
     void genVarDecl(const VarDeclStmt* decl);
     void genDestructureDecl(const DestructureDeclStmt* decl);
+    void genLetElseStmt(const LetElseStmt* stmt);
     void genAssign(const AssignStmt* stmt);
     void genIf(const IfStmt* stmt);
     std::optional<bool> evalTargetCond(const Expr* cond) const;

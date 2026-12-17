@@ -53,8 +53,8 @@ public:
 
     std::unique_ptr<Expr> cloneExpr(const Expr* e) const {
         if (!e) return nullptr;
-        if (auto* i = dynamic_cast<const IntLitExpr*>(e)) return std::make_unique<IntLitExpr>(i->loc, i->value);
-        if (auto* f = dynamic_cast<const FloatLitExpr*>(e)) return std::make_unique<FloatLitExpr>(f->loc, f->value);
+        if (auto* i = dynamic_cast<const IntLitExpr*>(e)) return std::make_unique<IntLitExpr>(i->loc, i->value, i->suffixType);
+        if (auto* f = dynamic_cast<const FloatLitExpr*>(e)) return std::make_unique<FloatLitExpr>(f->loc, f->value, f->suffixType);
         if (auto* c = dynamic_cast<const CharLitExpr*>(e)) return std::make_unique<CharLitExpr>(c->loc, c->value);
         if (auto* s = dynamic_cast<const StringLitExpr*>(e)) return std::make_unique<StringLitExpr>(s->loc, s->value);
         if (auto* is = dynamic_cast<const InterpStringExpr*>(e)) {
@@ -110,7 +110,7 @@ public:
         if (auto* al = dynamic_cast<const ArrayLitExpr*>(e)) {
             std::vector<std::unique_ptr<Expr>> elems;
             for (const auto& el : al->elements) elems.push_back(cloneExpr(el.get()));
-            return std::make_unique<ArrayLitExpr>(al->loc, std::move(elems));
+            return std::make_unique<ArrayLitExpr>(al->loc, std::move(elems), cloneExpr(al->repeatCount.get()));
         }
         if (auto* tl = dynamic_cast<const TupleLitExpr*>(e)) {
             std::vector<std::unique_ptr<Expr>> elems;
@@ -123,7 +123,9 @@ public:
         if (auto* mc = dynamic_cast<const MacroCallExpr*>(e)) {
             std::vector<std::unique_ptr<Expr>> args;
             for (const auto& a : mc->args) args.push_back(cloneExpr(a.get()));
-            return std::make_unique<MacroCallExpr>(mc->loc, mc->name, std::move(args));
+            std::vector<std::unique_ptr<TypeNode>> tArgs;
+            for (const auto& ta : mc->typeArgs) tArgs.push_back(cloneType(ta.get()));
+            return std::make_unique<MacroCallExpr>(mc->loc, mc->name, std::move(args), std::move(tArgs));
         }
         if (auto* te = dynamic_cast<const TryExpr*>(e)) {
             return std::make_unique<TryExpr>(te->loc, cloneExpr(te->expr.get()));
@@ -140,6 +142,17 @@ public:
             c->body = cloneBlock(lam->body.get());
             return c;
         }
+        if (auto* be = dynamic_cast<const BlockExpr*>(e)) {
+            return std::make_unique<BlockExpr>(be->loc, cloneBlock(be->block.get()));
+        }
+        if (auto* ie = dynamic_cast<const IfExpr*>(e)) {
+            auto clonedIf = std::unique_ptr<IfStmt>(static_cast<IfStmt*>(cloneStmt(ie->ifStmt.get()).release()));
+            return std::make_unique<IfExpr>(ie->loc, std::move(clonedIf));
+        }
+        if (auto* me = dynamic_cast<const MatchExpr*>(e)) {
+            auto clonedMatch = std::unique_ptr<MatchStmt>(static_cast<MatchStmt*>(cloneStmt(me->matchStmt.get()).release()));
+            return std::make_unique<MatchExpr>(me->loc, std::move(clonedMatch));
+        }
         return nullptr;
     }
 
@@ -147,6 +160,7 @@ public:
         if (!b) return nullptr;
         auto nb = std::make_unique<BlockStmt>(b->loc);
         for (const auto& s : b->statements) nb->statements.push_back(cloneStmt(s.get()));
+        nb->tailExpr = cloneExpr(b->tailExpr.get());
         return nb;
     }
 
@@ -171,14 +185,24 @@ public:
             return std::make_unique<ExprStmt>(es->loc, cloneExpr(es->expr.get()));
         }
         if (auto* ds = dynamic_cast<const DeferStmt*>(s)) {
-            return std::make_unique<DeferStmt>(ds->loc, cloneStmt(ds->action.get()));
+            return std::make_unique<DeferStmt>(ds->loc, cloneStmt(ds->action.get()), ds->onErrorOnly);
+        }
+        if (auto* le = dynamic_cast<const LetElseStmt*>(s)) {
+            auto n = std::make_unique<LetElseStmt>();
+            n->loc = le->loc;
+            n->pattern = cloneExpr(le->pattern.get());
+            n->scrutinee = cloneExpr(le->scrutinee.get());
+            n->elseBlock = cloneBlock(le->elseBlock.get());
+            return n;
         }
         if (auto* ifs = dynamic_cast<const IfStmt*>(s)) {
             auto n = std::make_unique<IfStmt>();
             n->loc = ifs->loc;
-            n->ifBranch = {ifs->ifBranch.loc, cloneExpr(ifs->ifBranch.condition.get()), cloneBlock(ifs->ifBranch.body.get())};
+            n->ifBranch = {ifs->ifBranch.loc, cloneExpr(ifs->ifBranch.condition.get()),
+                           cloneBlock(ifs->ifBranch.body.get()), cloneExpr(ifs->ifBranch.letPattern.get())};
             for (const auto& br : ifs->elseIfBranches) {
-                n->elseIfBranches.push_back({br.loc, cloneExpr(br.condition.get()), cloneBlock(br.body.get())});
+                n->elseIfBranches.push_back({br.loc, cloneExpr(br.condition.get()),
+                                             cloneBlock(br.body.get()), cloneExpr(br.letPattern.get())});
             }
             n->elseBranch = cloneBlock(ifs->elseBranch.get());
             return n;
@@ -186,13 +210,16 @@ public:
         if (auto* ws = dynamic_cast<const WhileStmt*>(s)) {
             auto n = std::make_unique<WhileStmt>();
             n->loc = ws->loc;
+            n->label = ws->label;
             n->condition = cloneExpr(ws->condition.get());
             n->body = cloneBlock(ws->body.get());
+            n->letPattern = cloneExpr(ws->letPattern.get());
             return n;
         }
         if (auto* dws = dynamic_cast<const DoWhileStmt*>(s)) {
             auto n = std::make_unique<DoWhileStmt>();
             n->loc = dws->loc;
+            n->label = dws->label;
             n->body = cloneBlock(dws->body.get());
             n->condition = cloneExpr(dws->condition.get());
             return n;
@@ -200,6 +227,7 @@ public:
         if (auto* fs = dynamic_cast<const ForStmt*>(s)) {
             auto n = std::make_unique<ForStmt>();
             n->loc = fs->loc;
+            n->label = fs->label;
             n->init = cloneStmt(fs->init.get());
             n->condition = cloneExpr(fs->condition.get());
             n->step = cloneStmt(fs->step.get());
@@ -209,6 +237,7 @@ public:
         if (auto* fes = dynamic_cast<const ForeachStmt*>(s)) {
             auto n = std::make_unique<ForeachStmt>();
             n->loc = fes->loc;
+            n->label = fes->label;
             n->varName = fes->varName;
             n->varNames = fes->varNames;
             n->varLocs = fes->varLocs;
@@ -253,8 +282,8 @@ public:
             n->value = cloneExpr(rs->value.get());
             return n;
         }
-        if (auto* br = dynamic_cast<const BreakStmt*>(s)) return std::make_unique<BreakStmt>(br->loc);
-        if (auto* ct = dynamic_cast<const ContinueStmt*>(s)) return std::make_unique<ContinueStmt>(ct->loc);
+        if (auto* br = dynamic_cast<const BreakStmt*>(s)) return std::make_unique<BreakStmt>(br->loc, br->label);
+        if (auto* ct = dynamic_cast<const ContinueStmt*>(s)) return std::make_unique<ContinueStmt>(ct->loc, ct->label);
         return nullptr;
     }
 
@@ -411,6 +440,10 @@ public:
             auto n = std::make_unique<TypeAliasDecl>();
             n->loc = ta->loc;
             n->name = ta->name;
+            if (preserveGenerics_) {
+                n->typeParams = ta->typeParams;
+                n->typeParamBounds = ta->typeParamBounds;
+            }
             n->isPublic = ta->isPublic;
             n->targetType = cloneType(ta->targetType.get());
             return finish(std::move(n));

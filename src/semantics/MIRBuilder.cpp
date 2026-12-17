@@ -38,6 +38,7 @@ struct FunctionMIRLowerer {
     struct LoopBBs {
         int continueBB = -1;
         int breakBB = -1;
+        std::string label;
     };
     std::vector<LoopBBs> loopStack;
     std::vector<std::vector<std::string>> dropScopes;
@@ -95,6 +96,9 @@ struct FunctionMIRLowerer {
             if (block().isTerminated()) break;
             lowerStmt(s.get());
         }
+        if (blk->tailExpr && !block().isTerminated()) {
+            emit(MIRInst{MIRInst::Kind::Eval, "", summarizeExpr(blk->tailExpr.get()), -1, -1});
+        }
         if (newScope) {
             emitScopeDrops();
             dropScopes.pop_back();
@@ -121,16 +125,38 @@ struct FunctionMIRLowerer {
                          summarizeExpr(as->value.get()), -1, -1});
         } else if (auto* es = dynamic_cast<const ExprStmt*>(s)) {
             emit(MIRInst{MIRInst::Kind::Eval, "", summarizeExpr(es->expr.get()), -1, -1});
+        } else if (auto* le = dynamic_cast<const LetElseStmt*>(s)) {
+            int okBB = newBlock("let.ok");
+            int elseBB = newBlock("let.else");
+            emit(MIRInst{MIRInst::Kind::CondBr, "", summarizeExpr(le->scrutinee.get()), okBB, elseBB});
+            curBB = elseBB;
+            lowerBlock(le->elseBlock.get(), true);
+            curBB = okBB;
         } else if (auto* ds = dynamic_cast<const DeferStmt*>(s)) {
-            if (!dropScopes.empty()) dropScopes.back().push_back("<defer>");
-            (void)ds;
+            if (!ds->onErrorOnly && !dropScopes.empty()) dropScopes.back().push_back("<defer>");
         } else if (auto* rs = dynamic_cast<const ReturnStmt*>(s)) {
             emitAllDrops();
             emit(MIRInst{MIRInst::Kind::Return, "", rs->value ? summarizeExpr(rs->value.get()) : "", -1, -1});
-        } else if (dynamic_cast<const BreakStmt*>(s)) {
-            if (!loopStack.empty()) emitBranchIfOpen(loopStack.back().breakBB);
-        } else if (dynamic_cast<const ContinueStmt*>(s)) {
-            if (!loopStack.empty()) emitBranchIfOpen(loopStack.back().continueBB);
+        } else if (auto* bs = dynamic_cast<const BreakStmt*>(s)) {
+            if (!loopStack.empty()) {
+                int target = loopStack.back().breakBB;
+                if (!bs->label.empty()) {
+                    for (auto it = loopStack.rbegin(); it != loopStack.rend(); ++it) {
+                        if (it->label == bs->label) { target = it->breakBB; break; }
+                    }
+                }
+                emitBranchIfOpen(target);
+            }
+        } else if (auto* cs = dynamic_cast<const ContinueStmt*>(s)) {
+            if (!loopStack.empty()) {
+                int target = loopStack.back().continueBB;
+                if (!cs->label.empty()) {
+                    for (auto it = loopStack.rbegin(); it != loopStack.rend(); ++it) {
+                        if (it->label == cs->label) { target = it->continueBB; break; }
+                    }
+                }
+                emitBranchIfOpen(target);
+            }
         } else if (auto* ifs = dynamic_cast<const IfStmt*>(s)) {
             int mergeBB = newBlock("if.merge");
             auto lowerBranch = [&](const IfBranch& br) {
@@ -156,7 +182,7 @@ struct FunctionMIRLowerer {
             emitBranchIfOpen(condBB);
             curBB = condBB;
             emit(MIRInst{MIRInst::Kind::CondBr, "", summarizeExpr(ws->condition.get()), bodyBB, afterBB});
-            loopStack.push_back({condBB, afterBB});
+            loopStack.push_back({condBB, afterBB, ws->label});
             curBB = bodyBB;
             lowerBlock(ws->body.get(), true);
             emitBranchIfOpen(condBB);
@@ -176,7 +202,7 @@ struct FunctionMIRLowerer {
             } else {
                 emitBranchIfOpen(bodyBB);
             }
-            loopStack.push_back({stepBB, afterBB});
+            loopStack.push_back({stepBB, afterBB, fs->label});
             curBB = bodyBB;
             lowerBlock(fs->body.get(), true);
             emitBranchIfOpen(stepBB);
@@ -194,7 +220,7 @@ struct FunctionMIRLowerer {
             emitBranchIfOpen(condBB);
             curBB = condBB;
             emit(MIRInst{MIRInst::Kind::CondBr, "", "has_next(" + fes->varName + ")", bodyBB, afterBB});
-            loopStack.push_back({condBB, afterBB});
+            loopStack.push_back({condBB, afterBB, fes->label});
             curBB = bodyBB;
             lowerBlock(fes->body.get(), true);
             emitBranchIfOpen(condBB);
@@ -205,7 +231,7 @@ struct FunctionMIRLowerer {
             int condBB = newBlock("dowhile.cond");
             int afterBB = newBlock("dowhile.end");
             emitBranchIfOpen(bodyBB);
-            loopStack.push_back({condBB, afterBB});
+            loopStack.push_back({condBB, afterBB, dws->label});
             curBB = bodyBB;
             lowerBlock(dws->body.get(), true);
             emitBranchIfOpen(condBB);

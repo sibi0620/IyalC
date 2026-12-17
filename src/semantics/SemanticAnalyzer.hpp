@@ -103,6 +103,7 @@ private:
     std::unordered_map<std::string, const EnumDecl*> genericEnums_;
     std::unordered_map<std::string, const ClassDecl*> genericClasses_;
     std::unordered_map<std::string, const FuncDecl*> genericFuncs_;
+    std::unordered_map<std::string, const TypeAliasDecl*> genericTypeAliases_;
     struct GenericMethodTemplate {
         std::string ownerTypeName;
         const FuncDecl* decl = nullptr;
@@ -119,6 +120,7 @@ private:
     TypePtr currentReturnType_;
     TypePtr currentClass_;
     int loopDepth_ = 0;
+    std::vector<std::string> loopLabels_;
 
     std::string mangleGenericName(const std::string& base, const std::vector<TypePtr>& args) const;
     TypePtr instantiateGenericType(const std::string& name,
@@ -177,12 +179,19 @@ private:
     void checkTopLevelDecl(const Stmt* stmt);
     void checkFuncDecl(const FuncDecl* fn, const TypePtr& ownerClass = nullptr);
     void checkClassDecl(const ClassDecl* cls);
+    TypePtr checkBlockValue(const BlockStmt* block, bool createScope = true, const TypePtr& expectedTy = nullptr);
+    TypePtr checkIfValue(const IfStmt* stmt, const TypePtr& expectedTy = nullptr);
+    TypePtr checkMatchValue(const MatchStmt* stmt, const TypePtr& expectedTy = nullptr);
+    void checkPatternBind(const Expr* pat, const TypePtr& scrTy, const SourceLocation& loc,
+                          bool allowBareIdentBind,
+                          std::unordered_map<std::string, bool>* coveredEnumVariants = nullptr);
     void checkBlock(const BlockStmt* block, bool createScope = true);
     void checkBlockWithExtraVar(const BlockStmt* block, const std::string& varName, const TypePtr& varTy,
                                 const SourceLocation& loc, const Expr* guardExpr = nullptr);
     void checkStmt(const Stmt* stmt);
     void checkVarDecl(const VarDeclStmt* decl);
     void checkDestructureDecl(const DestructureDeclStmt* decl);
+    void checkLetElseStmt(const LetElseStmt* stmt);
     void checkAssign(const AssignStmt* stmt);
     void checkIf(const IfStmt* stmt);
     void checkWhile(const WhileStmt* stmt);

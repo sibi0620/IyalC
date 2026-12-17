@@ -14,6 +14,9 @@ enum class FmtLexState {
     LineComment,
     BlockComment,
     StringLit,
+    TripleStringLit,
+    RawStringLit,
+    RawTripleStringLit,
     CharLit
 };
 
@@ -196,7 +199,12 @@ inline std::string formatIyalSource(const std::string& input) {
     int braceDepth = 0;
     detail::FmtLexState state = detail::FmtLexState::Normal;
     bool inInterpString = false;
+    bool inTripleInterpString = false;
     std::vector<int> interpBraceStack;
+
+    auto isIdentChar = [](char ch) -> bool {
+        return std::isalnum(static_cast<unsigned char>(ch)) || ch == '_';
+    };
 
     for (const std::string& line : rawLines) {
         size_t endPos = line.size();
@@ -211,6 +219,55 @@ inline std::string formatIyalSource(const std::string& input) {
                 if (trimmedRight[i] == '*' && i + 1 < trimmedRight.size() && trimmedRight[i + 1] == '/') {
                     state = detail::FmtLexState::Normal;
                     ++i;
+                }
+            }
+            continue;
+        }
+
+        if (state == detail::FmtLexState::RawTripleStringLit) {
+            outLines.push_back(trimmedRight);
+            for (size_t i = 0; i < trimmedRight.size(); ++i) {
+                if (trimmedRight[i] == '"' && i + 2 < trimmedRight.size() &&
+                    trimmedRight[i + 1] == '"' && trimmedRight[i + 2] == '"') {
+                    state = detail::FmtLexState::Normal;
+                    i += 2;
+                    break;
+                }
+            }
+            continue;
+        }
+
+        if (state == detail::FmtLexState::RawStringLit) {
+            outLines.push_back(trimmedRight);
+            for (size_t i = 0; i < trimmedRight.size(); ++i) {
+                if (trimmedRight[i] == '"') {
+                    state = detail::FmtLexState::Normal;
+                    break;
+                }
+            }
+            continue;
+        }
+
+        if (state == detail::FmtLexState::TripleStringLit) {
+            outLines.push_back(trimmedRight);
+            for (size_t i = 0; i < trimmedRight.size(); ++i) {
+                char c = trimmedRight[i];
+                if (c == '\\') {
+                    ++i;
+                    continue;
+                }
+                if (c == '{' && inInterpString) {
+                    interpBraceStack.push_back(1);
+                    state = detail::FmtLexState::Normal;
+                    break;
+                }
+                if (c == '"' && i + 2 < trimmedRight.size() &&
+                    trimmedRight[i + 1] == '"' && trimmedRight[i + 2] == '"') {
+                    inInterpString = false;
+                    inTripleInterpString = false;
+                    state = detail::FmtLexState::Normal;
+                    i += 2;
+                    break;
                 }
             }
             continue;
@@ -315,18 +372,56 @@ inline std::string formatIyalSource(const std::string& input) {
                     }
                     continue;
                 }
+                bool atWordBoundary = (i == 0 || !isIdentChar(codeLine[i - 1]));
+                if (atWordBoundary && c == 'r' && i + 3 < codeLine.size() &&
+                    codeLine[i + 1] == '"' && codeLine[i + 2] == '"' && codeLine[i + 3] == '"') {
+                    flushNormal();
+                    formattedBody += "r\"\"\"";
+                    i += 3;
+                    state = detail::FmtLexState::RawTripleStringLit;
+                    continue;
+                }
+                if (atWordBoundary && c == 'r' && i + 1 < codeLine.size() && codeLine[i + 1] == '"') {
+                    flushNormal();
+                    formattedBody += "r\"";
+                    ++i;
+                    state = detail::FmtLexState::RawStringLit;
+                    continue;
+                }
+                if (c == '$' && i + 3 < codeLine.size() &&
+                    codeLine[i + 1] == '"' && codeLine[i + 2] == '"' && codeLine[i + 3] == '"') {
+                    flushNormal();
+                    formattedBody += "$\"\"\"";
+                    i += 3;
+                    inInterpString = true;
+                    inTripleInterpString = true;
+                    state = detail::FmtLexState::TripleStringLit;
+                    continue;
+                }
                 if (c == '$' && i + 1 < codeLine.size() && codeLine[i + 1] == '"') {
                     flushNormal();
                     formattedBody += "$\"";
                     ++i;
                     inInterpString = true;
+                    inTripleInterpString = false;
                     state = detail::FmtLexState::StringLit;
+                    continue;
+                }
+                if (c == '"' && i + 2 < codeLine.size() &&
+                    codeLine[i + 1] == '"' && codeLine[i + 2] == '"') {
+                    flushNormal();
+                    formattedBody += "\"\"\"";
+                    i += 2;
+                    inInterpString = false;
+                    inTripleInterpString = false;
+                    state = detail::FmtLexState::TripleStringLit;
                     continue;
                 }
                 if (c == '"') {
                     flushNormal();
                     formattedBody.push_back('"');
                     inInterpString = false;
+                    inTripleInterpString = false;
                     state = detail::FmtLexState::StringLit;
                     continue;
                 }
@@ -359,7 +454,8 @@ inline std::string formatIyalSource(const std::string& input) {
                             interpBraceStack.pop_back();
                             flushNormal();
                             formattedBody.push_back('}');
-                            state = detail::FmtLexState::StringLit;
+                            state = inTripleInterpString ? detail::FmtLexState::TripleStringLit
+                                                         : detail::FmtLexState::StringLit;
                             continue;
                         }
                     } else {
@@ -367,6 +463,36 @@ inline std::string formatIyalSource(const std::string& input) {
                     }
                 }
                 normalAccum.push_back(c);
+            } else if (state == detail::FmtLexState::RawStringLit) {
+                formattedBody.push_back(c);
+                if (c == '"') {
+                    state = detail::FmtLexState::Normal;
+                }
+            } else if (state == detail::FmtLexState::RawTripleStringLit) {
+                formattedBody.push_back(c);
+                if (c == '"' && i + 2 < codeLine.size() &&
+                    codeLine[i + 1] == '"' && codeLine[i + 2] == '"') {
+                    formattedBody.push_back('"');
+                    formattedBody.push_back('"');
+                    i += 2;
+                    state = detail::FmtLexState::Normal;
+                }
+            } else if (state == detail::FmtLexState::TripleStringLit) {
+                formattedBody.push_back(c);
+                if (c == '\\' && i + 1 < codeLine.size()) {
+                    formattedBody.push_back(codeLine[++i]);
+                } else if (c == '{' && inInterpString) {
+                    interpBraceStack.push_back(1);
+                    state = detail::FmtLexState::Normal;
+                } else if (c == '"' && i + 2 < codeLine.size() &&
+                           codeLine[i + 1] == '"' && codeLine[i + 2] == '"') {
+                    formattedBody.push_back('"');
+                    formattedBody.push_back('"');
+                    i += 2;
+                    inInterpString = false;
+                    inTripleInterpString = false;
+                    state = detail::FmtLexState::Normal;
+                }
             } else if (state == detail::FmtLexState::StringLit) {
                 formattedBody.push_back(c);
                 if (c == '\\' && i + 1 < codeLine.size()) {

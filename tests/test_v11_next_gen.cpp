@@ -2708,7 +2708,7 @@ static bool test_v17_targets_syscalls_kootam_and_lsp()
     int vRc = 0;
     std::string vOut = runCaptureStdout("\"" + iyalcBin + "\" --version", &vRc);
     IYAL_ASSERT_EQ(vRc, 0);
-    IYAL_ASSERT(vOut.find("0.17.0") != std::string::npos);
+    IYAL_ASSERT(vOut.find("0.18.0") != std::string::npos);
 
     fs::path goodMod = tmpDir / "helper_mod.iyal";
     writeTextFile(goodMod, R"IYAL(
@@ -2998,6 +2998,310 @@ seyal thodakkam() : en64 {
     return true;
 }
 
+static bool test_v18_modern_language_features()
+{
+    std::string iyalcBin = findBuiltTool("iyalc");
+    std::string fmtBin = findBuiltTool("iyal-fmt");
+    std::string lspBin = findBuiltTool("iyal-lsp");
+    IYAL_ASSERT(!iyalcBin.empty());
+    IYAL_ASSERT(!fmtBin.empty());
+    IYAL_ASSERT(!lspBin.empty());
+
+    // 1. Literals (multiline, raw, numeric _ + suffixes), array repeat, generic type alias
+    int rcLiterals = compileSrcAndJitRun(R"IYAL(
+serku mudivu { Thervu };
+
+vagai MaybeVal<T> = Thervu<T>;
+vagai PairOf<T> = (T, T);
+
+seyal readMaybe(flag : boolium) : MaybeVal<en64> {
+    @(flag) enil { thiruppu Thervu<en64>.Ulladhu(42); }
+    thiruppu Thervu<en64>.Illai;
+}
+
+seyal thodakkam() : en64 {
+    edu rawPath := r"C:\temp\n";
+    edu rawMulti := r"""line\a
+line\b""";
+    edu multi := """alpha
+beta""";
+    edu who := "Iyal";
+    edu interp := $"""hi {who}
+{1 + 2}""";
+
+    @(rawPath.alavu != 9 || rawMulti.alavu != 13 || multi.alavu != 10 || interp.alavu != 9) enil {
+        thiruppu 1;
+    }
+
+    edu big : u_en64 = 1_000_000u64;
+    edu hexVal : en32 = 0x0F_0F_i32;
+    edu binVal : u_en8 = 0b1010_0101u8;
+    edu fltVal : thasam32 = 2.5f32;
+    @(big != 1000000u64 || hexVal != 3855i32 || binVal != 165u8 || fltVal < 2.4f32) enil {
+        thiruppu 2;
+    }
+
+    edu repBytes : [u_en8; 8] = [7u8; 8];
+    edu mutArr := [3; 4];
+    @(repBytes[0] != 7u8 || repBytes[7] != 7u8 || mutArr[2] != 3) enil {
+        thiruppu 3;
+    }
+
+    edu pr : PairOf<en64> = (11, 22);
+    @(pr.0 + pr.1 != 33) enil { thiruppu 4; }
+
+    @(edu Ulladhu(v) := readMaybe(aam)) enil {
+        @(v != 42) enil { thiruppu 5; }
+    } illayanil {
+        thiruppu 6;
+    }
+
+    thiruppu 0;
+}
+)IYAL");
+    IYAL_ASSERT_EQ(rcLiterals, 0);
+
+    // 2. Expression-oriented control flow, pattern-binding loops, let-else, deep patterns
+    int rcExprAndPatterns = compileSrcAndJitRun(R"IYAL(
+serku mudivu { Thervu, Mudivu };
+
+vagai Point kattamaippu {
+    x : en64;
+    y : en64;
+}
+
+seyal pairRes(ok : boolium) : Mudivu<(en64, en64), en64> {
+    @(ok) enil { thiruppu Mudivu<(en64, en64), en64>.Ok((12, 30)); }
+    thiruppu Mudivu<(en64, en64), en64>.Err(99);
+}
+
+seyal failEarly(ok : boolium) : en64 {
+    edu Ok((a, _)) := pairRes(ok) illayanil {
+        thiruppu -5;
+    };
+    thiruppu a + 1;
+}
+
+seyal nextTick(step : *en64) : Thervu<en64> {
+    @(*step >= 3) enil { thiruppu Thervu<en64>.Illai; }
+    *step += 1;
+    thiruppu Thervu<en64>.Ulladhu(*step * 10);
+}
+
+seyal thodakkam() : en64 {
+    edu maari step : en64 = 0;
+    edu blkVal := {
+        edu tmp := 5;
+        tmp * 4
+    };
+    edu ifVal := @(blkVal > 15) enil { 100 } illayanil { 0 };
+    edu matchVal := poruthu blkVal {
+        nilai 20 => 7,
+        matravai => 1
+    };
+    @(ifVal + matchVal != 107) enil { thiruppu 1; }
+
+    edu okSum := failEarly(aam);
+    edu errVal := failEarly(illai);
+    @(okSum != 13 || errVal != -5) enil { thiruppu 2; }
+
+    edu maari whileSum : en64 = 0;
+    @(edu Ulladhu(tick) := nextTick(&step)) varai {
+        whileSum += tick;
+    }
+    @(whileSum != 60) enil { thiruppu 3; }
+
+    edu p := Point { x: 0, y: 25 };
+    edu dy := poruthu p {
+        nilai Point { x: 0, y } => y * 2,
+        matravai => -1
+    };
+    @(dy != 50) enil { thiruppu 4; }
+
+    edu tup := (9, (4, 5));
+    edu (t0, (_, t2)) := tup;
+    @(t0 + t2 != 14) enil { thiruppu 5; }
+
+    thiruppu 0;
+}
+)IYAL");
+    IYAL_ASSERT_EQ(rcExprAndPatterns, 0);
+
+    // 3. Labeled loops & mudivil? (errdefer)
+    int rcLoopsAndErrdefer = compileSrcAndJitRun(R"IYAL(
+serku mudivu { Mudivu };
+
+seyal innerWork(fail : boolium, cleanLog : *en64) : Mudivu<en64, en64> {
+    mudivil { *cleanLog = *cleanLog * 10 + 1; }
+    mudivil? { *cleanLog = *cleanLog * 10 + 2; }
+    @(fail) enil { thiruppu Mudivu<en64, en64>.Err(7); }
+    thiruppu Mudivu<en64, en64>.Ok(42);
+}
+
+seyal outerPropagate(fail : boolium, cleanLog : *en64) : Mudivu<en64, en64> {
+    mudivil? { *cleanLog = *cleanLog * 10 + 3; }
+    edu v := innerWork(fail, cleanLog)?;
+    thiruppu Mudivu<en64, en64>.Ok(v + 1);
+}
+
+seyal thodakkam() : en64 {
+    edu maari hits : en64 = 0;
+    @outer: ovvondraga i ul 0..5 {
+        @inner: ovvondraga j ul 0..5 {
+            @(j == 2) enil { thodaru @outer; }
+            @(i == 3 && j == 1) enil { niruthu @outer; }
+            hits += 1;
+        }
+    }
+    // i=0: j=0,1 (2); i=1: j=0,1 (2); i=2: j=0,1 (2); i=3: j=0 (1), j=1 breaks outer => 7
+    @(hits != 7) enil { thiruppu 1; }
+
+    edu maari cleanLog : en64 = 0;
+    edu okRes := outerPropagate(illai, &cleanLog);
+    // On Ok: only regular defer (1) runs; errdefer (2, 3) do NOT run -> cleanLog == 1
+    @(cleanLog != 1) enil { thiruppu 2; }
+    @(edu Ok(ov) := okRes) enil {
+        @(ov != 43) enil { thiruppu 3; }
+    } illayanil {
+        thiruppu 4;
+    }
+
+    cleanLog = 0;
+    edu errRes := outerPropagate(aam, &cleanLog);
+    // On Err via ?: inner errdefer(2) then inner defer(1) (LIFO -> 21), then outer errdefer(3) -> 213
+    @(cleanLog != 213) enil { thiruppu 5; }
+    @(edu Err(ev) := errRes) enil {
+        @(ev != 7) enil { thiruppu 6; }
+    } illayanil {
+        thiruppu 7;
+    }
+
+    thiruppu 0;
+}
+)IYAL");
+    IYAL_ASSERT_EQ(rcLoopsAndErrdefer, 0);
+
+    // 4. type_name!, field_count!, format!, and Pattiyal functional helpers
+    int rcReflectAndPattiyal = compileSrcAndJitRun(R"IYAL(
+serku pattiyal { Pattiyal, pattiyalMap };
+
+vagai Vec3 kattamaippu {
+    x : en64;
+    y : en64;
+    z : en64;
+}
+
+seyal thodakkam() : en64 {
+    edu v := Vec3 { x: 1, y: 2, z: 3 };
+    edu tname := type_name!(Vec3);
+    edu ename := type_name!(en64);
+    edu fc : u_alavu = field_count!(Vec3);
+    edu efc : u_alavu = field_count!(v);
+    @(tname != "Vec3" || ename != "en64" || fc != 3u_alavu || efc != 3u_alavu) enil {
+        thiruppu 1;
+    }
+
+    edu fmtStr := format!("pt=(%, %), ok=%", 10, 20, aam);
+    @(fmtStr != "pt=(10, 20), ok=aam") enil {
+        thiruppu 2;
+    }
+
+    edu maari nums := Pattiyal<en64>(4);
+    nums.serkkavum(1);
+    nums.serkkavum(2);
+    nums.serkkavum(3);
+    nums.serkkavum(4);
+
+    edu doubled := nums.map((n : en64) : en64 => n * 2);
+    edu evens := doubled.filter((n : en64) : boolium => n >= 4);
+    @(!evens.any((n : en64) : boolium => n == 8) || !evens.all((n : en64) : boolium => n >= 4)) enil {
+        thiruppu 3;
+    }
+    @(evens.alavuKandu() != 3 || evens.edukkavum(0) != 4) enil {
+        thiruppu 4;
+    }
+
+    edu labels := pattiyalMap<en64, sorgal>(&nums, (n : en64) : sorgal => format!("#%", n));
+    @(labels.edukkavum(2) != "#3") enil {
+        thiruppu 5;
+    }
+
+    thiruppu 0;
+}
+)IYAL");
+    IYAL_ASSERT_EQ(rcReflectAndPattiyal, 0);
+
+    // 5. Formatter & LSP support for v0.18.0 constructs
+    std::error_code ec;
+    fs::path tmpDir = fs::temp_directory_path() / "iyal_v18_suite";
+    fs::remove_all(tmpDir, ec);
+    fs::create_directories(tmpDir, ec);
+
+    fs::path fmtFile = tmpDir / "sample_v18.iyal";
+    writeTextFile(fmtFile,
+                  "seyal f():inmai{\n"
+                  "    edu p:=r\"C:\\a\\b\\\";\n"
+                  "    edu m:=\"\"\"\n"
+                  "keep indent\n"
+                  "\"\"\";\n"
+                  "    mudivil?{achiduVari(\"err\");}\n"
+                  "}\n");
+    int fmtRc = 0;
+    std::string fmtOut = runCaptureStdout("\"" + fmtBin + "\" \"" + fmtFile.string() + "\"", &fmtRc);
+    IYAL_ASSERT_EQ(fmtRc, 0);
+    IYAL_ASSERT(fmtOut.find("r\"C:\\a\\b\\\"") != std::string::npos);
+    IYAL_ASSERT(fmtOut.find("keep indent") != std::string::npos);
+    IYAL_ASSERT(fmtOut.find("    keep indent") == std::string::npos);
+    IYAL_ASSERT(fmtOut.find("mudivil?") != std::string::npos);
+
+    auto lspMsg = [](const std::string &body) {
+        return "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+    };
+    auto esc = [](const std::string &s) {
+        std::string out;
+        for (char c : s) {
+            if (c == '\\') out += "\\\\";
+            else if (c == '"') out += "\\\"";
+            else if (c == '\n') out += "\\n";
+            else if (c == '\r') out += "\\r";
+            else out.push_back(c);
+        }
+        return out;
+    };
+    fs::path lspFile = tmpDir / "lsp_v18.iyal";
+    std::string lspDoc =
+        "seyal demo() : sorgal {\n"
+        "    edu s := format!(\"n=%\", 1_000u64);\n"
+        "    edu t := type_name!(en64);\n"
+        "    thiruppu s;\n"
+        "}\n";
+    writeTextFile(lspFile, lspDoc);
+    std::string pStr = lspFile.generic_string();
+    std::string docUri = (pStr.size() >= 2 && pStr[1] == ':') ? ("file:///" + pStr) : ("file://" + pStr);
+
+    std::string stdinData;
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"processId\":null,\"rootUri\":null,\"capabilities\":{}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(docUri) + "\",\"languageId\":\"iyal\",\"version\":1,\"text\":\"" + esc(lspDoc) + "\"}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(docUri) + "\"},\"position\":{\"line\":1,\"character\":15}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(docUri) + "\"},\"position\":{\"line\":2,\"character\":15}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":4,\"method\":\"shutdown\"}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+
+    fs::path inBin = tmpDir / "lsp_v18.bin";
+    writeTextFile(inBin, stdinData);
+    int lspRc = 0;
+    std::string lspOut = runCaptureStdout("\"" + lspBin + "\" < \"" + inBin.string() + "\"", &lspRc);
+    IYAL_ASSERT_EQ(lspRc, 0);
+    IYAL_ASSERT(lspOut.find("format!") != std::string::npos);
+    IYAL_ASSERT(lspOut.find("type_name!") != std::string::npos);
+
+    fs::remove_all(tmpDir, ec);
+    return true;
+}
+
 int main()
 {
     std::vector<std::pair<std::string, bool (*)()>> tests = {
@@ -3020,6 +3324,7 @@ int main()
         {"v16_collections_language_syscalls_and_lsp", test_v16_collections_language_syscalls_and_lsp},
         {"v161_inlay_hints_asm_and_pure_syscalls", test_v161_inlay_hints_asm_and_pure_syscalls},
         {"v17_targets_syscalls_kootam_and_lsp", test_v17_targets_syscalls_kootam_and_lsp},
+        {"v18_modern_language_features", test_v18_modern_language_features},
     };
 
     int passed = 0;

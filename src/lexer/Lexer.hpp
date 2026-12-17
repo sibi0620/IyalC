@@ -29,6 +29,7 @@ private:
     uint32_t col_ = 1;
     std::vector<LexError> errors_;
     std::vector<int> interpBraceStack_;
+    std::vector<bool> interpMultilineStack_;
 
     bool isAtEnd() const { return pos_ >= source_.size(); }
     char peek(size_t ahead = 0) const;
@@ -40,7 +41,8 @@ private:
     Token lexIdentifierOrKeyword(size_t startOffset, uint32_t startLine, uint32_t startCol);
     Token lexNumber(size_t startOffset, uint32_t startLine, uint32_t startCol);
     Token lexString(size_t startOffset, uint32_t startLine, uint32_t startCol,
-                    bool isContinuation = false, bool allowInterpolation = false);
+                    bool isContinuation = false, bool allowInterpolation = false,
+                    bool isMultiline = false, bool isRaw = false);
     Token lexChar(size_t startOffset, uint32_t startLine, uint32_t startCol);
 
     char parseEscape(uint32_t startLine, uint32_t startCol);

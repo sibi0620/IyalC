@@ -150,6 +150,7 @@ struct Token {
     double floatVal = 0.0;
     char charVal = '\0';
     std::string strVal;
+    TokenKind suffixKind = TokenKind::END_OF_FILE;
 };
 
 const char* tokenKindToString(TokenKind kind);

@@ -287,53 +287,102 @@ Token Lexer::lexIdentifierOrKeyword(size_t startOffset, uint32_t startLine, uint
     return tok;
 }
 
+static TokenKind lookupNumericSuffix(std::string_view suf) {
+    if (suf == "i8" || suf == "en8") return TokenKind::KW_EN8;
+    if (suf == "i16" || suf == "en16") return TokenKind::KW_EN16;
+    if (suf == "i32" || suf == "en32") return TokenKind::KW_EN32;
+    if (suf == "i64" || suf == "en64") return TokenKind::KW_EN64;
+    if (suf == "u8" || suf == "u_en8") return TokenKind::KW_UEN8;
+    if (suf == "u16" || suf == "u_en16") return TokenKind::KW_UEN16;
+    if (suf == "u32" || suf == "u_en32") return TokenKind::KW_UEN32;
+    if (suf == "u64" || suf == "u_en64") return TokenKind::KW_UEN64;
+    if (suf == "isize" || suf == "alavu") return TokenKind::KW_ALAVU;
+    if (suf == "usize" || suf == "u_alavu") return TokenKind::KW_UALAVU;
+    if (suf == "f32" || suf == "thasam32") return TokenKind::KW_THASAM32;
+    if (suf == "f64" || suf == "thasam64") return TokenKind::KW_THASAM64;
+    return TokenKind::END_OF_FILE;
+}
+
 Token Lexer::lexNumber(size_t startOffset, uint32_t startLine, uint32_t startCol) {
     bool isFloat = false;
     int base = 10;
+    std::string digits;
+    digits.push_back(source_[startOffset]);
 
     if (source_[startOffset] == '0' && (peek() == 'x' || peek() == 'X')) {
         base = 16;
-        advance();
-        while (!isAtEnd() && std::isxdigit(static_cast<unsigned char>(peek()))) {
-            advance();
+        digits.push_back(advance());
+        while (!isAtEnd() && (std::isxdigit(static_cast<unsigned char>(peek())) || peek() == '_')) {
+            char ch = advance();
+            if (ch != '_') digits.push_back(ch);
         }
     } else if (source_[startOffset] == '0' && (peek() == 'b' || peek() == 'B')) {
         base = 2;
-        advance();
-        while (!isAtEnd() && (peek() == '0' || peek() == '1')) {
-            advance();
+        digits.clear();
+        advance(); // 'b'/'B'
+        while (!isAtEnd() && (peek() == '0' || peek() == '1' || peek() == '_')) {
+            char ch = advance();
+            if (ch != '_') digits.push_back(ch);
         }
     } else {
-        while (!isAtEnd() && std::isdigit(static_cast<unsigned char>(peek()))) {
-            advance();
+        while (!isAtEnd() && (std::isdigit(static_cast<unsigned char>(peek())) || peek() == '_')) {
+            char ch = advance();
+            if (ch != '_') digits.push_back(ch);
         }
         if (peek() == '.' && std::isdigit(static_cast<unsigned char>(peek(1)))) {
             isFloat = true;
-            advance(); // '.'
-            while (!isAtEnd() && std::isdigit(static_cast<unsigned char>(peek()))) {
-                advance();
+            digits.push_back(advance()); // '.'
+            while (!isAtEnd() && (std::isdigit(static_cast<unsigned char>(peek())) || peek() == '_')) {
+                char ch = advance();
+                if (ch != '_') digits.push_back(ch);
             }
         }
-        if (peek() == 'e' || peek() == 'E') {
-            isFloat = true;
-            advance();
-            if (peek() == '+' || peek() == '-') advance();
-            while (!isAtEnd() && std::isdigit(static_cast<unsigned char>(peek()))) {
-                advance();
+        if (!isAtEnd() && (peek() == 'e' || peek() == 'E')) {
+            // Distinguish exponent e.g. 1e5 / 1.5e-2 from suffix 'en32'/'en64'
+            if (peek(1) != 'n') {
+                isFloat = true;
+                digits.push_back(advance());
+                if (peek() == '+' || peek() == '-') digits.push_back(advance());
+                while (!isAtEnd() && (std::isdigit(static_cast<unsigned char>(peek())) || peek() == '_')) {
+                    char ch = advance();
+                    if (ch != '_') digits.push_back(ch);
+                }
             }
         }
     }
 
-    Token tok = makeToken(isFloat ? TokenKind::FLOAT_LIT : TokenKind::INT_LIT,
-                          startOffset, startLine, startCol);
-    if (isFloat) {
-        tok.floatVal = std::strtod(tok.lexeme.c_str(), nullptr);
-    } else {
-        const char* start = tok.lexeme.c_str();
-        if (base == 2) {
-            start += 2; // skip 0b
+    TokenKind suffixKind = TokenKind::END_OF_FILE;
+    if (!isAtEnd() && (std::isalpha(static_cast<unsigned char>(peek())) || peek() == '_')) {
+        size_t look = 0;
+        if (peek() == '_') ++look;
+        size_t sufStart = look;
+        while (pos_ + look < source_.size() &&
+               (std::isalnum(static_cast<unsigned char>(source_[pos_ + look])) || source_[pos_ + look] == '_')) {
+            ++look;
         }
-        tok.intVal = std::strtoull(start, nullptr, base);
+        if (look > sufStart) {
+            std::string_view candidate(source_.data() + pos_ + sufStart, look - sufStart);
+            TokenKind sk = lookupNumericSuffix(candidate);
+            if (sk != TokenKind::END_OF_FILE) {
+                suffixKind = sk;
+                for (size_t k = 0; k < look; ++k) advance();
+            }
+        }
+    }
+
+    bool suffixIsFloat = (suffixKind == TokenKind::KW_THASAM32 || suffixKind == TokenKind::KW_THASAM64);
+    Token tok = makeToken((isFloat || suffixIsFloat) ? TokenKind::FLOAT_LIT : TokenKind::INT_LIT,
+                          startOffset, startLine, startCol);
+    tok.suffixKind = suffixKind;
+    if (isFloat) {
+        tok.floatVal = std::strtod(digits.c_str(), nullptr);
+    } else {
+        uint64_t val = digits.empty() ? 0ULL : std::strtoull(digits.c_str(), nullptr, base);
+        if (suffixIsFloat) {
+            tok.floatVal = static_cast<double>(val);
+        } else {
+            tok.intVal = val;
+        }
     }
     return tok;
 }
@@ -359,15 +408,31 @@ char Lexer::parseEscape(uint32_t startLine, uint32_t startCol) {
 }
 
 Token Lexer::lexString(size_t startOffset, uint32_t startLine, uint32_t startCol,
-                       bool isContinuation, bool allowInterpolation) {
+                       bool isContinuation, bool allowInterpolation,
+                       bool isMultiline, bool isRaw) {
     std::string val;
-    while (!isAtEnd() && peek() != '"' && peek() != '\n') {
-        if (peek() == '\\') {
+    if (isMultiline && !isContinuation) {
+        if (peek() == '\r' && peek(1) == '\n') {
+            advance();
+            advance();
+        } else if (peek() == '\n') {
+            advance();
+        }
+    }
+    auto atCloseQuote = [&]() -> bool {
+        if (isMultiline) {
+            return peek() == '"' && peek(1) == '"' && peek(2) == '"';
+        }
+        return peek() == '"';
+    };
+    while (!isAtEnd() && !atCloseQuote() && (isMultiline || peek() != '\n')) {
+        if (!isRaw && peek() == '\\') {
             advance();
             val.push_back(parseEscape(line_, col_));
-        } else if (allowInterpolation && peek() == '{') {
+        } else if (!isRaw && allowInterpolation && peek() == '{') {
             advance(); // consume '{'
             interpBraceStack_.push_back(0);
+            interpMultilineStack_.push_back(isMultiline);
             Token tok = makeToken(isContinuation ? TokenKind::INTERP_MID : TokenKind::INTERP_START,
                                   startOffset, startLine, startCol);
             tok.strVal = std::move(val);
@@ -376,12 +441,18 @@ Token Lexer::lexString(size_t startOffset, uint32_t startLine, uint32_t startCol
             val.push_back(advance());
         }
     }
-    if (isAtEnd() || peek() == '\n') {
+    if (isAtEnd() || (!isMultiline && peek() == '\n')) {
         addError({filename_, startLine, startCol, startOffset, pos_ - startOffset},
                  "Unterminated string literal");
         return makeToken(TokenKind::INVALID, startOffset, startLine, startCol);
     }
-    advance(); // closing '"'
+    if (isMultiline) {
+        advance();
+        advance();
+        advance();
+    } else {
+        advance(); // closing '"'
+    }
     Token tok = makeToken(isContinuation ? TokenKind::INTERP_END : TokenKind::STRING_LIT,
                           startOffset, startLine, startCol);
     tok.strVal = std::move(val);
@@ -427,6 +498,15 @@ Token Lexer::nextToken() {
     uint32_t startCol = col_;
     char c = advance();
 
+    if (c == 'r' && peek() == '"') {
+        advance(); // consume opening '"'
+        if (peek() == '"' && peek(1) == '"') {
+            advance();
+            advance();
+            return lexString(startOff, startLine, startCol, false, false, true, true);
+        }
+        return lexString(startOff, startLine, startCol, false, false, false, true);
+    }
     if (std::isalpha(static_cast<unsigned char>(c)) || c == '_') {
         return lexIdentifierOrKeyword(startOff, startLine, startCol);
     }
@@ -434,11 +514,21 @@ Token Lexer::nextToken() {
         return lexNumber(startOff, startLine, startCol);
     }
     if (c == '"') {
-        return lexString(startOff, startLine, startCol, false, false);
+        if (peek() == '"' && peek(1) == '"') {
+            advance();
+            advance();
+            return lexString(startOff, startLine, startCol, false, false, true, false);
+        }
+        return lexString(startOff, startLine, startCol, false, false, false, false);
     }
     if (c == '$' && peek() == '"') {
         advance(); // consume opening '"' of $"..."
-        return lexString(startOff, startLine, startCol, false, true);
+        if (peek() == '"' && peek(1) == '"') {
+            advance();
+            advance();
+            return lexString(startOff, startLine, startCol, false, true, true, false);
+        }
+        return lexString(startOff, startLine, startCol, false, true, false, false);
     }
     if (c == '\'') {
         return lexChar(startOff, startLine, startCol);
@@ -454,7 +544,9 @@ Token Lexer::nextToken() {
             if (!interpBraceStack_.empty()) {
                 if (interpBraceStack_.back() == 0) {
                     interpBraceStack_.pop_back();
-                    return lexString(startOff, startLine, startCol, true, true);
+                    bool isMl = !interpMultilineStack_.empty() ? interpMultilineStack_.back() : false;
+                    if (!interpMultilineStack_.empty()) interpMultilineStack_.pop_back();
+                    return lexString(startOff, startLine, startCol, true, true, isMl, false);
                 }
                 interpBraceStack_.back()--;
             }

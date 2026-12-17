@@ -86,12 +86,16 @@ inline ArrayTypeNode::~ArrayTypeNode() = default;
 
 struct IntLitExpr : Expr {
     uint64_t value;
-    IntLitExpr(SourceLocation l, uint64_t v) : value(v) { loc = std::move(l); }
+    TokenKind suffixType = TokenKind::END_OF_FILE;
+    IntLitExpr(SourceLocation l, uint64_t v, TokenKind suf = TokenKind::END_OF_FILE)
+        : value(v), suffixType(suf) { loc = std::move(l); }
 };
 
 struct FloatLitExpr : Expr {
     double value;
-    FloatLitExpr(SourceLocation l, double v) : value(v) { loc = std::move(l); }
+    TokenKind suffixType = TokenKind::END_OF_FILE;
+    FloatLitExpr(SourceLocation l, double v, TokenKind suf = TokenKind::END_OF_FILE)
+        : value(v), suffixType(suf) { loc = std::move(l); }
 };
 
 struct CharLitExpr : Expr {
@@ -204,8 +208,10 @@ struct StructLitExpr : Expr {
 
 struct ArrayLitExpr : Expr {
     std::vector<std::unique_ptr<Expr>> elements;
-    ArrayLitExpr(SourceLocation l, std::vector<std::unique_ptr<Expr>> elems)
-        : elements(std::move(elems)) { loc = std::move(l); }
+    std::unique_ptr<Expr> repeatCount; // non-null for [val; N] repeat literals
+    ArrayLitExpr(SourceLocation l, std::vector<std::unique_ptr<Expr>> elems,
+                 std::unique_ptr<Expr> rc = nullptr)
+        : elements(std::move(elems)), repeatCount(std::move(rc)) { loc = std::move(l); }
 };
 
 struct TupleLitExpr : Expr {
@@ -223,8 +229,10 @@ struct SizeOfExpr : Expr {
 struct MacroCallExpr : Expr {
     std::string name;
     std::vector<std::unique_ptr<Expr>> args;
-    MacroCallExpr(SourceLocation l, std::string n, std::vector<std::unique_ptr<Expr>> a)
-        : name(std::move(n)), args(std::move(a)) { loc = std::move(l); }
+    std::vector<std::unique_ptr<TypeNode>> typeArgs; // optional type arg for type_name!(T), field_count!(T)
+    MacroCallExpr(SourceLocation l, std::string n, std::vector<std::unique_ptr<Expr>> a,
+                  std::vector<std::unique_ptr<TypeNode>> tArgs = {})
+        : name(std::move(n)), args(std::move(a)), typeArgs(std::move(tArgs)) { loc = std::move(l); }
 };
 
 struct TryExpr : Expr {
@@ -242,7 +250,27 @@ struct TernaryExpr : Expr {
 };
 
 struct BlockStmt;
+struct IfStmt;
+struct MatchStmt;
 struct Param;
+
+struct BlockExpr : Expr {
+    std::unique_ptr<BlockStmt> block;
+    BlockExpr(SourceLocation l, std::unique_ptr<BlockStmt> b);
+    ~BlockExpr() override;
+};
+
+struct IfExpr : Expr {
+    std::unique_ptr<IfStmt> ifStmt;
+    IfExpr(SourceLocation l, std::unique_ptr<IfStmt> s);
+    ~IfExpr() override;
+};
+
+struct MatchExpr : Expr {
+    std::unique_ptr<MatchStmt> matchStmt;
+    MatchExpr(SourceLocation l, std::unique_ptr<MatchStmt> s);
+    ~MatchExpr() override;
+};
 
 struct LambdaExpr : Expr {
     std::vector<std::pair<std::string, std::unique_ptr<TypeNode>>> params;
@@ -367,8 +395,13 @@ inline bool stmtMatchesTarget(const Stmt* s, const std::string& osName, const st
 
 struct BlockStmt : Stmt {
     std::vector<std::unique_ptr<Stmt>> statements;
+    std::unique_ptr<Expr> tailExpr; // optional value-yielding trailing expression without ';'
     explicit BlockStmt(SourceLocation l) { loc = std::move(l); }
 };
+
+inline BlockExpr::BlockExpr(SourceLocation l, std::unique_ptr<BlockStmt> b)
+    : block(std::move(b)) { loc = std::move(l); }
+inline BlockExpr::~BlockExpr() = default;
 
 struct VarDeclStmt : Stmt {
     bool isConst = false;   // maradha
@@ -402,7 +435,15 @@ struct AssignStmt : Stmt {
 
 struct DeferStmt : Stmt {
     std::unique_ptr<Stmt> action;
-    DeferStmt(SourceLocation l, std::unique_ptr<Stmt> a) : action(std::move(a)) { loc = std::move(l); }
+    bool onErrorOnly = false; // mudivil? (errdefer)
+    DeferStmt(SourceLocation l, std::unique_ptr<Stmt> a, bool onErr = false)
+        : action(std::move(a)), onErrorOnly(onErr) { loc = std::move(l); }
+};
+
+struct LetElseStmt : Stmt {
+    std::unique_ptr<Expr> pattern;
+    std::unique_ptr<Expr> scrutinee;
+    std::unique_ptr<BlockStmt> elseBlock;
 };
 
 struct ExprStmt : Stmt {
@@ -414,6 +455,7 @@ struct IfBranch {
     SourceLocation loc;
     std::unique_ptr<Expr> condition;
     std::unique_ptr<BlockStmt> body;
+    std::unique_ptr<Expr> letPattern; // non-null for @(edu Pat := expr) enil
 };
 
 struct IfStmt : Stmt {
@@ -422,19 +464,27 @@ struct IfStmt : Stmt {
     std::unique_ptr<BlockStmt> elseBranch; // optional
 };
 
-// While loop: @(cond) varai { body }
+inline IfExpr::IfExpr(SourceLocation l, std::unique_ptr<IfStmt> s)
+    : ifStmt(std::move(s)) { loc = std::move(l); }
+inline IfExpr::~IfExpr() = default;
+
+// While loop: [@label:] @(cond) varai { body } or @(edu Pat := expr) varai { body }
 struct WhileStmt : Stmt {
+    std::string label;
     std::unique_ptr<Expr> condition;
     std::unique_ptr<BlockStmt> body;
+    std::unique_ptr<Expr> letPattern;
 };
 
-// Do-while loop: sei { body } @(cond) varai
+// Do-while loop: [@label:] sei { body } @(cond) varai
 struct DoWhileStmt : Stmt {
+    std::string label;
     std::unique_ptr<BlockStmt> body;
     std::unique_ptr<Expr> condition;
 };
 
 struct ForStmt : Stmt {
+    std::string label;
     std::unique_ptr<Stmt> init; // VarDeclStmt or AssignStmt or nullptr
     std::unique_ptr<Expr> condition;
     std::unique_ptr<Stmt> step; // AssignStmt or ExprStmt or nullptr
@@ -442,6 +492,7 @@ struct ForStmt : Stmt {
 };
 
 struct ForeachStmt : Stmt {
+    std::string label;
     std::string varName;
     std::vector<std::string> varNames;
     std::vector<SourceLocation> varLocs;
@@ -468,16 +519,24 @@ struct MatchStmt : Stmt {
     std::unique_ptr<BlockStmt> defaultArm; // optional matravai
 };
 
+inline MatchExpr::MatchExpr(SourceLocation l, std::unique_ptr<MatchStmt> s)
+    : matchStmt(std::move(s)) { loc = std::move(l); }
+inline MatchExpr::~MatchExpr() = default;
+
 struct ReturnStmt : Stmt {
     std::unique_ptr<Expr> value; // optional
 };
 
 struct BreakStmt : Stmt {
-    explicit BreakStmt(SourceLocation l) { loc = std::move(l); }
+    std::string label;
+    explicit BreakStmt(SourceLocation l, std::string lbl = "")
+        : label(std::move(lbl)) { loc = std::move(l); }
 };
 
 struct ContinueStmt : Stmt {
-    explicit ContinueStmt(SourceLocation l) { loc = std::move(l); }
+    std::string label;
+    explicit ContinueStmt(SourceLocation l, std::string lbl = "")
+        : label(std::move(lbl)) { loc = std::move(l); }
 };
 
 // Declarations
@@ -586,6 +645,8 @@ struct TestDecl : Decl {
 
 struct TypeAliasDecl : Decl {
     std::string name;
+    std::vector<std::string> typeParams;
+    std::unordered_map<std::string, std::vector<std::string>> typeParamBounds;
     std::unique_ptr<TypeNode> targetType;
 };
 

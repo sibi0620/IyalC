@@ -111,6 +111,56 @@ vagai Pattiyal<T> vaguppu {
             suya.maattru(idx, val);
         }
 
+        seyal map(fn : seyal(T) : T) : Pattiyal<T> {
+            edu initCap : en64 = suya.count > 0 ? suya.count : 4;
+            edu maari out := Pattiyal<T>(initCap);
+            edu maari i : en64 = 0;
+            @(i < suya.count) varai {
+                out.serkkavum(fn(suya.data[i]));
+                i += 1;
+            }
+            thiruppu out;
+        }
+
+        seyal filter(pred : seyal(T) : boolium) : Pattiyal<T> {
+            edu initCap : en64 = suya.count > 0 ? suya.count : 4;
+            edu maari out := Pattiyal<T>(initCap);
+            edu maari i : en64 = 0;
+            @(i < suya.count) varai {
+                @(pred(suya.data[i])) enil {
+                    out.serkkavum(suya.data[i]);
+                }
+                i += 1;
+            }
+            thiruppu out;
+        }
+
+        seyal any(pred : seyal(T) : boolium) : boolium {
+            edu maari i : en64 = 0;
+            @(i < suya.count) varai {
+                @(pred(suya.data[i])) enil { thiruppu aam; }
+                i += 1;
+            }
+            thiruppu illai;
+        }
+
+        seyal all(pred : seyal(T) : boolium) : boolium {
+            edu maari i : en64 = 0;
+            @(i < suya.count) varai {
+                @(!pred(suya.data[i])) enil { thiruppu illai; }
+                i += 1;
+            }
+            thiruppu aam;
+        }
+
+        seyal forEach(fn : seyal(T) : inmai) : inmai {
+            edu maari i : en64 = 0;
+            @(i < suya.count) varai {
+                fn(suya.data[i]);
+                i += 1;
+            }
+        }
+
         seyal azhikkavum() : inmai {
             @(suya.data != verumai) enil {
                 ninaivuVidu(suya.data aaga *ezhuthu);
@@ -134,6 +184,18 @@ seyal thiraippu<T>(arr : *T, len : en64) : inmai {
         l += 1;
         r -= 1;
     }
+}
+
+// Generic cross-type map over a Pattiyal pointer
+seyal pattiyalMap<T, U>(p : *Pattiyal<T>, fn : seyal(T) : U) : Pattiyal<U> {
+    edu n : en64 = p.alavuKandu();
+    edu maari out := Pattiyal<U>(n > 0 ? n : 4);
+    edu maari i : en64 = 0;
+    @(i < n) varai {
+        out.serkkavum(fn(p.edukkavum(i)));
+        i += 1;
+    }
+    thiruppu out;
 }
 
 // Pure-Iyal array algorithms (0 externs)
