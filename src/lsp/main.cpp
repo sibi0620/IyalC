@@ -246,7 +246,22 @@ CursorToken tokenAtPosition(const std::string& text, int line0, int char0) {
     if (text.empty() || lineStart >= text.size()) return tok;
     size_t lineEnd = lineStart;
     while (lineEnd < text.size() && text[lineEnd] != '\n' && text[lineEnd] != '\r') ++lineEnd;
-    size_t target = std::min(lineStart + static_cast<size_t>(std::max(0, char0)), text.size() - 1);
+    // Convert UTF-16 `char0` column into UTF-8 byte offset within the line
+    size_t target = lineStart;
+    int utf16Left = std::max(0, char0);
+    while (target < lineEnd && utf16Left > 0) {
+        unsigned char c = static_cast<unsigned char>(text[target]);
+        size_t cpBytes = 1;
+        int cpUnits = 1;
+        if ((c & 0x80u) == 0) { cpBytes = 1; cpUnits = 1; }
+        else if ((c & 0xE0u) == 0xC0u) { cpBytes = 2; cpUnits = 1; }
+        else if ((c & 0xF0u) == 0xE0u) { cpBytes = 3; cpUnits = 1; }
+        else if ((c & 0xF8u) == 0xF0u) { cpBytes = 4; cpUnits = 2; }
+        if (utf16Left < cpUnits) break;
+        target = std::min(lineEnd, target + cpBytes);
+        utf16Left -= cpUnits;
+    }
+    if (target >= text.size()) target = text.size() - 1;
     if (target > lineEnd) target = lineEnd;
     auto isIdent = [](char c) {
         return std::isalnum(static_cast<unsigned char>(c)) || c == '_';
@@ -277,10 +292,57 @@ struct DocState {
     std::string text;
     std::string path;
     bool astValidForText = true;
+    std::vector<iyal::Token> tokens;
+    std::vector<size_t> lineStarts;
     std::unordered_map<std::string, iyal::Symbol> symbols;
     std::shared_ptr<iyal::SemanticAnalyzer> sema;
     std::shared_ptr<iyal::Program> program;
 };
+
+inline std::vector<size_t> buildLineStarts(const std::string& text) {
+    std::vector<size_t> starts{0};
+    for (size_t i = 0; i < text.size(); ++i) {
+        if (text[i] == '\n') starts.push_back(i + 1);
+    }
+    return starts;
+}
+
+inline uint32_t utf8SliceToUtf16Len(const std::string& s) {
+    uint32_t units = 0;
+    for (size_t i = 0; i < s.size();) {
+        unsigned char c = static_cast<unsigned char>(s[i]);
+        if ((c & 0x80u) == 0) { i += 1; units += 1; }
+        else if ((c & 0xE0u) == 0xC0u) { i += 2; units += 1; }
+        else if ((c & 0xF0u) == 0xE0u) { i += 3; units += 1; }
+        else if ((c & 0xF8u) == 0xF0u) { i += 4; units += 2; }
+        else { i += 1; units += 1; }
+    }
+    return units;
+}
+
+inline void utf16EndPos(const std::string& text, uint32_t& outLine0, uint32_t& outChar0) {
+    outLine0 = 0;
+    outChar0 = 0;
+    for (size_t i = 0; i < text.size();) {
+        char ch = text[i];
+        if (ch == '\n') {
+            ++outLine0;
+            outChar0 = 0;
+            ++i;
+            continue;
+        }
+        if (ch == '\r') {
+            ++i;
+            continue;
+        }
+        unsigned char uc = static_cast<unsigned char>(ch);
+        if ((uc & 0x80u) == 0) { i += 1; outChar0 += 1; }
+        else if ((uc & 0xE0u) == 0xC0u) { i += 2; outChar0 += 1; }
+        else if ((uc & 0xF0u) == 0xE0u) { i += 3; outChar0 += 1; }
+        else if ((uc & 0xF8u) == 0xF0u) { i += 4; outChar0 += 2; }
+        else { i += 1; outChar0 += 1; }
+    }
+}
 
 bool isDocSourceFile(const std::string& locFile, const std::string& docPath) {
     if (locFile.empty() || locFile == "<input>") return true;
@@ -1007,13 +1069,18 @@ void analyzeAndPublish(const std::string& uri, const std::string& text,
     DocState state;
     state.text = text;
     state.path = filePath;
+    state.lineStarts = buildLineStarts(text);
+    {
+        iyal::Lexer cacheLex(text, filePath.empty() ? "<input>" : filePath);
+        state.tokens = cacheLex.tokenizeAll();
+    }
 
     std::unordered_map<std::string, std::string> pkgRoots;
     auto searchDirs = collectSearchDirs(filePath, exeDir, pkgRoots);
 
     auto fe = iyal::runFrontendPipeline(
         text, filePath, searchDirs, &modCache, true, pkgRoots);
-    bool hasFreshSema = (fe.sema && !fe.sema->allDeclaredSymbols().empty());
+    bool hasFreshSema = (fe.sema && (!fe.hasErrors || !fe.sema->allDeclaredSymbols().empty()));
     if (hasFreshSema) {
         state.symbols = fe.sema->allDeclaredSymbols();
         state.sema = std::shared_ptr<iyal::SemanticAnalyzer>(std::move(fe.sema));
@@ -1021,7 +1088,7 @@ void analyzeAndPublish(const std::string& uri, const std::string& text,
         state.symbols = std::move(prevState.symbols);
         state.sema = std::move(prevState.sema);
     }
-    bool hasFreshProg = (fe.program && (fe.program->isModule || !fe.program->declarations.empty()));
+    bool hasFreshProg = (fe.program && (fe.program->isModule || !fe.program->declarations.empty() || !fe.hasErrors));
     if (hasFreshProg) {
         state.program = std::shared_ptr<iyal::Program>(std::move(fe.program));
         state.astValidForText = hasFreshSema;
@@ -1036,6 +1103,7 @@ void analyzeAndPublish(const std::string& uri, const std::string& text,
         diags.push_back({d.loc.line, d.loc.column, d.loc.length, d.message, d.isWarning ? 2 : 1});
     }
     docs[uri] = std::move(state);
+    const std::string& storedText = docs[uri].text;
 
     std::ostringstream oss;
     oss << "{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/publishDiagnostics\",\"params\":{\"uri\":\""
@@ -1043,8 +1111,13 @@ void analyzeAndPublish(const std::string& uri, const std::string& text,
     for (size_t i = 0; i < diags.size(); ++i) {
         if (i > 0) oss << ",";
         uint32_t l0 = diags[i].line > 0 ? diags[i].line - 1 : 0;
-        uint32_t c0 = diags[i].col > 0 ? diags[i].col - 1 : 0;
-        size_t c1 = c0 + (diags[i].len > 0 ? diags[i].len : 1);
+        uint32_t c0 = diags[i].line > 0
+                          ? byteCol1ToUtf16Col0(storedText, diags[i].line, diags[i].col)
+                          : (diags[i].col > 0 ? diags[i].col - 1 : 0);
+        uint32_t c1 = (diags[i].line > 0 && diags[i].len > 0)
+                          ? byteCol1ToUtf16Col0(storedText, diags[i].line, diags[i].col + diags[i].len)
+                          : (c0 + 1);
+        if (c1 <= c0) c1 = c0 + 1;
         oss << "{\"range\":{\"start\":{\"line\":" << l0 << ",\"character\":" << c0
             << "},\"end\":{\"line\":" << l0 << ",\"character\":" << c1
             << "}},\"severity\":" << diags[i].severity << ",\"source\":\"iyalc\",\"message\":\""
@@ -2974,8 +3047,14 @@ bool isWriteOccurrence(const std::string& text, uint32_t line1, uint32_t col1, s
 }
 
 std::string collectSemanticTokensDataJson(const DocState& doc) {
-    iyal::Lexer lex(doc.text, doc.path.empty() ? "<input>" : doc.path);
-    auto tokens = lex.tokenizeAll();
+    const std::vector<iyal::Token>* tokPtr = &doc.tokens;
+    std::vector<iyal::Token> fallbackTokens;
+    if (tokPtr->empty() && !doc.text.empty()) {
+        iyal::Lexer lex(doc.text, doc.path.empty() ? "<input>" : doc.path);
+        fallbackTokens = lex.tokenizeAll();
+        tokPtr = &fallbackTokens;
+    }
+    const auto& tokens = *tokPtr;
     std::ostringstream oss;
     oss << "[";
     bool first = true;
@@ -2985,7 +3064,7 @@ std::string collectSemanticTokensDataJson(const DocState& doc) {
     auto emitTok = [&](uint32_t line1, uint32_t col1, uint32_t len, int tokType, int tokMods) {
         if (line1 == 0 || col1 == 0 || len == 0) return;
         int l0 = static_cast<int>(line1 - 1);
-        int c0 = static_cast<int>(col1 - 1);
+        int c0 = static_cast<int>(byteCol1ToUtf16Col0(doc.text, line1, col1));
         if (l0 < prevLine0 || (l0 == prevLine0 && c0 < prevChar0)) return;
         int dl = l0 - prevLine0;
         int dc = (dl == 0) ? (c0 - prevChar0) : c0;
@@ -3000,7 +3079,7 @@ std::string collectSemanticTokensDataJson(const DocState& doc) {
         const auto& t = tokens[i];
         if (t.kind == iyal::TokenKind::END_OF_FILE) break;
         if (t.lexeme.find('\n') != std::string::npos || t.lexeme.find('\r') != std::string::npos) continue;
-        uint32_t len = static_cast<uint32_t>(t.lexeme.size());
+        uint32_t len = utf8SliceToUtf16Len(t.lexeme);
         if (len == 0) continue;
 
         int tokType = -1;
@@ -3166,8 +3245,15 @@ int main(int argc, char** argv) {
             if (const JsonVal* params = msg.get("params")) {
                 if (const JsonVal* td = params->get("textDocument")) {
                     std::string uri = td->getStr("uri");
-                    modCache.parsedModules.clear();
-                    modCache.sourceFiles.clear();
+                    std::string fPath = uriToPath(uri);
+                    modCache.parsedModules.erase(fPath);
+                    modCache.sourceFiles.erase(fPath);
+                    std::error_code ec;
+                    fs::path canon = fs::weakly_canonical(fs::path(fPath), ec);
+                    if (!ec && !canon.empty()) {
+                        modCache.parsedModules.erase(canon.string());
+                        modCache.sourceFiles.erase(canon.string());
+                    }
                     if (auto it = docs.find(uri); it != docs.end()) {
                         analyzeAndPublish(uri, it->second.text, docs, modCache, exeDir);
                     }
@@ -3915,14 +4001,7 @@ int main(int argc, char** argv) {
                         if (formatted != orig) {
                             uint32_t endLine0 = 0;
                             uint32_t endChar0 = 0;
-                            for (char ch : orig) {
-                                if (ch == '\n') {
-                                    ++endLine0;
-                                    endChar0 = 0;
-                                } else {
-                                    ++endChar0;
-                                }
-                            }
+                            utf16EndPos(orig, endLine0, endChar0);
                             oss << "{\"range\":{\"start\":{\"line\":0,\"character\":0},"
                                 << "\"end\":{\"line\":" << endLine0 << ",\"character\":" << endChar0 << "}},"
                                 << "\"newText\":\"" << jsonEscape(formatted) << "\"}";
@@ -4026,8 +4105,7 @@ int main(int argc, char** argv) {
                     std::string docUri = td->getStr("uri");
                     auto it = docs.find(docUri);
                     if (it != docs.end()) {
-                        iyal::Lexer lex(it->second.text, it->second.path.empty() ? "<input>" : it->second.path);
-                        auto tokens = lex.tokenizeAll();
+                        const auto& tokens = it->second.tokens;
                         if (ctx) {
                             if (const JsonVal* diagsArr = ctx->get("diagnostics");
                                 diagsArr && diagsArr->kind == JsonVal::J_ARR) {
@@ -4110,10 +4188,7 @@ int main(int argc, char** argv) {
                         if (formatted != it->second.text) {
                             uint32_t endLine0 = 0;
                             uint32_t endChar0 = 0;
-                            for (char ch : it->second.text) {
-                                if (ch == '\n') { ++endLine0; endChar0 = 0; }
-                                else { ++endChar0; }
-                            }
+                            utf16EndPos(it->second.text, endLine0, endChar0);
                             emitAction("Format document with iyal-fmt", "source.format",
                                        docUri, 0, 0, endLine0, endChar0, formatted);
                         }

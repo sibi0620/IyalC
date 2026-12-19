@@ -118,8 +118,9 @@ int CompilerPipeline::compileOrRunFile(const CompileOptions& opts, ModuleCache* 
     std::string cachedObjPath;
     bool cacheHit = false;
     if (opts.useCache && !opts.incrementalModules && !diag.hasErrors() && !opts.emitLLVM &&
-        !opts.emitMIR && !opts.runJitMode && !opts.checkOnly) {
-        buildHash = BuildCache::computeHash(opts.inputPath, source, loader.loadedFiles(), opts);
+        !opts.emitMIR && !opts.runJitMode && !opts.checkOnly && opts.emitHeaderPath.empty()) {
+        buildHash = BuildCache::computeHash(opts.inputPath, source, loader.loadedFiles(), opts,
+                                            &loader.loadedSources());
         cacheHit = BuildCache::tryRestoreObject(opts.cacheDir, buildHash, cachedObjPath);
     }
 
@@ -217,7 +218,7 @@ int CompilerPipeline::compileOrRunFile(const CompileOptions& opts, ModuleCache* 
                     }
                 }
                 auto deps = collectTransitiveDeps(unitPath, isEntry);
-                std::string uHash = BuildCache::computeHash(unitPath, unitSrc, deps, opts);
+                std::string uHash = BuildCache::computeHash(unitPath, unitSrc, deps, opts, &loader.loadedSources());
                 std::string modObjPath;
                 if (BuildCache::tryRestoreObject(modsCacheDir, uHash, modObjPath)) {
                     ++cachedModCount;
@@ -236,7 +237,10 @@ int CompilerPipeline::compileOrRunFile(const CompileOptions& opts, ModuleCache* 
                     }
                     return 1;
                 }
+                auto uc1 = Clock::now();
                 unitCg->optimize(opts.optLevel, true);
+                auto uc2 = Clock::now();
+                timings.optMs += elapsedMs(uc1, uc2);
                 if (!opts.emitHeaderPath.empty() && isEntry) {
                     std::string hdrErr;
                     if (!unitCg->emitCHeaderFile(*program, opts.emitHeaderPath, hdrErr)) {
@@ -245,8 +249,16 @@ int CompilerPipeline::compileOrRunFile(const CompileOptions& opts, ModuleCache* 
                     }
                 }
                 std::string err;
-                if (!unitCg->emitObjectFile(modObjPath, err)) {
+                std::string tmpModObj = modObjPath + ".tmp";
+                if (!unitCg->emitObjectFile(tmpModObj, err)) {
                     std::cerr << "Error writing module object '" << modObjPath << "': " << err << "\n";
+                    return 1;
+                }
+                std::error_code rec;
+                fs::rename(tmpModObj, modObjPath, rec);
+                if (rec) {
+                    std::cerr << "Error finalizing module object '" << modObjPath << "': " << rec.message() << "\n";
+                    fs::remove(tmpModObj, rec);
                     return 1;
                 }
                 ++compiledModCount;

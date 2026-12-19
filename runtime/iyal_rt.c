@@ -25,6 +25,7 @@ int32_t iyal_net_close(int64_t sock) {
 #else
 #include <arpa/inet.h>
 #include <dirent.h>
+#include <errno.h>
 #include <fcntl.h>
 #include <netdb.h>
 #include <netinet/in.h>
@@ -116,7 +117,12 @@ int32_t iyal_thread_join(int64_t handle) {
 }
 
 void iyal_sleep_ms(int64_t ms) {
-    if (ms > 0) Sleep((DWORD)ms);
+    if (ms <= 0) return;
+    while (ms > 0) {
+        DWORD chunk = (ms > 0x7FFFFFFFLL) ? 0x7FFFFFFFUL : (DWORD)ms;
+        Sleep(chunk);
+        ms -= (int64_t)chunk;
+    }
 }
 
 void* iyal_mutex_new(void) {
@@ -195,7 +201,10 @@ void iyal_sleep_ms(int64_t ms) {
         struct timespec req;
         req.tv_sec = (time_t)(ms / 1000);
         req.tv_nsec = (long)((ms % 1000) * 1000000LL);
-        nanosleep(&req, NULL);
+        struct timespec rem;
+        while (nanosleep(&req, &rem) == -1 && errno == EINTR) {
+            req = rem;
+        }
     }
 }
 
@@ -454,6 +463,7 @@ int32_t iyal_net_getsock_port(int64_t sock) {
 }
 
 int32_t iyal_net_sendto_ipv4(int64_t sock, const char* buf, int32_t len, uint32_t ip_be, uint16_t port_be) {
+    if (!buf || len < 0) return -1;
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
     addr.sin_family = AF_INET;
@@ -467,6 +477,7 @@ int32_t iyal_net_sendto_ipv4(int64_t sock, const char* buf, int32_t len, uint32_
 }
 
 int32_t iyal_net_recvfrom_ipv4(int64_t sock, char* buf, int32_t len, uint32_t* out_ip_be, uint16_t* out_port_be) {
+    if (!buf || len <= 0) return -1;
     struct sockaddr_in addr;
     memset(&addr, 0, sizeof(addr));
 #ifdef _WIN32
@@ -579,7 +590,9 @@ char* iyal_exec_capture(const char* cmd, int32_t* out_exit_code) {
 #else
     int status = pclose(pipe);
     if (out_exit_code) {
-        *out_exit_code = WIFEXITED(status) ? (int32_t)WEXITSTATUS(status) : (int32_t)status;
+        if (WIFEXITED(status)) *out_exit_code = (int32_t)WEXITSTATUS(status);
+        else if (WIFSIGNALED(status)) *out_exit_code = 128 + (int32_t)WTERMSIG(status);
+        else *out_exit_code = (int32_t)status;
     }
 #endif
     return out;
@@ -596,9 +609,8 @@ void* iyal_mmap_anon(int64_t bytes) {
 }
 
 int32_t iyal_munmap_anon(void* ptr, int64_t bytes) {
-    if (!ptr) return 0;
+    if (!ptr || bytes <= 0) return 0;
 #ifdef _WIN32
-    (void)bytes;
     return VirtualFree(ptr, 0, MEM_RELEASE) ? 0 : -1;
 #else
     return (int32_t)munmap(ptr, (size_t)bytes);

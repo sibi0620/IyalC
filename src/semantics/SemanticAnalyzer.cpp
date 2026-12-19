@@ -1,6 +1,7 @@
 #include "semantics/SemanticAnalyzer.hpp"
 #include "semantics/ASTCloner.hpp"
 #include <algorithm>
+#include <functional>
 
 namespace iyal
 {
@@ -746,6 +747,10 @@ namespace iyal
     {
         if (!node)
             return types::inmai();
+        if (auto cachedIt = typeNodeTypes_.find(node); cachedIt != typeNodeTypes_.end())
+        {
+            return cachedIt->second;
+        }
         if (auto *prim = dynamic_cast<const PrimitiveTypeNode *>(node))
         {
             TypePtr t = types::fromTokenKind(prim->kind);
@@ -776,6 +781,19 @@ namespace iyal
             }
             if (!named->typeArgs.empty())
             {
+                if (auto gaIt = genericTypeAliases_.find(targetName); gaIt != genericTypeAliases_.end())
+                {
+                    const TypeAliasDecl *tmpl = gaIt->second;
+                    if (named->typeArgs.size() == tmpl->typeParams.size())
+                    {
+                        std::unordered_map<std::string, const TypeNode *> sub;
+                        for (size_t i = 0; i < tmpl->typeParams.size(); ++i)
+                            sub[tmpl->typeParams[i]] = named->typeArgs[i].get();
+                        ASTCloner cloner(sub);
+                        auto clonedTarget = cloner.cloneType(tmpl->targetType.get());
+                        return lookupTypeNode(clonedTarget.get());
+                    }
+                }
                 std::vector<TypePtr> args;
                 args.reserve(named->typeArgs.size());
                 for (const auto &ta : named->typeArgs)
@@ -790,10 +808,6 @@ namespace iyal
         }
         if (auto *arr = dynamic_cast<const ArrayTypeNode *>(node))
         {
-            if (auto it = typeNodeTypes_.find(node); it != typeNodeTypes_.end())
-            {
-                return it->second;
-            }
             return types::array(lookupTypeNode(arr->elementType.get()), arr->size);
         }
         if (auto *sl = dynamic_cast<const SliceTypeNode *>(node))
@@ -809,6 +823,14 @@ namespace iyal
                 ft->paramTypes.push_back(lookupTypeNode(pt.get()));
             ft->returnType = lookupTypeNode(ftn->returnType.get());
             return ft;
+        }
+        if (auto *tup = dynamic_cast<const TupleTypeNode *>(node))
+        {
+            std::vector<TypePtr> elems;
+            elems.reserve(tup->elements.size());
+            for (const auto &el : tup->elements)
+                elems.push_back(lookupTypeNode(el.get()));
+            return types::tuple(std::move(elems));
         }
         return nullptr;
     }
@@ -854,6 +876,22 @@ namespace iyal
             }
         }
         return segments;
+    }
+
+    size_t SemanticAnalyzer::countPrintPlaceholders(const std::string &fmt)
+    {
+        size_t count = 0;
+        for (size_t i = 0; i < fmt.size(); ++i)
+        {
+            if (fmt[i] == '%')
+            {
+                if (i + 1 < fmt.size() && fmt[i + 1] == '%')
+                    ++i;
+                else
+                    ++count;
+            }
+        }
+        return count;
     }
 
     std::string SemanticAnalyzer::resolveSymbolAlias(const std::string &name) const
@@ -1254,9 +1292,15 @@ namespace iyal
             {
                 if (auto gaIt = genericTypeAliases_.find(targetName); gaIt != genericTypeAliases_.end())
                 {
+                    if (!activeTypeAliases_.insert(targetName).second)
+                    {
+                        error(named->loc, "Cyclic generic type alias '" + targetName + "'");
+                        return types::error();
+                    }
                     const TypeAliasDecl *tmpl = gaIt->second;
                     if (named->typeArgs.size() != tmpl->typeParams.size())
                     {
+                        activeTypeAliases_.erase(targetName);
                         error(named->loc, "Generic type alias '" + targetName + "' expects " +
                                               std::to_string(tmpl->typeParams.size()) + " type arguments");
                         return types::error();
@@ -1270,9 +1314,17 @@ namespace iyal
                         sub[tmpl->typeParams[i]] = named->typeArgs[i].get();
                     ASTCloner cloner(sub);
                     auto clonedTarget = cloner.cloneType(tmpl->targetType.get());
-                    return resolveTypeNode(clonedTarget.get());
+                    bool prevTransient = inTransientTypeClone_;
+                    inTransientTypeClone_ = true;
+                    TypePtr expanded = resolveTypeNode(clonedTarget.get());
+                    inTransientTypeClone_ = prevTransient;
+                    activeTypeAliases_.erase(targetName);
+                    if (!inTransientTypeClone_) typeNodeTypes_[node] = expanded;
+                    return expanded;
                 }
-                return instantiateGenericType(targetName, named->typeArgs, named->loc);
+                TypePtr instTy = instantiateGenericType(targetName, named->typeArgs, named->loc);
+                if (!inTransientTypeClone_) typeNodeTypes_[node] = instTy;
+                return instTy;
             }
             TypePtr t = lookupType(targetName);
             if (!t)
@@ -1291,6 +1343,7 @@ namespace iyal
             uint64_t sz = arr->size;
             if (arr->sizeExpr)
             {
+                (void)checkExpr(arr->sizeExpr.get());
                 int64_t evalVal = 0;
                 if (!evalConstInt(arr->sizeExpr.get(), evalVal) || evalVal < 0)
                 {
@@ -1302,7 +1355,7 @@ namespace iyal
                 }
             }
             TypePtr res = types::array(resolveTypeNode(arr->elementType.get()), sz);
-            typeNodeTypes_[node] = res;
+            if (!inTransientTypeClone_) typeNodeTypes_[node] = res;
             return res;
         }
         if (auto *sl = dynamic_cast<const SliceTypeNode *>(node))
@@ -1665,7 +1718,14 @@ namespace iyal
         {
             if (!alias->typeParams.empty())
             {
-                genericTypeAliases_[alias->name] = alias;
+                if (genericTypeAliases_.count(alias->name) || lookupType(alias->name))
+                {
+                    error(alias->loc, "Duplicate generic type alias '" + alias->name + "'");
+                }
+                else
+                {
+                    genericTypeAliases_[alias->name] = alias;
+                }
                 return;
             }
             TypePtr target = resolveTypeNode(alias->targetType.get());
@@ -2039,7 +2099,8 @@ namespace iyal
         currentClass_ = prevClass;
     }
 
-    TypePtr SemanticAnalyzer::checkBlockValue(const BlockStmt *block, bool createScope, const TypePtr &expectedTy)
+    TypePtr SemanticAnalyzer::checkBlockValue(const BlockStmt *block, bool createScope, const TypePtr &expectedTy,
+                                              bool expectValue)
     {
         if (!block)
             return types::inmai();
@@ -2057,21 +2118,22 @@ namespace iyal
                 warn(s->loc, "Unreachable statement after control-flow transfer");
                 warnedUnreachable = true;
             }
-            if (isLastWithoutTail && !terminated && expectedTy && expectedTy->kind != TypeKind::INMAI)
+            bool wantBranchVal = expectValue || (expectedTy && expectedTy->kind != TypeKind::INMAI);
+            if (isLastWithoutTail && !terminated && wantBranchVal)
             {
                 if (auto *ifs = dynamic_cast<const IfStmt *>(s))
                 {
-                    resultTy = checkIfValue(ifs, expectedTy);
+                    resultTy = checkIfValue(ifs, expectedTy, expectValue);
                     break;
                 }
                 if (auto *ms = dynamic_cast<const MatchStmt *>(s))
                 {
-                    resultTy = checkMatchValue(ms, expectedTy);
+                    resultTy = checkMatchValue(ms, expectedTy, expectValue);
                     break;
                 }
                 if (auto *nb = dynamic_cast<const BlockStmt *>(s))
                 {
-                    resultTy = checkBlockValue(nb, true, expectedTy);
+                    resultTy = checkBlockValue(nb, true, expectedTy, expectValue);
                     break;
                 }
             }
@@ -2085,9 +2147,18 @@ namespace iyal
         }
         if (block->tailExpr)
         {
+            if (terminated && !warnedUnreachable)
+            {
+                warn(block->tailExpr->loc, "Unreachable tail expression after control-flow transfer");
+            }
             resultTy = (expectedTy && expectedTy->kind != TypeKind::INMAI)
                            ? checkExprWithExpected(block->tailExpr.get(), expectedTy)
                            : checkExpr(block->tailExpr.get());
+            if (expectedTy && expectedTy->kind != TypeKind::INMAI)
+            {
+                tryNarrowLiteralExpr(expectedTy, block->tailExpr.get());
+                resultTy = getExprType(block->tailExpr.get());
+            }
         }
         if (createScope)
             popScope();
@@ -2096,7 +2167,7 @@ namespace iyal
 
     void SemanticAnalyzer::checkBlock(const BlockStmt *block, bool createScope)
     {
-        (void)checkBlockValue(block, createScope, nullptr);
+        (void)checkBlockValue(block, createScope, nullptr, false);
     }
 
     void SemanticAnalyzer::checkStmt(const Stmt *stmt)
@@ -2129,7 +2200,9 @@ namespace iyal
         }
         else if (auto *ds = dynamic_cast<const DeferStmt *>(stmt))
         {
+            ++deferDepth_;
             checkStmt(ds->action.get());
+            --deferDepth_;
         }
         else if (auto *ifs = dynamic_cast<const IfStmt *>(stmt))
         {
@@ -2157,6 +2230,10 @@ namespace iyal
         }
         else if (auto *rs = dynamic_cast<const ReturnStmt *>(stmt))
         {
+            if (deferDepth_ > 0)
+            {
+                error(rs->loc, "'thiruppu' (return) is not allowed inside 'mudivil' / 'mudivil?'");
+            }
             TypePtr retTy = rs->value
                                 ? (currentReturnType_ ? checkExprWithExpected(rs->value.get(), currentReturnType_)
                                                       : checkExpr(rs->value.get()))
@@ -2172,7 +2249,11 @@ namespace iyal
         }
         else if (auto *br = dynamic_cast<const BreakStmt *>(stmt))
         {
-            if (loopDepth_ == 0)
+            if (deferDepth_ > 0)
+            {
+                error(br->loc, "'niruthu' (break) is not allowed inside 'mudivil' / 'mudivil?'");
+            }
+            else if (loopDepth_ == 0)
             {
                 error(br->loc, "'niruthu' (break) used outside of a loop");
             }
@@ -2184,7 +2265,11 @@ namespace iyal
         }
         else if (auto *cont = dynamic_cast<const ContinueStmt *>(stmt))
         {
-            if (loopDepth_ == 0)
+            if (deferDepth_ > 0)
+            {
+                error(cont->loc, "'thodaru' (continue) is not allowed inside 'mudivil' / 'mudivil?'");
+            }
+            else if (loopDepth_ == 0)
             {
                 error(cont->loc, "'thodaru' (continue) used outside of a loop");
             }
@@ -2252,18 +2337,10 @@ namespace iyal
                         static_cast<uint64_t>(rCnt) == varTy->arraySize &&
                         !al->elements.empty())
                     {
-                        bool elOk = ((varTy->elementType->isInteger() && dynamic_cast<const IntLitExpr *>(al->elements[0].get()) &&
-                                      static_cast<const IntLitExpr *>(al->elements[0].get())->suffixType == TokenKind::END_OF_FILE) ||
-                                     (varTy->elementType->isFloat() && dynamic_cast<const FloatLitExpr *>(al->elements[0].get()) &&
-                                      static_cast<const FloatLitExpr *>(al->elements[0].get())->suffixType == TokenKind::END_OF_FILE) ||
-                                     isAssignable(varTy->elementType, getExprType(al->elements[0].get())));
+                        bool elOk = tryNarrowLiteralExpr(varTy->elementType, al->elements[0].get()) ||
+                                    isAssignable(varTy->elementType, getExprType(al->elements[0].get()));
                         if (elOk)
                         {
-                            if (dynamic_cast<const IntLitExpr *>(al->elements[0].get()) ||
-                                dynamic_cast<const FloatLitExpr *>(al->elements[0].get()))
-                            {
-                                exprTypes_[al->elements[0].get()] = varTy->elementType;
-                            }
                             exprTypes_[al] = varTy;
                             litOk = true;
                         }
@@ -2274,10 +2351,8 @@ namespace iyal
                     bool allLitOk = true;
                     for (const auto &el : al->elements)
                     {
-                        bool elOk = (varTy->elementType->isInteger() && dynamic_cast<const IntLitExpr *>(el.get())) ||
-                                    (varTy->elementType->isFloat() && dynamic_cast<const FloatLitExpr *>(el.get())) ||
-                                    isAssignable(varTy->elementType, getExprType(el.get()));
-                        if (!elOk)
+                        if (!tryNarrowLiteralExpr(varTy->elementType, el.get()) &&
+                            !isAssignable(varTy->elementType, getExprType(el.get())))
                         {
                             allLitOk = false;
                             break;
@@ -2285,13 +2360,6 @@ namespace iyal
                     }
                     if (allLitOk)
                     {
-                        for (const auto &el : al->elements)
-                        {
-                            if (dynamic_cast<const IntLitExpr *>(el.get()) || dynamic_cast<const FloatLitExpr *>(el.get()))
-                            {
-                                exprTypes_[el.get()] = varTy->elementType;
-                            }
-                        }
                         exprTypes_[al] = varTy;
                         litOk = true;
                     }
@@ -2567,10 +2635,15 @@ namespace iyal
 
     void SemanticAnalyzer::checkPatternBind(const Expr *pat, const TypePtr &scrTy,
                                             const SourceLocation &loc, bool allowBareIdentBind,
-                                            std::unordered_map<std::string, bool> *coveredEnumVariants)
+                                            std::unordered_map<std::string, bool> *coveredEnumVariants,
+                                            std::unordered_set<std::string> *seenBindings)
     {
         if (!pat || !scrTy || scrTy->kind == TypeKind::ERROR_TYPE)
             return;
+        std::unordered_set<std::string> localSeen;
+        if (!seenBindings)
+            seenBindings = &localSeen;
+
         if (auto *id = dynamic_cast<const IdentExpr *>(pat))
         {
             if (id->name == "_")
@@ -2583,7 +2656,11 @@ namespace iyal
             }
             if (allowBareIdentBind)
             {
-                declareSymbol({id->name, scrTy, false, false, false, id->loc, true, false, true});
+                if (!seenBindings->insert(id->name).second ||
+                    !declareSymbol({id->name, scrTy, false, false, false, id->loc, true, false, true}))
+                {
+                    error(id->loc, "Identifier '" + id->name + "' bound more than once in pattern");
+                }
                 return;
             }
             TypePtr pt = checkExpr(pat);
@@ -2602,7 +2679,7 @@ namespace iyal
             }
             for (size_t i = 0; i < tl->elements.size(); ++i)
             {
-                checkPatternBind(tl->elements[i].get(), scrTy->tupleElements[i], pat->loc, true, coveredEnumVariants);
+                checkPatternBind(tl->elements[i].get(), scrTy->tupleElements[i], pat->loc, true, coveredEnumVariants, seenBindings);
             }
             return;
         }
@@ -2628,7 +2705,7 @@ namespace iyal
                 {
                     error(fi.loc, "Field '" + fi.name + "' of '" + scrTy->name + "' is 'thani' (private)");
                 }
-                checkPatternBind(fi.value.get(), fInfo.type, fi.loc, true, coveredEnumVariants);
+                checkPatternBind(fi.value.get(), fInfo.type, fi.loc, true, coveredEnumVariants, seenBindings);
             }
             return;
         }
@@ -2657,9 +2734,14 @@ namespace iyal
                 {
                     if (coveredEnumVariants)
                         (*coveredEnumVariants)[variant] = true;
-                    if (scrTy->enumPayloads.count(variant) && call->args.size() == 1)
+                    auto payIt = scrTy->enumPayloads.find(variant);
+                    if (payIt != scrTy->enumPayloads.end() && call->args.size() == 1)
                     {
-                        checkPatternBind(call->args[0].get(), scrTy->enumPayloads.at(variant), pat->loc, true, nullptr);
+                        checkPatternBind(call->args[0].get(), payIt->second, pat->loc, true, nullptr, seenBindings);
+                    }
+                    else if (payIt != scrTy->enumPayloads.end() && call->args.empty())
+                    {
+                        error(pat->loc, "Payload variant '" + variant + "' requires a binding argument");
                     }
                     else if (!call->args.empty())
                     {
@@ -2670,7 +2752,9 @@ namespace iyal
             }
             else if (auto *mem = dynamic_cast<const MemberExpr *>(pat))
             {
-                if (scrTy->enumVariants.count(mem->member))
+                if ((matchesPrefix(mem->object.get()) ||
+                     (checkExpr(mem->object.get()) && getExprType(mem->object.get())->equals(*scrTy))) &&
+                    scrTy->enumVariants.count(mem->member))
                 {
                     if (coveredEnumVariants)
                         (*coveredEnumVariants)[mem->member] = true;
@@ -2693,23 +2777,76 @@ namespace iyal
         if (stmt->elseBlock)
         {
             checkBlock(stmt->elseBlock.get(), true);
-            bool diverges = false;
-            if (!stmt->elseBlock->statements.empty())
-            {
-                const Stmt *last = stmt->elseBlock->statements.back().get();
-                diverges = dynamic_cast<const ReturnStmt *>(last) ||
-                           dynamic_cast<const BreakStmt *>(last) ||
-                           dynamic_cast<const ContinueStmt *>(last);
-            }
-            if (!diverges)
+            std::function<bool(const BlockStmt *)> blockDiverges = [&](const BlockStmt *blk) -> bool {
+                if (!blk || blk->statements.empty()) return false;
+                const Stmt *last = blk->statements.back().get();
+                if (dynamic_cast<const ReturnStmt *>(last) ||
+                    dynamic_cast<const BreakStmt *>(last) ||
+                    dynamic_cast<const ContinueStmt *>(last))
+                {
+                    return true;
+                }
+                if (auto *nb = dynamic_cast<const BlockStmt *>(last)) return blockDiverges(nb);
+                if (auto *ifs = dynamic_cast<const IfStmt *>(last))
+                {
+                    if (!ifs->elseBranch) return false;
+                    if (!blockDiverges(ifs->ifBranch.body.get()) || !blockDiverges(ifs->elseBranch.get()))
+                        return false;
+                    for (const auto &eb : ifs->elseIfBranches)
+                    {
+                        if (!blockDiverges(eb.body.get())) return false;
+                    }
+                    return true;
+                }
+                return false;
+            };
+            if (!blockDiverges(stmt->elseBlock.get()))
             {
                 error(stmt->elseBlock->loc, "'illayanil' block of 'edu ... illayanil' must diverge ('thiruppu', 'niruthu', or 'thodaru')");
+            }
+        }
+        else
+        {
+            std::function<bool(const Expr *, const TypePtr &)> isIrrefutable = [&](const Expr *p, const TypePtr &ty) -> bool {
+                if (auto *id = dynamic_cast<const IdentExpr *>(p))
+                {
+                    if (id->name == "_") return true;
+                    if (ty && ty->kind == TypeKind::ENUM && ty->enumVariants.count(id->name) && !lookupSymbol(id->name))
+                        return false;
+                    return true;
+                }
+                if (auto *tl = dynamic_cast<const TupleLitExpr *>(p))
+                {
+                    if (!ty || ty->kind != TypeKind::TUPLE || tl->elements.size() != ty->tupleElements.size())
+                        return false;
+                    for (size_t i = 0; i < tl->elements.size(); ++i)
+                    {
+                        if (!isIrrefutable(tl->elements[i].get(), ty->tupleElements[i])) return false;
+                    }
+                    return true;
+                }
+                if (auto *sl = dynamic_cast<const StructLitExpr *>(p))
+                {
+                    if (!ty || (ty->kind != TypeKind::STRUCT && ty->kind != TypeKind::CLASS)) return false;
+                    for (const auto &fi : sl->fields)
+                    {
+                        auto fIt = ty->fieldIndex.find(fi.name);
+                        if (fIt == ty->fieldIndex.end()) return false;
+                        if (!isIrrefutable(fi.value.get(), ty->fields[fIt->second].type)) return false;
+                    }
+                    return true;
+                }
+                return false;
+            };
+            if (scrTy && scrTy->kind != TypeKind::ERROR_TYPE && !isIrrefutable(stmt->pattern.get(), scrTy))
+            {
+                error(stmt->loc, "Refutable pattern in 'edu' destructuring requires an 'illayanil { ... }' block");
             }
         }
         checkPatternBind(stmt->pattern.get(), scrTy, stmt->loc, true, nullptr);
     }
 
-    TypePtr SemanticAnalyzer::checkIfValue(const IfStmt *stmt, const TypePtr &expectedTy)
+    TypePtr SemanticAnalyzer::checkIfValue(const IfStmt *stmt, const TypePtr &expectedTy, bool expectValue)
     {
         auto checkOneBranch = [&](const IfBranch &br, const char *ctxLabel) -> TypePtr {
             if (br.letPattern)
@@ -2717,7 +2854,7 @@ namespace iyal
                 TypePtr scrTy = checkExpr(br.condition.get());
                 pushScope();
                 checkPatternBind(br.letPattern.get(), scrTy, br.loc, true, nullptr);
-                TypePtr bt = checkBlockValue(br.body.get(), false, expectedTy);
+                TypePtr bt = checkBlockValue(br.body.get(), false, expectedTy, expectValue);
                 popScope();
                 return bt;
             }
@@ -2726,7 +2863,7 @@ namespace iyal
             {
                 error(br.loc, std::string("Condition in '") + ctxLabel + "' must be 'boolium', got '" + cb->toString() + "'");
             }
-            return checkBlockValue(br.body.get(), true, expectedTy);
+            return checkBlockValue(br.body.get(), true, expectedTy, expectValue);
         };
 
         auto isDivergingBlock = [](const BlockStmt *b) -> bool {
@@ -2741,19 +2878,37 @@ namespace iyal
         TypePtr resTy = checkOneBranch(stmt->ifBranch, "enil");
         bool firstDiv = isDivergingBlock(stmt->ifBranch.body.get());
 
-        for (const auto &br : stmt->elseIfBranches)
-        {
-            TypePtr bt = checkOneBranch(br, "allathu enil");
-            bool bDiv = isDivergingBlock(br.body.get());
+        auto mergeBranchTy = [&](const TypePtr &bt, const BlockStmt *body, const SourceLocation &bLoc) {
+            bool bDiv = isDivergingBlock(body);
             if (firstDiv && !bDiv)
             {
                 resTy = bt;
                 firstDiv = false;
+                return;
             }
+            if (resTy && resTy->kind != TypeKind::INMAI && !bDiv && bt && bt->kind != TypeKind::INMAI &&
+                !isAssignable(resTy, bt) && !(body && body->tailExpr && tryNarrowLiteralExpr(resTy, body->tailExpr.get())))
+            {
+                if (isAssignable(bt, resTy) && stmt->ifBranch.body && stmt->ifBranch.body->tailExpr &&
+                    tryNarrowLiteralExpr(bt, stmt->ifBranch.body->tailExpr.get()))
+                {
+                    resTy = bt;
+                }
+                else
+                {
+                    error(bLoc, "'allathu enil' branch type '" + bt->toString() + "' incompatible with '" + resTy->toString() + "'");
+                }
+            }
+        };
+
+        for (const auto &br : stmt->elseIfBranches)
+        {
+            TypePtr bt = checkOneBranch(br, "allathu enil");
+            mergeBranchTy(bt, br.body.get(), br.loc);
         }
         if (stmt->elseBranch)
         {
-            TypePtr et = checkBlockValue(stmt->elseBranch.get(), true, expectedTy ? expectedTy : resTy);
+            TypePtr et = checkBlockValue(stmt->elseBranch.get(), true, expectedTy ? expectedTy : resTy, expectValue);
             bool eDiv = isDivergingBlock(stmt->elseBranch.get());
             if (firstDiv && !eDiv)
             {
@@ -2762,9 +2917,21 @@ namespace iyal
             else if (resTy && resTy->kind != TypeKind::INMAI && !eDiv && !isAssignable(resTy, et) &&
                      !tryNarrowLiteralExpr(resTy, stmt->elseBranch->tailExpr.get()))
             {
-                error(stmt->elseBranch->loc,
-                      "'illayanil' branch type '" + et->toString() + "' incompatible with '" + resTy->toString() + "'");
+                if (isAssignable(et, resTy) && stmt->ifBranch.body && stmt->ifBranch.body->tailExpr &&
+                    tryNarrowLiteralExpr(et, stmt->ifBranch.body->tailExpr.get()))
+                {
+                    resTy = et;
+                }
+                else
+                {
+                    error(stmt->elseBranch->loc,
+                          "'illayanil' branch type '" + et->toString() + "' incompatible with '" + resTy->toString() + "'");
+                }
             }
+        }
+        else if (expectValue && resTy && resTy->kind != TypeKind::INMAI && !firstDiv)
+        {
+            error(stmt->loc, "'enil' expression returning '" + resTy->toString() + "' requires an 'illayanil' branch");
         }
         return resTy ? resTy : types::inmai();
     }
@@ -2972,10 +3139,11 @@ namespace iyal
         popScope();
     }
 
-    TypePtr SemanticAnalyzer::checkMatchValue(const MatchStmt *stmt, const TypePtr &expectedTy)
+    TypePtr SemanticAnalyzer::checkMatchValue(const MatchStmt *stmt, const TypePtr &expectedTy, bool expectValue)
     {
         TypePtr scrTy = checkExpr(stmt->scrutinee.get());
         std::unordered_map<std::string, bool> coveredVariants;
+        bool hasWildcardNoGuard = false;
         TypePtr resTy;
         auto recordArmTy = [&](const TypePtr &t, const BlockStmt *b) {
             if (!t || t->kind == TypeKind::INMAI)
@@ -2996,6 +3164,11 @@ namespace iyal
         {
             pushScope();
             checkPatternBind(arm.pattern.get(), scrTy, arm.loc, false, &coveredVariants);
+            if (!arm.guard && arm.extraPatterns.empty() && !arm.rangeEnd)
+            {
+                if (auto *id = dynamic_cast<const IdentExpr *>(arm.pattern.get()); id && id->name == "_")
+                    hasWildcardNoGuard = true;
+            }
             for (const auto &ep : arm.extraPatterns)
             {
                 checkPatternBind(ep.get(), scrTy, arm.loc, false, &coveredVariants);
@@ -3022,13 +3195,13 @@ namespace iyal
                     error(arm.guard->loc, "Match guard must be 'boolium', got '" + gTy->toString() + "'");
                 }
             }
-            TypePtr armTy = checkBlockValue(arm.body.get(), false, expectedTy ? expectedTy : resTy);
+            TypePtr armTy = checkBlockValue(arm.body.get(), false, expectedTy ? expectedTy : resTy, expectValue);
             recordArmTy(armTy, arm.body.get());
             popScope();
         }
         if (stmt->defaultArm)
         {
-            TypePtr defTy = checkBlockValue(stmt->defaultArm.get(), true, expectedTy ? expectedTy : resTy);
+            TypePtr defTy = checkBlockValue(stmt->defaultArm.get(), true, expectedTy ? expectedTy : resTy, expectValue);
             recordArmTy(defTy, stmt->defaultArm.get());
         }
         else if (scrTy->kind == TypeKind::ENUM)
@@ -3039,7 +3212,7 @@ namespace iyal
                 if (!coveredVariants.count(kv.first))
                     missing.push_back(kv.first);
             }
-            if (!missing.empty())
+            if (!missing.empty() && !hasWildcardNoGuard)
             {
                 std::sort(missing.begin(), missing.end());
                 std::string msg = "Non-exhaustive 'poruthu' match on '" + scrTy->name + "'; missing variant(s): ";
@@ -3048,8 +3221,15 @@ namespace iyal
                     if (i > 0) msg += ", ";
                     msg += missing[i];
                 }
-                warn(stmt->loc, msg, "Add the missing 'nilai' cases or a 'matravai' fallback");
+                if (expectValue && resTy && resTy->kind != TypeKind::INMAI)
+                    error(stmt->loc, msg, "Add the missing 'nilai' cases or a 'matravai' fallback");
+                else
+                    warn(stmt->loc, msg, "Add the missing 'nilai' cases or a 'matravai' fallback");
             }
+        }
+        else if (expectValue && resTy && resTy->kind != TypeKind::INMAI && !hasWildcardNoGuard)
+        {
+            error(stmt->loc, "'poruthu' expression returning '" + resTy->toString() + "' requires a 'matravai' fallback");
         }
         return resTy ? resTy : types::inmai();
     }
@@ -3608,7 +3788,11 @@ namespace iyal
                 bool allDigits = !mem->member.empty() &&
                                  std::all_of(mem->member.begin(), mem->member.end(),
                                              [](unsigned char ch) { return std::isdigit(ch) != 0; });
-                size_t idx = allDigits ? std::stoull(mem->member) : static_cast<size_t>(-1);
+                size_t idx = static_cast<size_t>(-1);
+                if (allDigits && mem->member.size() <= 19)
+                {
+                    try { idx = std::stoull(mem->member); } catch (...) { idx = static_cast<size_t>(-1); }
+                }
                 if (allDigits && idx < baseTy->tupleElements.size())
                 {
                     result = baseTy->tupleElements[idx];
@@ -3956,9 +4140,31 @@ namespace iyal
                     checkSymbolVisibility(*sym, sl->loc);
                 realTypeName = resolveSymbolAlias(realTypeName);
             }
-            TypePtr stTy = sl->typeArgs.empty()
-                               ? lookupType(realTypeName)
-                               : instantiateGenericType(realTypeName, sl->typeArgs, sl->loc);
+            TypePtr stTy;
+            if (!sl->typeArgs.empty())
+            {
+                if (auto gaIt = genericTypeAliases_.find(realTypeName); gaIt != genericTypeAliases_.end())
+                {
+                    const TypeAliasDecl *tmpl = gaIt->second;
+                    if (sl->typeArgs.size() == tmpl->typeParams.size())
+                    {
+                        std::unordered_map<std::string, const TypeNode *> sub;
+                        for (size_t i = 0; i < tmpl->typeParams.size(); ++i)
+                            sub[tmpl->typeParams[i]] = sl->typeArgs[i].get();
+                        auto expanded = ASTCloner(sub).cloneType(tmpl->targetType.get());
+                        bool prevTransient = inTransientTypeClone_;
+                        inTransientTypeClone_ = true;
+                        stTy = resolveTypeNode(expanded.get());
+                        inTransientTypeClone_ = prevTransient;
+                    }
+                }
+                if (!stTy)
+                    stTy = instantiateGenericType(realTypeName, sl->typeArgs, sl->loc);
+            }
+            else
+            {
+                stTy = lookupType(realTypeName);
+            }
             if (!sl->typeArgs.empty() && stTy && stTy->kind == TypeKind::STRUCT)
             {
                 resolvedGenericNames_[expr] = stTy->name;
@@ -4010,6 +4216,7 @@ namespace iyal
                 else
                 {
                     TypePtr elemTy = checkExpr(al->elements[0].get());
+                    (void)checkExpr(al->repeatCount.get());
                     int64_t rCount = 0;
                     if (!evalConstInt(al->repeatCount.get(), rCount) || rCount < 0)
                     {
@@ -4507,10 +4714,10 @@ namespace iyal
                         }
                         else
                         {
-                            auto segs = parsePrintFormatSegments(fmtLit->value);
-                            if (segs.size() - 1 != mc->args.size() - 1)
+                            size_t expected = countPrintPlaceholders(fmtLit->value);
+                            if (expected != mc->args.size() - 1)
                             {
-                                error(mc->loc, "'format!' format string has " + std::to_string(segs.size() - 1) +
+                                error(mc->loc, "'format!' format string has " + std::to_string(expected) +
                                                    " '%' placeholder(s), but got " + std::to_string(mc->args.size() - 1));
                             }
                         }
@@ -4525,15 +4732,15 @@ namespace iyal
         }
         else if (auto *be = dynamic_cast<const BlockExpr *>(expr))
         {
-            result = checkBlockValue(be->block.get(), true, nullptr);
+            result = checkBlockValue(be->block.get(), true, nullptr, true);
         }
         else if (auto *ie = dynamic_cast<const IfExpr *>(expr))
         {
-            result = checkIfValue(ie->ifStmt.get(), nullptr);
+            result = checkIfValue(ie->ifStmt.get(), nullptr, true);
         }
         else if (auto *me = dynamic_cast<const MatchExpr *>(expr))
         {
-            result = checkMatchValue(me->matchStmt.get(), nullptr);
+            result = checkMatchValue(me->matchStmt.get(), nullptr, true);
         }
         else if (auto *te = dynamic_cast<const TryExpr *>(expr))
         {
@@ -4659,19 +4866,19 @@ namespace iyal
         }
         if (auto *be = dynamic_cast<const BlockExpr *>(expr))
         {
-            TypePtr r = checkBlockValue(be->block.get(), true, expectedTy);
+            TypePtr r = checkBlockValue(be->block.get(), true, expectedTy, true);
             exprTypes_[expr] = r;
             return r;
         }
         if (auto *ie = dynamic_cast<const IfExpr *>(expr))
         {
-            TypePtr r = checkIfValue(ie->ifStmt.get(), expectedTy);
+            TypePtr r = checkIfValue(ie->ifStmt.get(), expectedTy, true);
             exprTypes_[expr] = r;
             return r;
         }
         if (auto *me = dynamic_cast<const MatchExpr *>(expr))
         {
-            TypePtr r = checkMatchValue(me->matchStmt.get(), expectedTy);
+            TypePtr r = checkMatchValue(me->matchStmt.get(), expectedTy, true);
             exprTypes_[expr] = r;
             return r;
         }
@@ -4717,7 +4924,16 @@ namespace iyal
         }
 
         TypePtr prevRet = currentReturnType_;
+        TypePtr prevCls = currentClass_;
+        int prevLoopDepth = loopDepth_;
+        int prevDeferDepth = deferDepth_;
+        auto prevLoopLabels = std::move(loopLabels_);
         currentReturnType_ = ft->returnType; // nullptr allows inferring return type from body
+        currentClass_ = nullptr;
+        loopDepth_ = 0;
+        deferDepth_ = 0;
+        loopLabels_.clear();
+
         lambdaCaptures_[lam].clear();
         lambdaCaptureStack_.push_back(LambdaCaptureCtx{lam, scopes_.size()});
         pushScope();
@@ -4729,18 +4945,29 @@ namespace iyal
         popScope();
         lambdaCaptureStack_.pop_back();
         currentReturnType_ = prevRet;
+        currentClass_ = prevCls;
+        loopDepth_ = prevLoopDepth;
+        deferDepth_ = prevDeferDepth;
+        loopLabels_ = std::move(prevLoopLabels);
 
         if (!ft->returnType)
         {
             TypePtr inferredRet = types::inmai();
             if (lam->body)
             {
-                for (const auto &s : lam->body->statements)
+                if (lam->body->tailExpr)
                 {
-                    if (auto *rs = dynamic_cast<const ReturnStmt *>(s.get()); rs && rs->value)
+                    inferredRet = getExprType(lam->body->tailExpr.get());
+                }
+                else
+                {
+                    for (const auto &s : lam->body->statements)
                     {
-                        inferredRet = getExprType(rs->value.get());
-                        break;
+                        if (auto *rs = dynamic_cast<const ReturnStmt *>(s.get()); rs && rs->value)
+                        {
+                            inferredRet = getExprType(rs->value.get());
+                            break;
+                        }
                     }
                 }
             }
@@ -4777,8 +5004,7 @@ namespace iyal
             }
             else
             {
-                auto segs = parsePrintFormatSegments(fmtLit->value);
-                size_t expected = segs.size() - 1;
+                size_t expected = countPrintPlaceholders(fmtLit->value);
                 size_t actual = call->args.size() - 1;
                 if (expected != actual)
                 {

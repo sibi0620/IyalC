@@ -86,9 +86,9 @@ inline FrontendResult runFrontendPipeline(
                 res.hasErrors = true;
             }
         }
-        res.loadedFiles = loader.loadedFiles();
-        res.loadedSources = loader.loadedSources();
-        res.moduleGraph = loader.graph();
+        res.loadedFiles = loader.takeLoadedFiles();
+        res.loadedSources = loader.takeLoadedSources();
+        res.moduleGraph = loader.takeGraph();
     }
 
     res.sema = std::make_unique<SemanticAnalyzer>();

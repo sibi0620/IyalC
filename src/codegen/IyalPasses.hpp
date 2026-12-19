@@ -15,28 +15,9 @@ class IyalEmptySeiEliminationPass : public llvm::PassInfoMixin<IyalEmptySeiElimi
 public:
     llvm::PreservedAnalyses run(llvm::Function& F, llvm::FunctionAnalysisManager& /*FAM*/) {
         bool changed = false;
-        std::vector<llvm::BasicBlock*> toErase;
-
-        for (llvm::BasicBlock& BB : F) {
-            if (!BB.getName().starts_with("varai.sei")) continue;
-            if (BB.size() == 1 && BB.hasTerminator()) {
-                if (auto* br = llvm::dyn_cast<llvm::UncondBrInst>(BB.getTerminator())) {
-                    llvm::BasicBlock* target = br->getSuccessor(0);
-                    BB.replaceAllUsesWith(target);
-                    toErase.push_back(&BB);
-                    changed = true;
-                }
-            }
-        }
-
-        for (llvm::BasicBlock* BB : toErase) {
-            BB->eraseFromParent();
-        }
-
         if (!F.isDeclaration() && llvm::EliminateUnreachableBlocks(F)) {
             changed = true;
         }
-
         return changed ? llvm::PreservedAnalyses::none() : llvm::PreservedAnalyses::all();
     }
 };

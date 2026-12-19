@@ -61,6 +61,7 @@ struct MIRProgram {
 class MIRBuilder {
 public:
     static MIRProgram build(const Program& program, const SemanticAnalyzer& sema);
+    static void optimizeFunction(MIRFunction& fn);
 };
 
 } // namespace iyal

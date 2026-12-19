@@ -3302,6 +3302,169 @@ seyal thodakkam() : en64 {
     return true;
 }
 
+static bool test_v181_cpp_opt_and_bugfixes()
+{
+    std::string fmtBin = findBuiltTool("iyal-fmt");
+    std::string lspBin = findBuiltTool("iyal-lsp");
+    std::string iyalcBin = findBuiltTool("iyalc");
+    IYAL_ASSERT(!fmtBin.empty() && !lspBin.empty() && !iyalcBin.empty());
+
+    // 1. Nested generics >>, ASTCloner swap <B, A>, shorthand struct literals,
+    //    @if followed by @label: loop, TryExpr inside ternary, tailExpr return, defer on break/continue
+    int rc = compileSrcAndJitRun(R"IYAL(
+serku mudivu { Mudivu };
+
+vagai Box<T> kattamaippu {
+    val : T;
+}
+
+vagai SwappedPair<A, B> kattamaippu {
+    first : A;
+    second : B;
+}
+
+seyal swapWrap<A, B>(a : A, b : B) : SwappedPair<B, A> {
+    SwappedPair<B, A> { first: b, second: a }
+}
+
+seyal getRes(ok : boolium) : Mudivu<en64, en64> {
+    @(ok) enil { thiruppu Mudivu<en64, en64>.Ok(21); }
+    thiruppu Mudivu<en64, en64>.Err(9);
+}
+
+seyal testTryTernary(flag : boolium) : Mudivu<en64, en64> {
+    edu v := flag ? getRes(aam)? : 99;
+    thiruppu Mudivu<en64, en64>.Ok(v * 2);
+}
+
+seyal thodakkam() : en64 {
+    edu nested : Box<Box<en64>> = Box<Box<en64>> { val: Box<en64> { val: 77 } };
+    edu takeNested := (b : Box<Box<en64>>) : en64 => b.val.val;
+    @(takeNested(nested) != 77) enil { thiruppu 1; }
+
+    edu sw := swapWrap<en64, boolium>(10, aam);
+    @(!sw.first || sw.second != 10) enil { thiruppu 2; }
+
+    edu first : en64 = 5;
+    edu second : en64 = 8;
+    edu shorthand := SwappedPair<en64, en64> { first, second };
+    @(shorthand.first + shorthand.second != 13) enil { thiruppu 3; }
+
+    // If without illayanil followed immediately by labeled loop
+    edu maari acc : en64 = 0;
+    @(shorthand.first == 5) enil {
+        acc += 1;
+    }
+    @outer: ovvondraga i ul 0..4 {
+        mudivil { acc += 10; }
+        @(i == 1) enil { niruthu @outer; }
+    }
+    // i=0 runs defer (+10 -> 11); i=1 runs break-unwound defer (+10 -> 21)
+    @(acc != 21) enil { thiruppu 4; }
+
+    @(edu Ok(tv) := testTryTernary(aam)) enil {
+        @(tv != 42) enil { thiruppu 5; }
+    } illayanil {
+        thiruppu 6;
+    }
+
+    // Chained sorgal + flattening, large repeat arrays (memset + IR loop), null sorgal!
+    edu cat := "a" + "b" + "c" + "d";
+    @(cat != "abcd") enil { thiruppu 7; }
+    edu zbuf : [u_en8; 32] = [5u8; 32];
+    edu bigRep : [en64; 24] = [9; 24];
+    @(zbuf[31] != 5u8 || bigRep[23] != 9) enil { thiruppu 8; }
+    edu nullStr := sorgal!(verumai aaga *ezhuthu);
+    @(nullStr.alavu != 0u_alavu) enil { thiruppu 9; }
+
+    thiruppu 0;
+}
+)IYAL");
+    IYAL_ASSERT_EQ(rc, 0);
+
+    // 2. MIR constant-branch optimization (--emit-mir eliminates dead branch without false warning)
+    std::error_code ec;
+    fs::path tmpDir = fs::temp_directory_path() / "iyal_v181_suite";
+    fs::remove_all(tmpDir, ec);
+    fs::create_directories(tmpDir, ec);
+
+    fs::path mirSrc = tmpDir / "const_br.iyal";
+    fs::path mirOut = tmpDir / "const_br.mir";
+    writeTextFile(mirSrc,
+                  "seyal alwaysRet() : en64 {\n"
+                  "    @(aam) enil { thiruppu 1; }\n"
+                  "}\n"
+                  "seyal thodakkam() : en64 { thiruppu alwaysRet(); }\n");
+    IYAL_ASSERT_EQ(runShellCmd("\"" + iyalcBin + "\" \"" + mirSrc.string() + "\" --emit-mir -o \"" + mirOut.string() + "\""), 0);
+    {
+        std::ifstream mifs(mirOut, std::ios::binary);
+        std::string mirText((std::istreambuf_iterator<char>(mifs)), std::istreambuf_iterator<char>());
+        IYAL_ASSERT(mirText.find("missing return path") == std::string::npos);
+    }
+
+    // 3. Formatter tail-after-multiline, nested interpolation, and operator after quote
+    fs::path fmtSrc = tmpDir / "fmt_v181.iyal";
+    writeTextFile(fmtSrc,
+                  "seyal f(a:en64):inmai{\n"
+                  "edu eq:=\"x\"==\"x\";\n"
+                  "edu s:=$\"hi {\"w\"} {add(a,1)}\";\n"
+                  "edu m:=(\"\"\"\n"
+                  "body\n"
+                  "\"\"\",add(1,2));\n"
+                  "}\n");
+    int fmtRc = 0;
+    std::string fmtOut = runCaptureStdout("\"" + fmtBin + "\" \"" + fmtSrc.string() + "\"", &fmtRc);
+    IYAL_ASSERT_EQ(fmtRc, 0);
+    IYAL_ASSERT(fmtOut.find("\"x\" == \"x\"") != std::string::npos);
+    IYAL_ASSERT(fmtOut.find("$\"hi {\"w\"} {add(a, 1)}\"") != std::string::npos);
+    IYAL_ASSERT(fmtOut.find("\"\"\", add(1, 2)") != std::string::npos);
+
+    // 4. LSP UTF-16 offset accuracy on lines containing multi-byte UTF-8 Tamil characters
+    auto lspMsg = [](const std::string &body) {
+        return "Content-Length: " + std::to_string(body.size()) + "\r\n\r\n" + body;
+    };
+    auto esc = [](const std::string &s) {
+        std::string out;
+        for (char c : s) {
+            if (c == '\\') out += "\\\\";
+            else if (c == '"') out += "\\\"";
+            else if (c == '\n') out += "\\n";
+            else if (c == '\r') out += "\\r";
+            else out.push_back(c);
+        }
+        return out;
+    };
+    fs::path lspFile = tmpDir / "utf16_v181.iyal";
+    // Line 1: `    edu s := "தமிழ்"; edu myVar := 123;` -> "தமிழ்" is 5 Tamil chars (15 UTF-8 bytes, 5 UTF-16 code units!)
+    // Character 30 in UTF-16 is inside `myVar`, whereas raw UTF-8 byte offset 30 would fall inside spaces/edu!
+    std::string lspDoc =
+        "seyal demo() : en64 {\n"
+        "    edu s := \"\xE0\xAE\xA4\xE0\xAE\xAE\xE0\xAE\xBF\xE0\xAE\xB4\xE0\xAF\x8D\"; edu myVar : en64 = 123;\n"
+        "    thiruppu 0;\n"
+        "}\n";
+    writeTextFile(lspFile, lspDoc);
+    std::string pStr = lspFile.generic_string();
+    std::string docUri = (pStr.size() >= 2 && pStr[1] == ':') ? ("file:///" + pStr) : ("file://" + pStr);
+    std::string stdinData;
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":1,\"method\":\"initialize\",\"params\":{\"processId\":null,\"rootUri\":null,\"capabilities\":{}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"textDocument/didOpen\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(docUri) + "\",\"languageId\":\"iyal\",\"version\":1,\"text\":\"" + esc(lspDoc) + "\"}}}");
+    // UTF-16 col 26 on line 1 = 'myVar' (`    edu s := "தமிழ்"; edu myVar`) -> 4+4+5+1+5+3+4 = 26
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":2,\"method\":\"textDocument/hover\",\"params\":{\"textDocument\":{\"uri\":\"" +
+                        esc(docUri) + "\"},\"position\":{\"line\":1,\"character\":27}}}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"id\":3,\"method\":\"shutdown\"}");
+    stdinData += lspMsg("{\"jsonrpc\":\"2.0\",\"method\":\"exit\"}");
+    fs::path inBin = tmpDir / "lsp_v181.bin";
+    writeTextFile(inBin, stdinData);
+    int lspRc = 0;
+    std::string lspOut = runCaptureStdout("\"" + lspBin + "\" < \"" + inBin.string() + "\"", &lspRc);
+    IYAL_ASSERT_EQ(lspRc, 0);
+    IYAL_ASSERT(lspOut.find("myVar") != std::string::npos);
+
+    fs::remove_all(tmpDir, ec);
+    return true;
+}
+
 int main()
 {
     std::vector<std::pair<std::string, bool (*)()>> tests = {
@@ -3325,6 +3488,7 @@ int main()
         {"v161_inlay_hints_asm_and_pure_syscalls", test_v161_inlay_hints_asm_and_pure_syscalls},
         {"v17_targets_syscalls_kootam_and_lsp", test_v17_targets_syscalls_kootam_and_lsp},
         {"v18_modern_language_features", test_v18_modern_language_features},
+        {"v181_cpp_opt_and_bugfixes", test_v181_cpp_opt_and_bugfixes},
     };
 
     int passed = 0;

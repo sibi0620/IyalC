@@ -177,12 +177,12 @@ void appendCommonLinkFlags(std::string& cmd, const CompileOptions& opts, bool fo
     }
 }
 
-void appendPlatformSystemLibs(std::string& cmd) {
-#ifdef _WIN32
-    cmd += " -lws2_32";
-#else
-    cmd += " -lpthread";
-#endif
+void appendPlatformSystemLibs(std::string& cmd, const CompileOptions& opts) {
+    if (isWindowsTarget(opts)) {
+        cmd += " -lws2_32";
+    } else {
+        cmd += " -lpthread";
+    }
 }
 
 } // namespace
@@ -258,7 +258,7 @@ bool Toolchain::linkObjects(const std::vector<std::string>& objPaths,
     appendCommonLinkFlags(linkCmd, opts, false);
     linkCmd += " -o \"" + exeOut + "\"";
     if (!opts.freestanding) {
-        appendPlatformSystemLibs(linkCmd);
+        appendPlatformSystemLibs(linkCmd, opts);
     }
 
     int rc = std::system(linkCmd.c_str());
@@ -294,7 +294,7 @@ bool Toolchain::packageLibrary(const std::vector<std::string>& objPaths,
         }
         appendCommonLinkFlags(cmd, opts, true);
         cmd += " -o \"" + libOut + "\"";
-        appendPlatformSystemLibs(cmd);
+        appendPlatformSystemLibs(cmd, opts);
         int rc = std::system(cmd.c_str());
         if (rc != 0) {
             errOut = "Shared library link failed (command: " + cmd + ")";
@@ -312,9 +312,14 @@ bool Toolchain::packageLibrary(const std::vector<std::string>& objPaths,
         tmpRtObj = Toolchain::makeUniqueTempPath("iyal_rt_lib_tmp", ".o").string();
         std::string rtCmd = "clang -c \"" + rtPath.string() + "\"";
         if (!opts.targetTriple.empty()) rtCmd += " --target=" + opts.targetTriple;
-#ifndef _WIN32
-        rtCmd += " -fPIC";
-#endif
+        switch (opts.optLevel) {
+            case OptLevel::O1: rtCmd += " -O1"; break;
+            case OptLevel::O2: rtCmd += " -O2"; break;
+            case OptLevel::O3: rtCmd += " -O3"; break;
+            default: break;
+        }
+        if (opts.emitDebug) rtCmd += " -g";
+        if (!isWindowsTarget(opts)) rtCmd += " -fPIC";
         rtCmd += " -o \"" + tmpRtObj + "\"";
         if (std::system(rtCmd.c_str()) == 0) {
             archiveObjs.push_back(tmpRtObj);

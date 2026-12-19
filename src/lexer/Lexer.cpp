@@ -3,6 +3,7 @@
 #include <algorithm>
 #include <array>
 #include <cctype>
+#include <cerrno>
 #include <cstdlib>
 #include <string_view>
 
@@ -306,46 +307,121 @@ static TokenKind lookupNumericSuffix(std::string_view suf) {
 Token Lexer::lexNumber(size_t startOffset, uint32_t startLine, uint32_t startCol) {
     bool isFloat = false;
     int base = 10;
-    std::string digits;
-    digits.push_back(source_[startOffset]);
+    char digitsStack[128];
+    size_t digitsLen = 0;
+    std::string digitsHeap;
+    auto pushDigit = [&](char ch) {
+        if (digitsHeap.empty() && digitsLen + 1 < sizeof(digitsStack)) {
+            digitsStack[digitsLen++] = ch;
+        } else {
+            if (digitsHeap.empty()) {
+                digitsHeap.assign(digitsStack, digitsLen);
+            }
+            digitsHeap.push_back(ch);
+        }
+    };
+    auto getDigitsStr = [&]() -> const char* {
+        if (!digitsHeap.empty()) return digitsHeap.c_str();
+        digitsStack[digitsLen] = '\0';
+        return digitsStack;
+    };
+    auto isDigitsEmpty = [&]() -> bool {
+        return digitsHeap.empty() && digitsLen == 0;
+    };
+    auto isValidSuffixAfterUnderscore = [&](size_t relOffset) -> bool {
+        size_t p = pos_ + relOffset;
+        if (p >= source_.size()) return false;
+        if (!std::isalpha(static_cast<unsigned char>(source_[p])) && source_[p] != '_') return false;
+        size_t end = p;
+        while (end < source_.size() &&
+               (std::isalnum(static_cast<unsigned char>(source_[end])) || source_[end] == '_')) {
+            ++end;
+        }
+        return lookupNumericSuffix(std::string_view(source_.data() + p, end - p)) != TokenKind::END_OF_FILE;
+    };
+
+    pushDigit(source_[startOffset]);
 
     if (source_[startOffset] == '0' && (peek() == 'x' || peek() == 'X')) {
         base = 16;
-        digits.push_back(advance());
-        while (!isAtEnd() && (std::isxdigit(static_cast<unsigned char>(peek())) || peek() == '_')) {
-            char ch = advance();
-            if (ch != '_') digits.push_back(ch);
+        advance(); // 'x'/'X'
+        digitsLen = 0;
+        while (!isAtEnd()) {
+            char c = peek();
+            if (std::isxdigit(static_cast<unsigned char>(c))) {
+                pushDigit(advance());
+            } else if (c == '_' && !isValidSuffixAfterUnderscore(1) &&
+                       std::isxdigit(static_cast<unsigned char>(peek(1)))) {
+                advance();
+            } else {
+                break;
+            }
+        }
+        if (isDigitsEmpty()) {
+            addError({filename_, startLine, startCol, startOffset, pos_ - startOffset},
+                     "Expected at least one hexadecimal digit after '0x'");
         }
     } else if (source_[startOffset] == '0' && (peek() == 'b' || peek() == 'B')) {
         base = 2;
-        digits.clear();
         advance(); // 'b'/'B'
-        while (!isAtEnd() && (peek() == '0' || peek() == '1' || peek() == '_')) {
-            char ch = advance();
-            if (ch != '_') digits.push_back(ch);
+        digitsLen = 0;
+        while (!isAtEnd()) {
+            char c = peek();
+            if (c == '0' || c == '1') {
+                pushDigit(advance());
+            } else if (c == '_' && !isValidSuffixAfterUnderscore(1) &&
+                       (peek(1) == '0' || peek(1) == '1')) {
+                advance();
+            } else {
+                break;
+            }
+        }
+        if (isDigitsEmpty()) {
+            addError({filename_, startLine, startCol, startOffset, pos_ - startOffset},
+                     "Expected at least one binary digit after '0b'");
         }
     } else {
-        while (!isAtEnd() && (std::isdigit(static_cast<unsigned char>(peek())) || peek() == '_')) {
-            char ch = advance();
-            if (ch != '_') digits.push_back(ch);
+        while (!isAtEnd()) {
+            char c = peek();
+            if (std::isdigit(static_cast<unsigned char>(c))) {
+                pushDigit(advance());
+            } else if (c == '_' && std::isdigit(static_cast<unsigned char>(peek(1)))) {
+                advance();
+            } else {
+                break;
+            }
         }
         if (peek() == '.' && std::isdigit(static_cast<unsigned char>(peek(1)))) {
             isFloat = true;
-            digits.push_back(advance()); // '.'
-            while (!isAtEnd() && (std::isdigit(static_cast<unsigned char>(peek())) || peek() == '_')) {
-                char ch = advance();
-                if (ch != '_') digits.push_back(ch);
+            pushDigit(advance()); // '.'
+            while (!isAtEnd()) {
+                char c = peek();
+                if (std::isdigit(static_cast<unsigned char>(c))) {
+                    pushDigit(advance());
+                } else if (c == '_' && std::isdigit(static_cast<unsigned char>(peek(1)))) {
+                    advance();
+                } else {
+                    break;
+                }
             }
         }
         if (!isAtEnd() && (peek() == 'e' || peek() == 'E')) {
-            // Distinguish exponent e.g. 1e5 / 1.5e-2 from suffix 'en32'/'en64'
-            if (peek(1) != 'n') {
+            // Only enter exponent parsing if followed by digits or +/- digits (keeps '1ef32'/'1en32' intact)
+            bool hasSign = (peek(1) == '+' || peek(1) == '-');
+            char afterSign = hasSign ? peek(2) : peek(1);
+            if (std::isdigit(static_cast<unsigned char>(afterSign))) {
                 isFloat = true;
-                digits.push_back(advance());
-                if (peek() == '+' || peek() == '-') digits.push_back(advance());
-                while (!isAtEnd() && (std::isdigit(static_cast<unsigned char>(peek())) || peek() == '_')) {
-                    char ch = advance();
-                    if (ch != '_') digits.push_back(ch);
+                pushDigit(advance());
+                if (hasSign) pushDigit(advance());
+                while (!isAtEnd()) {
+                    char c = peek();
+                    if (std::isdigit(static_cast<unsigned char>(c))) {
+                        pushDigit(advance());
+                    } else if (c == '_' && std::isdigit(static_cast<unsigned char>(peek(1)))) {
+                        advance();
+                    } else {
+                        break;
+                    }
                 }
             }
         }
@@ -371,13 +447,22 @@ Token Lexer::lexNumber(size_t startOffset, uint32_t startLine, uint32_t startCol
     }
 
     bool suffixIsFloat = (suffixKind == TokenKind::KW_THASAM32 || suffixKind == TokenKind::KW_THASAM64);
+    if (isFloat && suffixKind != TokenKind::END_OF_FILE && !suffixIsFloat) {
+        addError({filename_, startLine, startCol, startOffset, pos_ - startOffset},
+                 "Integer type suffix cannot be applied to a floating-point literal");
+    }
     Token tok = makeToken((isFloat || suffixIsFloat) ? TokenKind::FLOAT_LIT : TokenKind::INT_LIT,
                           startOffset, startLine, startCol);
     tok.suffixKind = suffixKind;
     if (isFloat) {
-        tok.floatVal = std::strtod(digits.c_str(), nullptr);
+        tok.floatVal = std::strtod(getDigitsStr(), nullptr);
     } else {
-        uint64_t val = digits.empty() ? 0ULL : std::strtoull(digits.c_str(), nullptr, base);
+        errno = 0;
+        uint64_t val = isDigitsEmpty() ? 0ULL : std::strtoull(getDigitsStr(), nullptr, base);
+        if (errno == ERANGE) {
+            addError({filename_, startLine, startCol, startOffset, pos_ - startOffset},
+                     "Integer literal overflows 64-bit unsigned range");
+        }
         if (suffixIsFloat) {
             tok.floatVal = static_cast<double>(val);
         } else {
@@ -441,6 +526,10 @@ Token Lexer::lexString(size_t startOffset, uint32_t startLine, uint32_t startCol
             val.push_back(advance());
         }
     }
+    // If a multiline string closes with >3 quotes (e.g. `"""foo""""`), preserve extra leading quotes as content
+    while (isMultiline && peek() == '"' && peek(1) == '"' && peek(2) == '"' && peek(3) == '"') {
+        val.push_back(advance());
+    }
     if (isAtEnd() || (!isMultiline && peek() == '\n')) {
         addError({filename_, startLine, startCol, startOffset, pos_ - startOffset},
                  "Unterminated string literal");
@@ -462,6 +551,11 @@ Token Lexer::lexString(size_t startOffset, uint32_t startLine, uint32_t startCol
 Token Lexer::lexChar(size_t startOffset, uint32_t startLine, uint32_t startCol) {
     if (isAtEnd() || peek() == '\n') {
         addError({filename_, startLine, startCol, startOffset, 1}, "Unterminated character literal");
+        return makeToken(TokenKind::INVALID, startOffset, startLine, startCol);
+    }
+    if (peek() == '\'') {
+        advance(); // consume closing '\''
+        addError({filename_, startLine, startCol, startOffset, 2}, "Empty character literal");
         return makeToken(TokenKind::INVALID, startOffset, startLine, startCol);
     }
     char ch = '\0';
@@ -487,6 +581,11 @@ Token Lexer::lexChar(size_t startOffset, uint32_t startLine, uint32_t startCol) 
 Token Lexer::nextToken() {
     skipWhitespaceAndComments();
     if (isAtEnd()) {
+        if (!interpBraceStack_.empty()) {
+            interpBraceStack_.clear();
+            interpMultilineStack_.clear();
+            addError({filename_, line_, col_, pos_, 0}, "Unterminated string interpolation before end of file");
+        }
         Token eof;
         eof.kind = TokenKind::END_OF_FILE;
         eof.loc = {filename_, line_, col_, pos_, 0};

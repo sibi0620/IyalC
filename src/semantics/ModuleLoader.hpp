@@ -71,6 +71,9 @@ public:
     const std::unordered_set<std::string>& loadedFiles() const { return loadedFiles_; }
     const std::unordered_map<std::string, std::string>& loadedSources() const { return loadedSources_; }
     const ModuleGraph& graph() const { return graph_; }
+    std::unordered_set<std::string> takeLoadedFiles() { return std::move(loadedFiles_); }
+    std::unordered_map<std::string, std::string> takeLoadedSources() { return std::move(loadedSources_); }
+    ModuleGraph takeGraph() { return std::move(graph_); }
 
 private:
     enum class VisitState { Visiting, Visited };

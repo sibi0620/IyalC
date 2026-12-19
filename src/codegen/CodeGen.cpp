@@ -23,6 +23,7 @@
 #include <llvm/Target/TargetMachine.h>
 #include <llvm/Target/TargetOptions.h>
 #include <llvm/TargetParser/Host.h>
+#include <llvm/Transforms/IPO/AlwaysInliner.h>
 #include <llvm/Transforms/Instrumentation/AddressSanitizer.h>
 
 #include <algorithm>
@@ -428,7 +429,12 @@ namespace iyal
             llvm::Value *fmt = builder_->CreateGlobalString(fmtStr, fmtName);
             llvm::Value *n32 = builder_->CreateCall(
                 getSnprintfFn(), {buf, llvm::ConstantInt::get(i64Ty_, bufSize), fmt, val});
-            return {buf, builder_->CreateSExt(n32, i64Ty_)};
+            llvm::Value *isNeg = builder_->CreateICmpSLT(n32, llvm::ConstantInt::get(i32Ty_, 0));
+            llvm::Value *clampedLo = builder_->CreateSelect(isNeg, llvm::ConstantInt::get(i32Ty_, 0), n32);
+            llvm::Value *maxI32 = llvm::ConstantInt::get(i32Ty_, static_cast<int32_t>(bufSize - 1));
+            llvm::Value *isTooBig = builder_->CreateICmpSGT(clampedLo, maxI32);
+            llvm::Value *safeN = builder_->CreateSelect(isTooBig, maxI32, clampedLo);
+            return {buf, builder_->CreateSExt(safeN, i64Ty_)};
         };
 
         if (eTy->isInteger())
@@ -497,7 +503,11 @@ namespace iyal
             parts.push_back({builder_->CreateGlobalString(")", "ip.tup.rp"), llvm::ConstantInt::get(i64Ty_, 1)});
             return buildSorgalPartsRaw(parts);
         }
-        return formatSnprintf(32, "%p", ev, "ip.pbuf", "ip.pfmt");
+        if (ev && ev->getType()->isPointerTy())
+        {
+            return formatSnprintf(32, "%p", ev, "ip.pbuf", "ip.pfmt");
+        }
+        return {builder_->CreateGlobalString("<aggregate>", "ip.agg"), llvm::ConstantInt::get(i64Ty_, 11)};
     }
 
     std::pair<llvm::Value *, llvm::Value *> CodeGen::formatExprToSorgalParts(const Expr *e)
@@ -814,6 +824,17 @@ namespace iyal
                 return packTraitObj(dataPtr, vt);
             }
         }
+        if (dstTy && srcTy && val && val->getType() != dstLLVM)
+        {
+            if (srcTy->isInteger() && dstTy->isInteger() && dstLLVM->isIntegerTy())
+            {
+                return builder_->CreateIntCast(val, dstLLVM, !srcTy->isUnsigned());
+            }
+            if (srcTy->isFloat() && dstTy->isFloat() && dstLLVM->isFloatingPointTy())
+            {
+                return builder_->CreateFPCast(val, dstLLVM);
+            }
+        }
         return val;
     }
 
@@ -1055,7 +1076,7 @@ namespace iyal
             llvmFn->addFnAttr(llvm::Attribute::NoInline);
         if (fn->isNaked)
             llvmFn->addFnAttr(llvm::Attribute::Naked);
-        if (sanitizeAsan_)
+        if (sanitizeAsan_ && !fn->isNaked)
             llvmFn->addFnAttr(llvm::Attribute::SanitizeAddress);
     }
 
@@ -1274,7 +1295,8 @@ namespace iyal
             {
                 if (isOwnedByUnit(ga->loc.filename) && !ga->code.empty())
                 {
-                    std::string asmText = ga->isIntel
+                    llvm::Triple asmTrip(module_->getTargetTriple());
+                    std::string asmText = (ga->isIntel && asmTrip.isX86())
                                               ? (".intel_syntax noprefix\n" + ga->code + "\n.att_syntax prefix\n")
                                               : (ga->code + "\n");
                     module_->appendModuleInlineAsm(asmText);
@@ -1341,6 +1363,8 @@ namespace iyal
                     continue;
                 if (auto *td = dynamic_cast<const TestDecl *>(decl.get()))
                 {
+                    if (!isOwnedByUnit(td->loc.filename))
+                        continue;
                     if (testIdx < testFuncs_.size())
                     {
                         llvm::Function *tFn = testFuncs_[testIdx++].second;
@@ -1443,6 +1467,7 @@ namespace iyal
                 builder_->SetInsertPoint(entry);
 
                 llvm::Value *res = nullptr;
+                llvm::Value *argsBufToFree = nullptr;
                 if (takesArgs)
                 {
                     auto argIt = mainFn->arg_begin();
@@ -1454,6 +1479,7 @@ namespace iyal
                     uint64_t elemSz = module_->getDataLayout().getTypeAllocSize(getSorgalType());
                     llvm::Value *bufBytes = builder_->CreateMul(argc64, llvm::ConstantInt::get(i64Ty_, elemSz));
                     llvm::Value *argsBuf = builder_->CreateCall(getMallocFn(), {bufBytes}, "args.buf");
+                    argsBufToFree = argsBuf;
 
                     llvm::AllocaInst *idxAlloca = createEntryAlloca(mainFn, i64Ty_, "arg.idx");
                     builder_->CreateStore(llvm::ConstantInt::get(i64Ty_, 0), idxAlloca);
@@ -1483,9 +1509,16 @@ namespace iyal
                 {
                     res = builder_->CreateCall(thodakkamFn, {});
                 }
-                if (res && res->getType()->isIntegerTy(64))
+                if (argsBufToFree)
                 {
-                    builder_->CreateRet(builder_->CreateTrunc(res, i32Ty_));
+                    builder_->CreateCall(getFreeFn(), {argsBufToFree});
+                }
+                if (res && res->getType()->isIntegerTy())
+                {
+                    llvm::Value *exitCode = (res->getType() == i32Ty_)
+                                                ? res
+                                                : builder_->CreateIntCast(res, i32Ty_, true);
+                    builder_->CreateRet(exitCode);
                 }
                 else
                 {
@@ -1580,18 +1613,26 @@ namespace iyal
         }
         bindParamSlots(llvmFn, fn->params, fnIyalTy, ownerClass);
 
-        genBlock(fn->body.get(), false);
+        llvm::Value *tailRetVal = genBlockValue(fn->body.get(), currentReturnType_, false);
 
         if (!builder_->GetInsertBlock()->hasTerminator())
         {
             emitAllDefers();
-            if (llvmFn->getReturnType()->isVoidTy())
+            if (!builder_->GetInsertBlock()->hasTerminator())
             {
-                builder_->CreateRetVoid();
-            }
-            else
-            {
-                builder_->CreateRet(llvm::Constant::getNullValue(llvmFn->getReturnType()));
+                if (llvmFn->getReturnType()->isVoidTy())
+                {
+                    builder_->CreateRetVoid();
+                }
+                else if (tailRetVal && fn->body && fn->body->tailExpr)
+                {
+                    builder_->CreateRet(coerceValue(tailRetVal, sema_.getExprType(fn->body->tailExpr.get()),
+                                                    llvmFn->getReturnType(), fn->body->tailExpr.get(), currentReturnType_));
+                }
+                else
+                {
+                    builder_->CreateRet(llvm::Constant::getNullValue(llvmFn->getReturnType()));
+                }
             }
         }
 
@@ -1682,7 +1723,8 @@ namespace iyal
         if (!builder_->GetInsertBlock()->hasTerminator())
         {
             emitAllDefers();
-            builder_->CreateRetVoid();
+            if (!builder_->GetInsertBlock()->hasTerminator())
+                builder_->CreateRetVoid();
         }
         currentDIScope_ = prevDIScope;
         builder_->SetCurrentDebugLocation(llvm::DebugLoc());
@@ -1888,60 +1930,71 @@ namespace iyal
 
                     builder_->SetInsertPoint(errBB);
                     emitAllDefers(skipObjPtr, true);
-                    builder_->CreateRet(v);
+                    if (!builder_->GetInsertBlock()->hasTerminator())
+                        builder_->CreateRet(v);
 
                     builder_->SetInsertPoint(okBB);
                     emitAllDefers(skipObjPtr, false);
-                    builder_->CreateRet(v);
+                    if (!builder_->GetInsertBlock()->hasTerminator())
+                        builder_->CreateRet(v);
                     return;
                 }
             }
             emitAllDefers(skipObjPtr, false);
-            if (v)
+            if (!builder_->GetInsertBlock()->hasTerminator())
             {
-                builder_->CreateRet(v);
-            }
-            else
-            {
-                builder_->CreateRetVoid();
+                if (v)
+                    builder_->CreateRet(v);
+                else
+                    builder_->CreateRetVoid();
             }
         }
         else if (auto *br = dynamic_cast<const BreakStmt *>(stmt))
         {
             if (!loopStack_.empty())
             {
-                llvm::BasicBlock *targetBB = loopStack_.back().breakBB;
+                LoopTarget tgt = loopStack_.back();
                 if (!br->label.empty())
                 {
                     for (auto it = loopStack_.rbegin(); it != loopStack_.rend(); ++it)
                     {
                         if (it->label == br->label)
                         {
-                            targetBB = it->breakBB;
+                            tgt = *it;
                             break;
                         }
                     }
                 }
-                builder_->CreateBr(targetBB);
+                for (size_t d = deferScopes_.size(); d > tgt.scopeDepth; --d)
+                {
+                    emitScopeDefers(deferScopes_[d - 1], nullptr, false);
+                }
+                if (!builder_->GetInsertBlock()->hasTerminator())
+                    builder_->CreateBr(tgt.breakBB);
             }
         }
         else if (auto *cont = dynamic_cast<const ContinueStmt *>(stmt))
         {
             if (!loopStack_.empty())
             {
-                llvm::BasicBlock *targetBB = loopStack_.back().continueBB;
+                LoopTarget tgt = loopStack_.back();
                 if (!cont->label.empty())
                 {
                     for (auto it = loopStack_.rbegin(); it != loopStack_.rend(); ++it)
                     {
                         if (it->label == cont->label)
                         {
-                            targetBB = it->continueBB;
+                            tgt = *it;
                             break;
                         }
                     }
                 }
-                builder_->CreateBr(targetBB);
+                for (size_t d = deferScopes_.size(); d > tgt.scopeDepth; --d)
+                {
+                    emitScopeDefers(deferScopes_[d - 1], nullptr, false);
+                }
+                if (!builder_->GetInsertBlock()->hasTerminator())
+                    builder_->CreateBr(tgt.continueBB);
             }
         }
         else if (dynamic_cast<const StructDecl *>(stmt) ||
@@ -2080,7 +2133,8 @@ namespace iyal
                 if (val && ptr)
                 {
                     llvm::Value *res = builder_->CreateCall(opFn, {ptr, val});
-                    builder_->CreateStore(res, ptr);
+                    if (!opFn->getReturnType()->isVoidTy())
+                        builder_->CreateStore(res, ptr);
                 }
             }
             return;
@@ -2476,8 +2530,8 @@ namespace iyal
             emitPatternMatchAndBind(stmt->letPattern.get(), scrTy, scrVal, afterBB, true);
             builder_->CreateBr(bodyBB);
             builder_->SetInsertPoint(bodyBB);
-            loopStack_.push_back({condBB, afterBB, stmt->label});
-            genBlock(stmt->body.get(), false);
+            loopStack_.push_back({condBB, afterBB, stmt->label, deferScopes_.size()});
+            genBlock(stmt->body.get(), true);
             loopStack_.pop_back();
             popScope();
             if (!builder_->GetInsertBlock()->hasTerminator())
@@ -2489,7 +2543,7 @@ namespace iyal
         builder_->CreateCondBr(condVal, bodyBB, afterBB);
 
         builder_->SetInsertPoint(bodyBB);
-        loopStack_.push_back({condBB, afterBB, stmt->label});
+        loopStack_.push_back({condBB, afterBB, stmt->label, deferScopes_.size()});
         genBlock(stmt->body.get(), true);
         loopStack_.pop_back();
         if (!builder_->GetInsertBlock()->hasTerminator())
@@ -2507,7 +2561,7 @@ namespace iyal
 
         builder_->CreateBr(bodyBB);
         builder_->SetInsertPoint(bodyBB);
-        loopStack_.push_back({condBB, afterBB, stmt->label});
+        loopStack_.push_back({condBB, afterBB, stmt->label, deferScopes_.size()});
         genBlock(stmt->body.get(), true);
         loopStack_.pop_back();
         if (!builder_->GetInsertBlock()->hasTerminator())
@@ -2544,8 +2598,8 @@ namespace iyal
         }
 
         builder_->SetInsertPoint(bodyBB);
-        loopStack_.push_back({stepBB, afterBB, stmt->label});
-        genBlock(stmt->body.get(), false);
+        loopStack_.push_back({stepBB, afterBB, stmt->label, deferScopes_.size()});
+        genBlock(stmt->body.get(), true);
         loopStack_.pop_back();
         if (!builder_->GetInsertBlock()->hasTerminator())
             builder_->CreateBr(stepBB);
@@ -2660,8 +2714,8 @@ namespace iyal
             builder_->SetInsertPoint(bodyBB);
             llvm::Value *curIter = builder_->CreateLoad(i64Ty_, iterAlloca);
             storeLoopVars(curIter, curVal, collTy, loopAllocas);
-            loopStack_.push_back({stepBB, afterBB, stmt->label});
-            genBlock(stmt->body.get(), false);
+            loopStack_.push_back({stepBB, afterBB, stmt->label, deferScopes_.size()});
+            genBlock(stmt->body.get(), true);
             loopStack_.pop_back();
             if (!builder_->GetInsertBlock()->hasTerminator())
                 builder_->CreateBr(stepBB);
@@ -2734,8 +2788,8 @@ namespace iyal
                 llvm::Value *callIdx = coerceValue(curIdx, lenIyalTy, getFn->getFunctionType()->getParamType(1), nullptr, idxParamTy);
                 llvm::Value *elemVal = builder_->CreateCall(getFn, {objPtr, callIdx});
                 storeLoopVars(curIdx, elemVal, elemTy, loopAllocas);
-                loopStack_.push_back({stepBB, afterBB, stmt->label});
-                genBlock(stmt->body.get(), false);
+                loopStack_.push_back({stepBB, afterBB, stmt->label, deferScopes_.size()});
+                genBlock(stmt->body.get(), true);
                 loopStack_.pop_back();
                 if (!builder_->GetInsertBlock()->hasTerminator())
                     builder_->CreateBr(stepBB);
@@ -2787,8 +2841,8 @@ namespace iyal
             llvm::Value *elemPtr = builder_->CreateGEP(elemLLVM, seqPtr, curIdx);
             llvm::Value *elemVal = builder_->CreateLoad(elemLLVM, elemPtr);
             storeLoopVars(curIdx, elemVal, elemTy, loopAllocas);
-            loopStack_.push_back({stepBB, afterBB, stmt->label});
-            genBlock(stmt->body.get(), false);
+            loopStack_.push_back({stepBB, afterBB, stmt->label, deferScopes_.size()});
+            genBlock(stmt->body.get(), true);
             loopStack_.pop_back();
             if (!builder_->GetInsertBlock()->hasTerminator())
                 builder_->CreateBr(stepBB);
@@ -2840,8 +2894,8 @@ namespace iyal
         llvm::Value *elemVal = builder_->CreateLoad(elemLLVM, elemPtr);
         storeLoopVars(curIdx, elemVal, collTy->elementType, loopAllocas);
 
-        loopStack_.push_back({stepBB, afterBB, stmt->label});
-        genBlock(stmt->body.get(), false);
+        loopStack_.push_back({stepBB, afterBB, stmt->label, deferScopes_.size()});
+        genBlock(stmt->body.get(), true);
         loopStack_.pop_back();
         if (!builder_->GetInsertBlock()->hasTerminator())
             builder_->CreateBr(stepBB);
@@ -3366,6 +3420,44 @@ namespace iyal
                 return phi;
             }
 
+            // Flatten chained `sorgal +` trees into a single allocation before evaluating operands
+            if (bin->op == TokenKind::PLUS)
+            {
+                TypePtr lhsTyCheck = sema_.getExprType(bin->lhs.get());
+                if (lhsTyCheck && lhsTyCheck->kind == TypeKind::SORGAL)
+                {
+                    std::vector<const Expr *> chain;
+                    std::function<void(const Expr *)> collectPlus = [&](const Expr *e) {
+                        if (auto *b = dynamic_cast<const BinaryExpr *>(e);
+                            b && b->op == TokenKind::PLUS &&
+                            sema_.getExprType(b->lhs.get()) &&
+                            sema_.getExprType(b->lhs.get())->kind == TypeKind::SORGAL)
+                        {
+                            collectPlus(b->lhs.get());
+                            collectPlus(b->rhs.get());
+                        }
+                        else
+                        {
+                            chain.push_back(e);
+                        }
+                    };
+                    collectPlus(bin);
+                    if (chain.size() > 2)
+                    {
+                        std::vector<std::pair<llvm::Value *, llvm::Value *>> parts;
+                        parts.reserve(chain.size());
+                        for (const Expr *item : chain)
+                        {
+                            llvm::Value *sv = genExpr(item);
+                            parts.push_back({builder_->CreateExtractValue(sv, 0),
+                                             builder_->CreateExtractValue(sv, 1)});
+                        }
+                        auto [catPtr, catLen] = buildSorgalPartsRaw(parts);
+                        return packSorgal(catPtr, catLen);
+                    }
+                }
+            }
+
             llvm::Value *l = genExpr(bin->lhs.get());
             llvm::Value *r = genExpr(bin->rhs.get());
             TypePtr lTy = sema_.getExprType(bin->lhs.get());
@@ -3644,11 +3736,13 @@ namespace iyal
                 checkUpper = false;
             }
 
-            if (basePtr)
+            if (basePtr && (slc->end || totalLen))
             {
                 llvm::Value *endVal = slc->end ? genExpr(slc->end.get()) : totalLen;
-                if (endVal->getType() != i64Ty_)
+                if (endVal && endVal->getType() != i64Ty_)
                     endVal = builder_->CreateIntCast(endVal, i64Ty_, true);
+                if (!endVal)
+                    return nullptr;
                 emitSliceBoundsCheck(startVal, endVal, totalLen, checkUpper);
                 llvm::Value *slicePtr = elemLLVM ? builder_->CreateGEP(elemLLVM, basePtr, startVal) : basePtr;
                 llvm::Value *sliceLen = builder_->CreateSub(endVal, startVal, "slice.len");
@@ -3860,8 +3954,20 @@ namespace iyal
                     if (fTy && fTy->kind == TypeKind::FUNCTION)
                     {
                         llvm::Value *fnFieldPtr = genLValuePtr(call->callee.get());
-                        llvm::Value *clsVal = builder_->CreateLoad(getClosureType(), fnFieldPtr);
-                        return emitClosureCall(clsVal, fTy, getEffectiveCallArgs(call));
+                        llvm::Value *clsVal = nullptr;
+                        if (fnFieldPtr)
+                        {
+                            clsVal = builder_->CreateLoad(getClosureType(), fnFieldPtr);
+                        }
+                        else
+                        {
+                            llvm::Value *objVal = genExpr(mem->object.get());
+                            if (objVal)
+                                clsVal = builder_->CreateExtractValue(
+                                    objVal, static_cast<unsigned>(baseTy->fieldIndex.at(mem->member)));
+                        }
+                        if (clsVal)
+                            return emitClosureCall(clsVal, fTy, getEffectiveCallArgs(call));
                     }
                 }
                 std::string resolvedGen = sema_.getResolvedGenericName(expr);
@@ -3911,12 +4017,53 @@ namespace iyal
                 llvm::Value *ev = genExpr(al->elements[0].get());
                 ev = coerceValue(ev, sema_.getExprType(al->elements[0].get()),
                                  elemLLVM, al->elements[0].get(), ty->elementType);
-                for (uint64_t i = 0; i < ty->arraySize; ++i)
+                bool usedFastMemset = false;
+                if (auto *ci = llvm::dyn_cast<llvm::ConstantInt>(ev))
                 {
+                    uint64_t totalBytes = module_->getDataLayout().getTypeAllocSize(arrTy);
+                    if (ci->isZero())
+                    {
+                        builder_->CreateMemSet(tmp, llvm::ConstantInt::get(i8Ty_, 0),
+                                               llvm::ConstantInt::get(i64Ty_, totalBytes), llvm::Align(1));
+                        usedFastMemset = true;
+                    }
+                    else if (elemLLVM == i8Ty_)
+                    {
+                        builder_->CreateMemSet(tmp, ev,
+                                               llvm::ConstantInt::get(i64Ty_, totalBytes), llvm::Align(1));
+                        usedFastMemset = true;
+                    }
+                }
+                if (!usedFastMemset && ty->arraySize > 16)
+                {
+                    llvm::AllocaInst *idxAlloca = createEntryAlloca(fn, i64Ty_, "rep.idx");
+                    builder_->CreateStore(llvm::ConstantInt::get(i64Ty_, 0), idxAlloca);
+                    llvm::BasicBlock *condBB = llvm::BasicBlock::Create(*ctx_, "rep.cond", fn);
+                    llvm::BasicBlock *bodyBB = llvm::BasicBlock::Create(*ctx_, "rep.body", fn);
+                    llvm::BasicBlock *doneBB = llvm::BasicBlock::Create(*ctx_, "rep.done", fn);
+                    builder_->CreateBr(condBB);
+                    builder_->SetInsertPoint(condBB);
+                    llvm::Value *curI = builder_->CreateLoad(i64Ty_, idxAlloca);
+                    builder_->CreateCondBr(
+                        builder_->CreateICmpULT(curI, llvm::ConstantInt::get(i64Ty_, ty->arraySize)),
+                        bodyBB, doneBB);
+                    builder_->SetInsertPoint(bodyBB);
                     llvm::Value *elemPtr = builder_->CreateGEP(
-                        arrTy, tmp,
-                        {llvm::ConstantInt::get(i64Ty_, 0), llvm::ConstantInt::get(i64Ty_, i)});
+                        arrTy, tmp, {llvm::ConstantInt::get(i64Ty_, 0), curI});
                     builder_->CreateStore(ev, elemPtr);
+                    builder_->CreateStore(builder_->CreateAdd(curI, llvm::ConstantInt::get(i64Ty_, 1)), idxAlloca);
+                    builder_->CreateBr(condBB);
+                    builder_->SetInsertPoint(doneBB);
+                }
+                else if (!usedFastMemset)
+                {
+                    for (uint64_t i = 0; i < ty->arraySize; ++i)
+                    {
+                        llvm::Value *elemPtr = builder_->CreateGEP(
+                            arrTy, tmp,
+                            {llvm::ConstantInt::get(i64Ty_, 0), llvm::ConstantInt::get(i64Ty_, i)});
+                        builder_->CreateStore(ev, elemPtr);
+                    }
                 }
             }
             else
@@ -3968,8 +4115,25 @@ namespace iyal
                 {
                     return v;
                 }
+                llvm::Function *fn = builder_->GetInsertBlock()->getParent();
+                llvm::Value *isNull = builder_->CreateIsNull(v, "sorgal.isnull");
+                llvm::BasicBlock *okBB = llvm::BasicBlock::Create(*ctx_, "sorgal.nonnull", fn);
+                llvm::BasicBlock *nullBB = llvm::BasicBlock::Create(*ctx_, "sorgal.null", fn);
+                llvm::BasicBlock *mergeBB = llvm::BasicBlock::Create(*ctx_, "sorgal.merge", fn);
+                builder_->CreateCondBr(isNull, nullBB, okBB);
+                builder_->SetInsertPoint(okBB);
                 llvm::Value *len = builder_->CreateCall(getStrlenFn(), {v}, "len");
-                return packSorgal(v, len);
+                llvm::Value *nonNullVal = packSorgal(v, len);
+                builder_->CreateBr(mergeBB);
+                builder_->SetInsertPoint(nullBB);
+                llvm::Value *emptyVal = packSorgal(builder_->CreateGlobalString("", "empty"),
+                                                   llvm::ConstantInt::get(i64Ty_, 0));
+                builder_->CreateBr(mergeBB);
+                builder_->SetInsertPoint(mergeBB);
+                llvm::PHINode *phi = builder_->CreatePHI(getSorgalType(), 2, "sorgal.res");
+                phi->addIncoming(nonNullVal, okBB);
+                phi->addIncoming(emptyVal, nullBB);
+                return phi;
             }
             if (mc->name == "urudhi" && !mc->args.empty())
             {
@@ -4119,13 +4283,14 @@ namespace iyal
                     }
                     std::vector<llvm::Value *> opVals;
                     std::vector<llvm::Type *> opTys;
+                    llvm::Type *intPtrTy = module_->getDataLayout().getIntPtrType(*ctx_);
                     for (size_t i = 2; i < mc->args.size(); ++i)
                     {
                         llvm::Value *ov = genExpr(mc->args[i].get());
                         if (!ov)
                             return nullptr;
                         if (ov->getType()->isPointerTy())
-                            ov = builder_->CreatePtrToInt(ov, i64Ty_, "asm.ptr");
+                            ov = builder_->CreatePtrToInt(ov, intPtrTy, "asm.ptr");
                         opVals.push_back(ov);
                         opTys.push_back(ov->getType());
                     }
@@ -4144,6 +4309,8 @@ namespace iyal
                 std::vector<llvm::Type *> sysTys;
                 for (const auto &a : mc->args)
                 {
+                    if (sysArgs.size() >= 7)
+                        break;
                     llvm::Value *v = genExpr(a.get());
                     if (!v)
                         return llvm::ConstantInt::get(i64Ty_, -1);
@@ -4342,7 +4509,11 @@ namespace iyal
             builder_->CreateStore(innerVal, innerAlloca);
 
             llvm::Value *tag = builder_->CreateExtractValue(innerVal, 0, "try.tag");
-            std::string okName = innerTy->enumPayloads.count("Ok") ? "Ok" : "Ulladhu";
+            std::string okName = innerTy->enumPayloads.count("Ok")        ? "Ok"
+                                 : innerTy->enumPayloads.count("Ulladhu") ? "Ulladhu"
+                                                                          : "";
+            if (okName.empty() || !innerTy->enumVariants.count(okName))
+                return nullptr;
             int64_t okTag = innerTy->enumVariants.at(okName);
 
             llvm::BasicBlock *okBB = llvm::BasicBlock::Create(*ctx_, "try.ok", fn);
@@ -4356,25 +4527,34 @@ namespace iyal
             {
                 llvm::Type *retLLVM = toLLVMType(retEnumTy);
                 llvm::AllocaInst *retAlloca = createEntryAlloca(fn, retLLVM, "try.ret");
-                std::string errName = retEnumTy->enumVariants.count("Err") ? "Err" : "Illai";
-                int64_t errTag = retEnumTy->enumVariants.at(errName);
-                builder_->CreateStore(llvm::ConstantInt::get(i64Ty_, errTag),
-                                      builder_->CreateStructGEP(retLLVM, retAlloca, 0));
-                if (innerTy->enumPayloads.count("Err") && retEnumTy->enumPayloads.count("Err"))
+                builder_->CreateStore(llvm::Constant::getNullValue(retLLVM), retAlloca);
+                std::string retErrName = retEnumTy->enumVariants.count("Err") ? "Err"
+                                         : (retEnumTy->enumVariants.count("Illai") ? "Illai" : "");
+                if (!retErrName.empty())
                 {
-                    llvm::Type *errPayTy = toLLVMType(innerTy->enumPayloads.at("Err"));
+                    int64_t errTag = retEnumTy->enumVariants.at(retErrName);
+                    builder_->CreateStore(llvm::ConstantInt::get(i64Ty_, errTag),
+                                          builder_->CreateStructGEP(retLLVM, retAlloca, 0));
+                }
+                std::string inErrName = innerTy->enumPayloads.count("Err") ? "Err"
+                                        : (innerTy->enumPayloads.count("Illai") ? "Illai" : "");
+                if (!inErrName.empty() && !retErrName.empty() && retEnumTy->enumPayloads.count(retErrName))
+                {
+                    llvm::Type *errPayTy = toLLVMType(innerTy->enumPayloads.at(inErrName));
                     llvm::Value *errPayload = builder_->CreateLoad(
                         errPayTy, builder_->CreateStructGEP(innerLLVM, innerAlloca, 1));
                     builder_->CreateStore(errPayload, builder_->CreateStructGEP(retLLVM, retAlloca, 1));
                 }
                 llvm::Value *retVal = builder_->CreateLoad(retLLVM, retAlloca);
                 emitAllDefers(nullptr, true);
-                builder_->CreateRet(retVal);
+                if (!builder_->GetInsertBlock()->hasTerminator())
+                    builder_->CreateRet(retVal);
             }
             else
             {
                 emitAllDefers(nullptr, true);
-                builder_->CreateRet(llvm::Constant::getNullValue(fn->getReturnType()));
+                if (!builder_->GetInsertBlock()->hasTerminator())
+                    builder_->CreateRet(llvm::Constant::getNullValue(fn->getReturnType()));
             }
 
             // Success path: unwrap Ok/Ulladhu payload
@@ -4431,10 +4611,8 @@ namespace iyal
             if (thenEndBB && elseEndBB)
             {
                 llvm::PHINode *phi = builder_->CreatePHI(resLLVM, 2, "tern.res");
-                if (thenVal)
-                    phi->addIncoming(thenVal, thenEndBB);
-                if (elseVal)
-                    phi->addIncoming(elseVal, elseEndBB);
+                phi->addIncoming(thenVal ? thenVal : llvm::Constant::getNullValue(resLLVM), thenEndBB);
+                phi->addIncoming(elseVal ? elseVal : llvm::Constant::getNullValue(resLLVM), elseEndBB);
                 return phi;
             }
             return thenEndBB ? thenVal : elseVal;
@@ -4548,14 +4726,19 @@ namespace iyal
             (*namedValues_.rbegin())[lam->params[i].first] =
                 VarSlot{alloca, argIt->getType(), ty && i < ty->paramTypes.size() ? ty->paramTypes[i] : types::en64()};
         }
-        genBlock(lam->body.get(), false);
+        llvm::Value *lamTailVal = genBlockValue(lam->body.get(), ty ? ty->returnType : nullptr, false);
         if (!builder_->GetInsertBlock()->hasTerminator())
         {
             emitAllDefers();
-            if (retTy->isVoidTy())
-                builder_->CreateRetVoid();
-            else
-                builder_->CreateRet(llvm::Constant::getNullValue(retTy));
+            if (!builder_->GetInsertBlock()->hasTerminator())
+            {
+                if (retTy->isVoidTy())
+                    builder_->CreateRetVoid();
+                else if (lamTailVal && lam->body && lam->body->tailExpr)
+                    builder_->CreateRet(lamTailVal);
+                else
+                    builder_->CreateRet(llvm::Constant::getNullValue(retTy));
+            }
         }
         popScope(false);
 
@@ -4794,7 +4977,16 @@ namespace iyal
         llvm::CGSCCAnalysisManager CGAM;
         llvm::ModuleAnalysisManager MAM;
 
-        llvm::PassBuilder PB(targetMachine_.get());
+        llvm::PipelineTuningOptions pto;
+        if (level >= OptLevel::O2)
+        {
+            pto.LoopVectorization = true;
+            pto.SLPVectorization = true;
+            pto.LoopUnrolling = true;
+            pto.MergeFunctions = true;
+        }
+
+        llvm::PassBuilder PB(targetMachine_.get(), pto);
         PB.registerModuleAnalyses(MAM);
         PB.registerCGSCCAnalyses(CGAM);
         PB.registerFunctionAnalyses(FAM);
@@ -4808,7 +5000,11 @@ namespace iyal
             MPM.addPass(llvm::createModuleToFunctionPassAdaptor(IyalEmptySeiEliminationPass()));
         }
 
-        if (level != OptLevel::O0)
+        if (level == OptLevel::O0)
+        {
+            MPM.addPass(llvm::AlwaysInlinerPass());
+        }
+        else
         {
             llvm::OptimizationLevel llvmLvl = llvm::OptimizationLevel::O1;
             switch (level)

@@ -21,7 +21,7 @@ public:
             if (nm->qualifier.empty() && nm->typeArgs.empty()) {
                 auto it = typeSub_.find(nm->name);
                 if (it != typeSub_.end()) {
-                    return cloneType(it->second);
+                    return ASTCloner({}, preserveGenerics_).cloneType(it->second);
                 }
             }
             std::vector<std::unique_ptr<TypeNode>> args;
@@ -159,7 +159,9 @@ public:
     std::unique_ptr<BlockStmt> cloneBlock(const BlockStmt* b) const {
         if (!b) return nullptr;
         auto nb = std::make_unique<BlockStmt>(b->loc);
-        for (const auto& s : b->statements) nb->statements.push_back(cloneStmt(s.get()));
+        for (const auto& s : b->statements) {
+            if (auto cs = cloneStmt(s.get())) nb->statements.push_back(std::move(cs));
+        }
         nb->tailExpr = cloneExpr(b->tailExpr.get());
         return nb;
     }
@@ -284,6 +286,10 @@ public:
         }
         if (auto* br = dynamic_cast<const BreakStmt*>(s)) return std::make_unique<BreakStmt>(br->loc, br->label);
         if (auto* ct = dynamic_cast<const ContinueStmt*>(s)) return std::make_unique<ContinueStmt>(ct->loc, ct->label);
+        if (dynamic_cast<const StructDecl*>(s) || dynamic_cast<const EnumDecl*>(s) ||
+            dynamic_cast<const ClassDecl*>(s) || dynamic_cast<const TypeAliasDecl*>(s)) {
+            return cloneTopLevelDecl(s);
+        }
         return nullptr;
     }
 
@@ -307,6 +313,7 @@ public:
         n->isInline = fn->isInline;
         n->isNoInline = fn->isNoInline;
         n->isExportC = fn->isExportC;
+        n->isNaked = fn->isNaked;
         n->isConst = fn->isConst;
         for (const auto& p : fn->params) {
             n->params.push_back({p.loc, p.name, cloneType(p.type.get()), cloneExpr(p.defaultValue.get())});

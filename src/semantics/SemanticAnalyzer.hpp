@@ -53,6 +53,7 @@ public:
     TypePtr getTryReturnType(const Expr* e) const;
     std::string getBuiltinPrintName(const CallExpr* call) const;
     static std::vector<std::string> parsePrintFormatSegments(const std::string& fmt);
+    static size_t countPrintPlaceholders(const std::string& fmt);
 
     struct CapturedVar {
         std::string name;
@@ -120,7 +121,10 @@ private:
     TypePtr currentReturnType_;
     TypePtr currentClass_;
     int loopDepth_ = 0;
+    int deferDepth_ = 0;
+    bool inTransientTypeClone_ = false;
     std::vector<std::string> loopLabels_;
+    std::unordered_set<std::string> activeTypeAliases_;
 
     std::string mangleGenericName(const std::string& base, const std::vector<TypePtr>& args) const;
     TypePtr instantiateGenericType(const std::string& name,
@@ -179,12 +183,14 @@ private:
     void checkTopLevelDecl(const Stmt* stmt);
     void checkFuncDecl(const FuncDecl* fn, const TypePtr& ownerClass = nullptr);
     void checkClassDecl(const ClassDecl* cls);
-    TypePtr checkBlockValue(const BlockStmt* block, bool createScope = true, const TypePtr& expectedTy = nullptr);
-    TypePtr checkIfValue(const IfStmt* stmt, const TypePtr& expectedTy = nullptr);
-    TypePtr checkMatchValue(const MatchStmt* stmt, const TypePtr& expectedTy = nullptr);
+    TypePtr checkBlockValue(const BlockStmt* block, bool createScope = true, const TypePtr& expectedTy = nullptr,
+                            bool expectValue = false);
+    TypePtr checkIfValue(const IfStmt* stmt, const TypePtr& expectedTy = nullptr, bool expectValue = false);
+    TypePtr checkMatchValue(const MatchStmt* stmt, const TypePtr& expectedTy = nullptr, bool expectValue = false);
     void checkPatternBind(const Expr* pat, const TypePtr& scrTy, const SourceLocation& loc,
                           bool allowBareIdentBind,
-                          std::unordered_map<std::string, bool>* coveredEnumVariants = nullptr);
+                          std::unordered_map<std::string, bool>* coveredEnumVariants = nullptr,
+                          std::unordered_set<std::string>* seenBindings = nullptr);
     void checkBlock(const BlockStmt* block, bool createScope = true);
     void checkBlockWithExtraVar(const BlockStmt* block, const std::string& varName, const TypePtr& varTy,
                                 const SourceLocation& loc, const Expr* guardExpr = nullptr);

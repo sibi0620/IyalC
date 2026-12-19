@@ -186,7 +186,7 @@ struct Type {
                 std::string s = "seyal(";
                 for (size_t i = 0; i < paramTypes.size(); ++i) {
                     if (i > 0) s += ", ";
-                    s += paramTypes[i]->toString();
+                    s += paramTypes[i] ? paramTypes[i]->toString() : "?";
                 }
                 s += ") : " + (returnType ? returnType->toString() : "inmai");
                 return s;
@@ -218,15 +218,17 @@ struct Type {
             case TypeKind::ENUM:
             case TypeKind::CLASS:
             case TypeKind::INTERFACE:
+            case TypeKind::MODULE:
                 return name == other.name;
             case TypeKind::FUNCTION:
                 if (paramTypes.size() != other.paramTypes.size() || isVariadic != other.isVariadic)
                     return false;
                 for (size_t i = 0; i < paramTypes.size(); ++i) {
-                    if (!paramTypes[i]->equals(*other.paramTypes[i])) return false;
+                    if (!paramTypes[i] || !other.paramTypes[i] || !paramTypes[i]->equals(*other.paramTypes[i]))
+                        return false;
                 }
                 if (returnType && other.returnType) return returnType->equals(*other.returnType);
-                return !returnType && !other.returnType;
+                return returnType == other.returnType;
             default:
                 return true;
         }

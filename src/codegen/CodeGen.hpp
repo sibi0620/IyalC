@@ -67,6 +67,7 @@ private:
         llvm::BasicBlock* continueBB = nullptr;
         llvm::BasicBlock* breakBB = nullptr;
         std::string label;
+        size_t scopeDepth = 0;
     };
 
     struct CleanupItem {

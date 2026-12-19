@@ -600,30 +600,93 @@ std::vector<std::string> Parser::parseTypeParamList(
             if (outBounds) (*outBounds)[tp.lexeme] = std::move(bounds);
         }
     } while (match(TokenKind::COMMA));
-    expect(TokenKind::GT, "Expected '>' after generic type parameters");
+    expectClosingAngle("Expected '>' after generic type parameters");
     return tps;
+}
+
+bool Parser::looksLikeTypeArgList() const {
+    if (!check(TokenKind::LT)) return false;
+    int angleD = 1;
+    int parenD = 0;
+    int brackD = 0;
+    for (size_t i = 1;; ++i) {
+        TokenKind k = peek(i).kind;
+        if (k == TokenKind::END_OF_FILE) return false;
+        if (parenD == 0 && brackD == 0) {
+            if (k == TokenKind::LT) {
+                ++angleD;
+                continue;
+            }
+            if (k == TokenKind::GT) {
+                if (--angleD == 0) {
+                    TokenKind after = peek(i + 1).kind;
+                    return after == TokenKind::LPAREN || after == TokenKind::LBRACE || after == TokenKind::DOT;
+                }
+                continue;
+            }
+            if (k == TokenKind::SHR) {
+                angleD -= 2;
+                if (angleD <= 0) {
+                    // Only valid if nested >=2 deep and terminated by SHR at outer boundary
+                    if (angleD == 0) {
+                        TokenKind after = peek(i + 1).kind;
+                        return after == TokenKind::LPAREN || after == TokenKind::LBRACE || after == TokenKind::DOT;
+                    }
+                    return false;
+                }
+                continue;
+            }
+            if (k == TokenKind::SEMICOLON || k == TokenKind::LBRACE || k == TokenKind::RBRACE ||
+                k == TokenKind::RPAREN || k == TokenKind::RBRACKET || k == TokenKind::EQ ||
+                k == TokenKind::COLON_EQ || k == TokenKind::AMP_AMP || k == TokenKind::PIPE_PIPE ||
+                k == TokenKind::EQ_EQ || k == TokenKind::BANG_EQ || k == TokenKind::LT_EQ || k == TokenKind::GT_EQ) {
+                return false;
+            }
+        }
+        if (k == TokenKind::LPAREN) ++parenD;
+        else if (k == TokenKind::RPAREN) { if (parenD > 0) --parenD; else return false; }
+        else if (k == TokenKind::LBRACKET) ++brackD;
+        else if (k == TokenKind::RBRACKET) { if (brackD > 0) --brackD; else return false; }
+    }
+}
+
+void Parser::expectClosingAngle(const char* msg) {
+    if (pendingGt_ > 0) {
+        --pendingGt_;
+        return;
+    }
+    if (match(TokenKind::GT)) return;
+    if (match(TokenKind::SHR)) {
+        ++pendingGt_;
+        return;
+    }
+    expect(TokenKind::GT, msg);
 }
 
 std::vector<std::unique_ptr<TypeNode>> Parser::tryParseTypeArgList() {
     std::vector<std::unique_ptr<TypeNode>> args;
-    if (!check(TokenKind::LT)) return args;
+    if (!looksLikeTypeArgList()) return args;
     size_t savedPos = pos_;
     size_t savedErrs = errors_.size();
+    int savedPendingGt = pendingGt_;
     try {
         advance(); // '<'
         do {
             args.push_back(parseType());
         } while (match(TokenKind::COMMA));
-        expect(TokenKind::GT, "Expected '>'");
-        if (!check(TokenKind::LPAREN) && !check(TokenKind::LBRACE) && !check(TokenKind::DOT)) {
+        expectClosingAngle("Expected '>'");
+        if (pendingGt_ != savedPendingGt ||
+            (!check(TokenKind::LPAREN) && !check(TokenKind::LBRACE) && !check(TokenKind::DOT))) {
             pos_ = savedPos;
             errors_.resize(savedErrs);
+            pendingGt_ = savedPendingGt;
             return {};
         }
         return args;
     } catch (const ParsePanic&) {
         pos_ = savedPos;
         errors_.resize(savedErrs);
+        pendingGt_ = savedPendingGt;
         return {};
     }
 }
@@ -936,7 +999,7 @@ std::unique_ptr<TypeNode> Parser::parseType() {
             do {
                 typeArgs.push_back(parseType());
             } while (match(TokenKind::COMMA));
-            expect(TokenKind::GT, "Expected '>' after generic type arguments");
+            expectClosingAngle("Expected '>' after generic type arguments");
         }
         return std::make_unique<NamedTypeNode>(loc, std::move(n), std::move(typeArgs), std::move(qualifier));
     }
@@ -1010,6 +1073,35 @@ std::unique_ptr<Stmt> Parser::parseLabeledLoop() {
 
 std::unique_ptr<Stmt> Parser::parseLetElseOrVarDecl() {
     SourceLocation loc = peek().loc;
+    // Fast-path `edu maari ...` or typed `edu name : Type = ...` directly to parseVarDecl (zero double-parse)
+    if (peek(1).kind == TokenKind::KW_MAARI ||
+        (peek(1).kind == TokenKind::IDENT && peek(2).kind == TokenKind::COLON)) {
+        return parseVarDecl(false);
+    }
+    // Single-pass `edu name := expr;` vs `edu name := expr illayanil { ... }`
+    if (peek(1).kind == TokenKind::IDENT &&
+        (peek(2).kind == TokenKind::COLON_EQ || peek(2).kind == TokenKind::EQ)) {
+        advance(); // 'edu'
+        const Token& nameTok = advance();
+        advance(); // ':=' or '='
+        auto initExpr = parseExpr();
+        if (match(TokenKind::KW_ILLAYANIL)) {
+            auto elseBlk = parseBlock();
+            match(TokenKind::SEMICOLON);
+            auto le = std::make_unique<LetElseStmt>();
+            le->loc = loc;
+            le->pattern = std::make_unique<IdentExpr>(nameTok.loc, nameTok.lexeme);
+            le->scrutinee = std::move(initExpr);
+            le->elseBlock = std::move(elseBlk);
+            return le;
+        }
+        expect(TokenKind::SEMICOLON, "Expected ';' after variable declaration");
+        auto decl = std::make_unique<VarDeclStmt>();
+        decl->loc = loc;
+        decl->name = nameTok.lexeme;
+        decl->initializer = std::move(initExpr);
+        return decl;
+    }
     // Fast-path flat tuple/struct destructuring (which supports `maari` per binding) when no `illayanil` follows
     bool startsWithComposite = (peek(1).kind == TokenKind::LBRACE || peek(1).kind == TokenKind::LPAREN);
     if (startsWithComposite) {
@@ -1023,7 +1115,7 @@ std::unique_ptr<Stmt> Parser::parseLetElseOrVarDecl() {
         pos_ = savedPos;
         errors_.resize(savedErrs);
     }
-    if (peek(1).kind != TokenKind::KW_MAARI) {
+    {
         size_t savedPos = pos_;
         size_t savedErrs = errors_.size();
         bool prevPat = inPatternContext_;
@@ -1249,7 +1341,7 @@ std::unique_ptr<IfStmt> Parser::parseIfStmt(std::unique_ptr<Expr> firstCond, con
     stmt->ifBranch.letPattern = std::move(firstLetPat);
     stmt->ifBranch.body = parseBlock();
 
-    while (check(TokenKind::AT)) {
+    while (check(TokenKind::AT) && peek(1).kind == TokenKind::LPAREN) {
         size_t savedPos = pos_;
         size_t savedErrs = errors_.size();
         SourceLocation branchLoc = peek().loc;
@@ -1532,6 +1624,8 @@ static bool canStartExprToken(TokenKind k) {
 bool Parser::hasTernaryColonAhead() const {
     if (!canStartExprToken(peek(1).kind)) return false;
     int braceDepth = 0;
+    int neededColons = ternaryThenDepth_ + 1;
+    int foundColons = 0;
     for (size_t i = 1;; ++i) {
         const Token& t = peek(i);
         switch (t.kind) {
@@ -1551,10 +1645,12 @@ bool Parser::hasTernaryColonAhead() const {
             case TokenKind::SEMICOLON:
             case TokenKind::COMMA:
             case TokenKind::EQ:
+            case TokenKind::COLON_EQ:
+            case TokenKind::FAT_ARROW:
                 if (braceDepth == 0) return false;
                 break;
             case TokenKind::COLON:
-                if (braceDepth == 0) return true;
+                if (braceDepth == 0 && ++foundColons >= neededColons) return true;
                 break;
             default:
                 break;
@@ -1591,7 +1687,15 @@ std::unique_ptr<Expr> Parser::parseTernary() {
     auto cond = parseCoalesce();
     if (match(TokenKind::QUESTION)) {
         SourceLocation loc = previous().loc;
-        auto thenExpr = parseExpr();
+        ++ternaryThenDepth_;
+        std::unique_ptr<Expr> thenExpr;
+        try {
+            thenExpr = parseExpr();
+        } catch (...) {
+            --ternaryThenDepth_;
+            throw;
+        }
+        --ternaryThenDepth_;
         expect(TokenKind::COLON, "Expected ':' in ternary expression");
         auto elseExpr = parseTernary();
         return std::make_unique<TernaryExpr>(loc, std::move(cond), std::move(thenExpr), std::move(elseExpr));
@@ -1761,7 +1865,9 @@ bool Parser::isStructLitAhead() const {
     if (suppressStructLit_) return false;
     return check(TokenKind::LBRACE) &&
            (peek(1).kind == TokenKind::RBRACE ||
-            (peek(1).kind == TokenKind::IDENT && peek(2).kind == TokenKind::COLON));
+            (peek(1).kind == TokenKind::IDENT &&
+             (peek(2).kind == TokenKind::COLON || peek(2).kind == TokenKind::COMMA ||
+              peek(2).kind == TokenKind::RBRACE)));
 }
 
 std::vector<FieldInit> Parser::parseStructLitFields() {
@@ -1790,18 +1896,30 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
             std::vector<std::unique_ptr<Expr>> args;
             std::vector<std::string> argNames;
             bool hasAnyNamed = false;
-            if (!check(TokenKind::RPAREN)) {
-                do {
-                    std::string argName;
-                    if (check(TokenKind::IDENT) && peek(1).kind == TokenKind::COLON) {
-                        argName = advance().lexeme;
-                        advance(); // ':'
-                        hasAnyNamed = true;
-                    }
-                    argNames.push_back(std::move(argName));
-                    args.push_back(parseExpr());
-                } while (match(TokenKind::COMMA));
+            bool prevSup = suppressStructLit_;
+            int prevTern = ternaryThenDepth_;
+            suppressStructLit_ = false;
+            ternaryThenDepth_ = 0;
+            try {
+                if (!check(TokenKind::RPAREN)) {
+                    do {
+                        std::string argName;
+                        if (check(TokenKind::IDENT) && peek(1).kind == TokenKind::COLON) {
+                            argName = advance().lexeme;
+                            advance(); // ':'
+                            hasAnyNamed = true;
+                        }
+                        argNames.push_back(std::move(argName));
+                        args.push_back(parseExpr());
+                    } while (match(TokenKind::COMMA));
+                }
+            } catch (...) {
+                suppressStructLit_ = prevSup;
+                ternaryThenDepth_ = prevTern;
+                throw;
             }
+            suppressStructLit_ = prevSup;
+            ternaryThenDepth_ = prevTern;
             expect(TokenKind::RPAREN, "Expected ')' after argument list");
             if (!hasAnyNamed) argNames.clear();
             expr = std::make_unique<CallExpr>(loc, std::move(expr), std::move(args), std::move(argNames));
@@ -1855,19 +1973,33 @@ std::unique_ptr<Expr> Parser::parsePostfix() {
         } else if (match(TokenKind::LBRACKET)) {
             SourceLocation loc = previous().loc;
             std::unique_ptr<Expr> startExpr;
-            if (!check(TokenKind::DOT_DOT)) {
-                startExpr = parseExpr();
-            }
-            if (match(TokenKind::DOT_DOT)) {
-                std::unique_ptr<Expr> endExpr;
-                if (!check(TokenKind::RBRACKET)) {
-                    endExpr = parseExpr();
+            bool prevSup = suppressStructLit_;
+            int prevTern = ternaryThenDepth_;
+            suppressStructLit_ = false;
+            ternaryThenDepth_ = 0;
+            try {
+                if (!check(TokenKind::DOT_DOT)) {
+                    startExpr = parseExpr();
                 }
-                expect(TokenKind::RBRACKET, "Expected ']' after slice range");
-                expr = std::make_unique<SliceExpr>(loc, std::move(expr), std::move(startExpr), std::move(endExpr));
-            } else {
-                expect(TokenKind::RBRACKET, "Expected ']' after index");
-                expr = std::make_unique<IndexExpr>(loc, std::move(expr), std::move(startExpr));
+                if (match(TokenKind::DOT_DOT)) {
+                    std::unique_ptr<Expr> endExpr;
+                    if (!check(TokenKind::RBRACKET)) {
+                        endExpr = parseExpr();
+                    }
+                    suppressStructLit_ = prevSup;
+                    ternaryThenDepth_ = prevTern;
+                    expect(TokenKind::RBRACKET, "Expected ']' after slice range");
+                    expr = std::make_unique<SliceExpr>(loc, std::move(expr), std::move(startExpr), std::move(endExpr));
+                } else {
+                    suppressStructLit_ = prevSup;
+                    ternaryThenDepth_ = prevTern;
+                    expect(TokenKind::RBRACKET, "Expected ']' after index");
+                    expr = std::make_unique<IndexExpr>(loc, std::move(expr), std::move(startExpr));
+                }
+            } catch (...) {
+                suppressStructLit_ = prevSup;
+                ternaryThenDepth_ = prevTern;
+                throw;
             }
         } else if (check(TokenKind::QUESTION) && !hasTernaryColonAhead()) {
             SourceLocation loc = advance().loc;
@@ -1899,6 +2031,7 @@ bool Parser::isArrowLambdaAhead() const {
                     else if (k == TokenKind::RPAREN) { if (parenD > 0) --parenD; else break; }
                     else if (k == TokenKind::LT) ++angleD;
                     else if (k == TokenKind::GT) { if (angleD > 0) --angleD; }
+                    else if (k == TokenKind::SHR) { angleD = std::max(0, angleD - 2); }
                     else if (k == TokenKind::LBRACKET) ++brackD;
                     else if (k == TokenKind::RBRACKET) { if (brackD > 0) --brackD; }
                     ++i;
@@ -1928,6 +2061,7 @@ bool Parser::isArrowLambdaAhead() const {
             else if (k == TokenKind::RPAREN) { if (parenD > 0) --parenD; }
             else if (k == TokenKind::LT) ++angleD;
             else if (k == TokenKind::GT) { if (angleD > 0) --angleD; }
+            else if (k == TokenKind::SHR) { angleD = std::max(0, angleD - 2); }
             else if (k == TokenKind::LBRACKET) ++brackD;
             else if (k == TokenKind::RBRACKET) { if (brackD > 0) --brackD; }
             ++i;
@@ -2099,15 +2233,32 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
         return lam;
     }
     if (match(TokenKind::LPAREN)) {
-        auto inner = parseExpr();
-        if (match(TokenKind::COMMA)) {
-            std::vector<std::unique_ptr<Expr>> elems;
-            elems.push_back(std::move(inner));
-            if (!check(TokenKind::RPAREN)) {
-                do {
-                    elems.push_back(parseExpr());
-                } while (match(TokenKind::COMMA));
+        bool prevSup = suppressStructLit_;
+        int prevTern = ternaryThenDepth_;
+        suppressStructLit_ = false;
+        ternaryThenDepth_ = 0;
+        std::unique_ptr<Expr> inner;
+        std::vector<std::unique_ptr<Expr>> elems;
+        bool isTuple = false;
+        try {
+            inner = parseExpr();
+            if (match(TokenKind::COMMA)) {
+                isTuple = true;
+                elems.push_back(std::move(inner));
+                if (!check(TokenKind::RPAREN)) {
+                    do {
+                        elems.push_back(parseExpr());
+                    } while (match(TokenKind::COMMA));
+                }
             }
+        } catch (...) {
+            suppressStructLit_ = prevSup;
+            ternaryThenDepth_ = prevTern;
+            throw;
+        }
+        suppressStructLit_ = prevSup;
+        ternaryThenDepth_ = prevTern;
+        if (isTuple) {
             expect(TokenKind::RPAREN, "Expected ')' at end of tuple literal");
             return std::make_unique<TupleLitExpr>(tok.loc, std::move(elems));
         }
@@ -2117,17 +2268,29 @@ std::unique_ptr<Expr> Parser::parsePrimary() {
     if (match(TokenKind::LBRACKET)) {
         std::vector<std::unique_ptr<Expr>> elems;
         std::unique_ptr<Expr> repeatCnt;
-        if (!check(TokenKind::RBRACKET)) {
-            elems.push_back(parseExpr());
-            if (match(TokenKind::SEMICOLON)) {
-                repeatCnt = parseExpr();
-            } else {
-                while (match(TokenKind::COMMA)) {
-                    if (check(TokenKind::RBRACKET)) break;
-                    elems.push_back(parseExpr());
+        bool prevSup = suppressStructLit_;
+        int prevTern = ternaryThenDepth_;
+        suppressStructLit_ = false;
+        ternaryThenDepth_ = 0;
+        try {
+            if (!check(TokenKind::RBRACKET)) {
+                elems.push_back(parseExpr());
+                if (match(TokenKind::SEMICOLON)) {
+                    repeatCnt = parseExpr();
+                } else {
+                    while (match(TokenKind::COMMA)) {
+                        if (check(TokenKind::RBRACKET)) break;
+                        elems.push_back(parseExpr());
+                    }
                 }
             }
+        } catch (...) {
+            suppressStructLit_ = prevSup;
+            ternaryThenDepth_ = prevTern;
+            throw;
         }
+        suppressStructLit_ = prevSup;
+        ternaryThenDepth_ = prevTern;
         expect(TokenKind::RBRACKET, "Expected ']' at end of array literal");
         return std::make_unique<ArrayLitExpr>(tok.loc, std::move(elems), std::move(repeatCnt));
     }

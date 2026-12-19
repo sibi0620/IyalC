@@ -225,13 +225,15 @@ bool ModuleLoader::loadModuleRecursive(const std::string& filePath,
     loadedFiles_.insert(filePath);
 
     std::string sourceText;
+    bool foundInCache = false;
     if (cache_) {
         if (auto it = cache_->sourceFiles.find(filePath); it != cache_->sourceFiles.end()) {
             sourceText = it->second;
+            foundInCache = true;
         }
     }
-    if (sourceText.empty()) {
-        std::ifstream ifs(filePath, std::ios::binary);
+    if (!foundInCache) {
+        std::ifstream ifs(filePath, std::ios::binary | std::ios::ate);
         if (!ifs) {
             errors_.push_back({requester ? requester->loc : SourceLocation{},
                                "Could not open module file '" + filePath + "'"});
@@ -239,9 +241,12 @@ bool ModuleLoader::loadModuleRecursive(const std::string& filePath,
             visitStates_[filePath] = VisitState::Visited;
             return false;
         }
-        std::ostringstream oss;
-        oss << ifs.rdbuf();
-        sourceText = oss.str();
+        std::streamsize sz = ifs.tellg();
+        if (sz > 0) {
+            sourceText.resize(static_cast<size_t>(sz));
+            ifs.seekg(0, std::ios::beg);
+            ifs.read(&sourceText[0], sz);
+        }
         if (cache_) cache_->sourceFiles[filePath] = sourceText;
     }
     loadedSources_[filePath] = sourceText;
@@ -359,6 +364,8 @@ bool ModuleLoader::loadModuleRecursive(const std::string& filePath,
             }
             if (shouldKeepImportDecl(subImp)) {
                 outDecls.push_back(std::move(d));
+            } else {
+                graph_.importTargets.erase(subImp);
             }
         } else if (dynamic_cast<TestDecl*>(d.get())) {
             // Skip unit test blocks inside imported dependency modules
@@ -413,6 +420,8 @@ bool ModuleLoader::resolveImports(Program& program, const std::string& entryFile
             loadModuleRecursive(modPath, name, merged, imp);
             if (shouldKeepImportDecl(imp)) {
                 merged.push_back(std::move(decl));
+            } else {
+                graph_.importTargets.erase(imp);
             }
         } else {
             merged.push_back(std::move(decl));

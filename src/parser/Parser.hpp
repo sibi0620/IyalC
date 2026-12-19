@@ -53,6 +53,8 @@ private:
     std::vector<Param> parseParamList();
     std::vector<std::string> parseTypeParamList(
         std::unordered_map<std::string, std::vector<std::string>>* outBounds = nullptr);
+    bool looksLikeTypeArgList() const;
+    void expectClosingAngle(const char* msg);
     std::vector<std::unique_ptr<TypeNode>> tryParseTypeArgList();
     std::unique_ptr<Stmt> parseTypeDecl();
     std::unique_ptr<StructDecl> parseStructDecl(const std::string& name, const SourceLocation& loc);
@@ -110,6 +112,8 @@ private:
     std::unique_ptr<Expr> parsePrimary();
     bool suppressStructLit_ = false;
     bool inPatternContext_ = false;
+    int pendingGt_ = 0;
+    int ternaryThenDepth_ = 0;
 };
 
 } // namespace iyal

@@ -38,27 +38,36 @@ OptLevel parseOptLevelStr(const std::string& optStr) {
 }
 
 std::string readTextFile(const std::string& path, bool& ok) {
-    std::ifstream ifs(path, std::ios::binary);
+    std::ifstream ifs(path, std::ios::binary | std::ios::ate);
     if (!ifs) {
         ok = false;
         return "";
     }
-    std::ostringstream oss;
-    oss << ifs.rdbuf();
+    std::string content;
+    std::streamsize sz = ifs.tellg();
+    if (sz > 0) {
+        content.resize(static_cast<size_t>(sz));
+        ifs.seekg(0, std::ios::beg);
+        ifs.read(&content[0], sz);
+    }
     ok = true;
-    return oss.str();
+    return content;
 }
 
 std::string BuildCache::computeHash(const std::string& entryPath,
                                     const std::string& entrySource,
                                     const std::unordered_set<std::string>& loadedFiles,
-                                    const CompileOptions& opts) {
+                                    const CompileOptions& opts,
+                                    const std::unordered_map<std::string, std::string>* loadedSources) {
     uint64_t h = 14695981039346656037ULL;
     fnv1aStr(h, std::string("iyal-") + IYAL_VERSION);
     int opt = static_cast<int>(opts.optLevel);
     h = fnv1aUpdate(h, &opt, sizeof(opt));
     h = fnv1aUpdate(h, &opts.emitDebug, sizeof(opts.emitDebug));
     h = fnv1aUpdate(h, &opts.testMode, sizeof(opts.testMode));
+    h = fnv1aUpdate(h, &opts.emitLib, sizeof(opts.emitLib));
+    h = fnv1aUpdate(h, &opts.emitShared, sizeof(opts.emitShared));
+    h = fnv1aUpdate(h, &opts.freestanding, sizeof(opts.freestanding));
     h = fnv1aUpdate(h, &opts.sanitizeAddress, sizeof(opts.sanitizeAddress));
     h = fnv1aUpdate(h, &opts.sanitizeUndefined, sizeof(opts.sanitizeUndefined));
     fnv1aStr(h, opts.targetTriple);
@@ -69,6 +78,12 @@ std::string BuildCache::computeHash(const std::string& entryPath,
     std::sort(sorted.begin(), sorted.end());
     for (const auto& f : sorted) {
         fnv1aStr(h, f);
+        if (loadedSources) {
+            if (auto it = loadedSources->find(f); it != loadedSources->end()) {
+                fnv1aStr(h, it->second);
+                continue;
+            }
+        }
         bool ok = false;
         std::string content = readTextFile(f, ok);
         if (ok) fnv1aStr(h, content);
@@ -94,8 +109,12 @@ void BuildCache::storeObject(const std::string& cacheDir,
     if (cacheDir.empty() || hash.empty() || objPath.empty()) return;
     std::error_code ec;
     fs::create_directories(cacheDir, ec);
-    fs::copy_file(objPath, fs::path(cacheDir) / (hash + ".o"),
-                  fs::copy_options::overwrite_existing, ec);
+    fs::path dst = fs::path(cacheDir) / (hash + ".o");
+    fs::path tmp = fs::path(cacheDir) / (hash + ".o.tmp");
+    if (fs::copy_file(objPath, tmp, fs::copy_options::overwrite_existing, ec)) {
+        fs::rename(tmp, dst, ec);
+        if (ec) fs::remove(tmp, ec);
+    }
 }
 
 } // namespace iyal
