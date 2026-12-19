@@ -1,0 +1,13 @@
+[package]
+name = "iyal-codegen"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+iyal-ast = { path = "../iyal-ast" }
+iyal-sema = { path = "../iyal-sema" }
+
+[dev-dependencies]
+iyal-lexer = { path = "../iyal-lexer" }
+iyal-parser = { path = "../iyal-parser" }

@@ -1,0 +1,18 @@
+[workspace]
+resolver = "2"
+members = [
+    "crates/iyal-ast",
+    "crates/iyal-diagnostics",
+    "crates/iyal-lexer",
+    "crates/iyal-parser",
+    "crates/iyal-fmt",
+    "crates/iyal-sema",
+    "crates/iyal-codegen",
+    "crates/iyal-lsp",
+    "crates/iyalc",
+]
+
+[workspace.package]
+version = "0.18.1"
+edition = "2021"
+license = "MIT"

@@ -1,0 +1,8 @@
+[package]
+name = "iyal-diagnostics"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+iyal-ast = { path = "../iyal-ast" }

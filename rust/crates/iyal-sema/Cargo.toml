@@ -1,0 +1,11 @@
+[package]
+name = "iyal-sema"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+iyal-ast = { path = "../iyal-ast" }
+iyal-diagnostics = { path = "../iyal-diagnostics" }
+iyal-lexer = { path = "../iyal-lexer" }
+iyal-parser = { path = "../iyal-parser" }

@@ -1,0 +1,11 @@
+[package]
+name = "iyal-parser"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+iyal-ast = { path = "../iyal-ast" }
+
+[dev-dependencies]
+iyal-lexer = { path = "../iyal-lexer" }

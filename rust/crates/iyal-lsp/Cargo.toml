@@ -1,0 +1,16 @@
+[package]
+name = "iyal-lsp"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+iyal-ast = { path = "../iyal-ast" }
+iyal-lexer = { path = "../iyal-lexer" }
+iyal-parser = { path = "../iyal-parser" }
+iyal-sema = { path = "../iyal-sema" }
+iyal-fmt = { path = "../iyal-fmt" }
+
+[[bin]]
+name = "iyal-lsp"
+path = "src/main.rs"
